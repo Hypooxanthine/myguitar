@@ -1,9 +1,10 @@
-//! myguitar desktop application: an app shell and one view per tool.
+//! myguitar desktop application: the state behind the web UI, and its saving.
 //!
-//! Views only translate user input into calls on the core and show its
-//! state; every rule lives in `myguitar-core`.
+//! The UI (in `ui/`) only sends user gestures as [`Action`]s and shows the
+//! returned [`View`]; every rule lives in `myguitar-core`.
 
-mod app;
-mod metronome_view;
+mod backend;
+mod storage;
 
-pub use app::{APP_NAME, Layout, MyGuitarApp, ToolId, load_layout, load_settings, window_title};
+pub use backend::{APP_NAME, Action, Backend, Layout, MetronomeView, ToolId, View, window_title};
+pub use storage::Saved;

@@ -1,0 +1,7 @@
+target
+ui/dist
+coverage
+crates/app/gen
+package-lock.json
+*.md
+.claude

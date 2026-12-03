@@ -1,0 +1,50 @@
+// The metronome's keyboard shortcuts.
+
+/** What a shortcut does: the same action as its button. */
+export type Command =
+  { type: "nudge"; delta: number } | { type: "tap" } | { type: "toggle" };
+
+const ARROWS = new Map([
+  ["ArrowUp", 1],
+  ["ArrowRight", 1],
+  ["ArrowDown", -1],
+  ["ArrowLeft", -1],
+]);
+
+type Keys = Pick<
+  KeyboardEvent,
+  "key" | "shiftKey" | "ctrlKey" | "altKey" | "metaKey" | "repeat"
+>;
+
+/** The command of a key press, if it is a shortcut. */
+export function shortcut(event: Keys): Command | null {
+  if (event.ctrlKey || event.altKey || event.metaKey) return null;
+  const sign = ARROWS.get(event.key);
+  if (sign !== undefined) {
+    return { type: "nudge", delta: sign * (event.shiftKey ? 5 : 1) };
+  }
+  // Holding Space or T must not start and stop, or tap, over and over.
+  if (event.shiftKey || event.repeat) return null;
+  if (event.key === " ") return { type: "toggle" };
+  if (event.key.toLowerCase() === "t") return { type: "tap" };
+  return null;
+}
+
+/** A stable name for a command, to find its button. */
+export function commandKey(command: Command): string {
+  return command.type === "nudge" ? `nudge${command.delta}` : command.type;
+}
+
+/** Whether the focused element needs `key` itself, such as a text field,
+ * a list, or a slider moved with the arrows. */
+export function ownsKey(target: EventTarget | null, key: string): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable || target instanceof HTMLTextAreaElement) {
+    return true;
+  }
+  if (target instanceof HTMLSelectElement) return true;
+  if (target instanceof HTMLInputElement) {
+    return target.type !== "range" || ARROWS.has(key);
+  }
+  return false;
+}
