@@ -1,0 +1,119 @@
+<!-- A context menu at a point: arrow keys move, Enter chooses, Escape or a
+     click elsewhere closes. -->
+<script lang="ts" module>
+  export interface MenuItem {
+    label: string;
+    /** The key that does the same from the list, shown as a hint. */
+    shortcut?: string;
+    onselect: () => void;
+  }
+</script>
+
+<script lang="ts">
+  import { onMount } from "svelte";
+
+  let {
+    label,
+    x,
+    y,
+    items,
+    onclose,
+  }: {
+    label: string;
+    x: number;
+    y: number;
+    items: MenuItem[];
+    onclose: () => void;
+  } = $props();
+
+  let menu: HTMLElement;
+
+  function entries(): HTMLElement[] {
+    return [...menu.querySelectorAll<HTMLElement>("[role=menuitem]")];
+  }
+
+  onMount(() => entries()[0]?.focus());
+
+  function choose(item: MenuItem) {
+    onclose();
+    item.onselect();
+  }
+
+  function onkeydown(event: KeyboardEvent) {
+    const all = entries();
+    const at = all.indexOf(document.activeElement as HTMLElement);
+    const moves: Record<string, number> = {
+      ArrowDown: at + 1,
+      ArrowUp: at - 1,
+      Home: 0,
+      End: all.length - 1,
+    };
+    if (event.key in moves) {
+      event.preventDefault();
+      const next = (moves[event.key] + all.length) % all.length;
+      all[next].focus();
+    } else if (event.key === "Escape" || event.key === "Tab") {
+      event.preventDefault();
+      onclose();
+    }
+  }
+
+  function onpointerdown(event: PointerEvent) {
+    if (!menu.contains(event.target as Node)) onclose();
+  }
+</script>
+
+<svelte:window {onpointerdown} />
+
+<div
+  bind:this={menu}
+  class="menu"
+  role="menu"
+  tabindex="-1"
+  aria-label={label}
+  style:left="{x}px"
+  style:top="{y}px"
+  {onkeydown}
+>
+  {#each items as item (item.label)}
+    <button role="menuitem" tabindex="-1" onclick={() => choose(item)}>
+      <span>{item.label}</span>
+      {#if item.shortcut}<kbd>{item.shortcut}</kbd>{/if}
+    </button>
+  {/each}
+</div>
+
+<style>
+  .menu {
+    position: fixed;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    min-width: 200px;
+    padding: 4px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    box-shadow: 0 4px 12px rgb(0 0 0 / 0.25);
+  }
+
+  button {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    border: none;
+    background: none;
+    text-align: left;
+  }
+
+  button:hover,
+  button:focus {
+    background: var(--button);
+  }
+
+  kbd {
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.85em;
+  }
+</style>

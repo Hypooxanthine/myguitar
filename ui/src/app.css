@@ -92,6 +92,11 @@ button.pressed {
   background: var(--button-active);
 }
 
+button.primary {
+  font-weight: 600;
+  border-color: var(--accent);
+}
+
 button:disabled {
   opacity: 0.5;
 }

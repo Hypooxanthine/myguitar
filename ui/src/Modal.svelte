@@ -1,0 +1,90 @@
+<!-- A modal dialog: keeps the focus inside, closes with Escape and gives
+     the focus back on close. Focuses `[data-autofocus]`, else the first
+     control. -->
+<script lang="ts">
+  import { onMount, type Snippet } from "svelte";
+
+  let {
+    title,
+    onclose,
+    children,
+  }: { title: string; onclose: () => void; children: Snippet } = $props();
+
+  const id = $props.id();
+  let box: HTMLElement;
+
+  const FOCUSABLE =
+    "button:not([disabled]), input:not([disabled]), select:not([disabled])";
+
+  function focusables(): HTMLElement[] {
+    return [...box.querySelectorAll<HTMLElement>(FOCUSABLE)];
+  }
+
+  onMount(() => {
+    const before = document.activeElement as HTMLElement | null;
+    const first =
+      box.querySelector<HTMLElement>("[data-autofocus]") ?? focusables()[0];
+    first?.focus();
+    return () => before?.focus();
+  });
+
+  function onkeydown(event: KeyboardEvent) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      onclose();
+    } else if (event.key === "Tab") {
+      const items = focusables();
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+  }
+</script>
+
+<svelte:window {onkeydown} />
+
+<div class="backdrop">
+  <div
+    bind:this={box}
+    class="dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby={id}
+  >
+    <h2 {id}>{title}</h2>
+    {@render children()}
+  </div>
+</div>
+
+<style>
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: rgb(0 0 0 / 0.4);
+    z-index: 10;
+  }
+
+  .dialog {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 12px 16px;
+    min-width: 320px;
+    max-width: min(640px, 92vw);
+    max-height: 88vh;
+    overflow: auto;
+  }
+
+  h2 {
+    font-size: 1.1rem;
+    margin: 0 0 8px;
+  }
+</style>

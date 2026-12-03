@@ -1,13 +1,18 @@
 <!-- The application shell: tools panel and the open tool. -->
 <script lang="ts">
+  import Library from "./Library.svelte";
   import Metronome from "./Metronome.svelte";
   import type { Action, Send, ToolId, View } from "./backend";
+  import type { Platform } from "./platform";
 
   /** How often the beat indicator refreshes while playing. */
   const REFRESH_MS = 15;
-  const TOOLS: [ToolId, string][] = [["metronome", "Metronome"]];
+  const TOOLS: [ToolId, string][] = [
+    ["metronome", "Metronome"],
+    ["library", "Library"],
+  ];
 
-  let { send }: { send: Send } = $props();
+  let { send, platform }: { send: Send; platform: Platform } = $props();
 
   let view = $state<View | null>(null);
   /** Why the last action failed, if it did. */
@@ -73,7 +78,11 @@
         {#if !view.panelShown}
           {@render panelToggle(false)}
         {/if}
-        <Metronome view={view.metronome} audioError={view.audioError} {act} />
+        {#if view.tool === "metronome"}
+          <Metronome view={view.metronome} audioError={view.audioError} {act} />
+        {:else if view.library}
+          <Library view={view.library} {act} {platform} />
+        {/if}
       {/if}
     </main>
   </div>

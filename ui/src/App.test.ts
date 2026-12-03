@@ -4,11 +4,17 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import App from "./App.svelte";
 import type { View } from "./backend";
-import { fakeBackend, metronomeView, view } from "./testing";
+import {
+  fakeBackend,
+  fakePlatform,
+  libraryView,
+  metronomeView,
+  view,
+} from "./testing";
 
 async function setup(initial: View) {
   const backend = fakeBackend(initial);
-  render(App, { send: backend.send });
+  render(App, { send: backend.send, platform: fakePlatform().platform });
   await screen.findByRole("main");
   return { backend, user: userEvent.setup() };
 }
@@ -72,7 +78,7 @@ test("refreshes the beat while playing, and only then", async () => {
   const backend = fakeBackend(
     view({ metronome: metronomeView({ running: true, currentBeat: 0 }) }),
   );
-  render(App, { send: backend.send });
+  render(App, { send: backend.send, platform: fakePlatform().platform });
   await vi.advanceTimersByTimeAsync(0);
   backend.reply = view({
     metronome: metronomeView({ running: true, currentBeat: 1 }),
@@ -101,4 +107,18 @@ test("shows why an action failed, until one succeeds", async () => {
   await waitFor(() =>
     expect(screen.queryByRole("alert")).not.toBeInTheDocument(),
   );
+});
+
+test("the library is a tool of its own", async () => {
+  const { backend, user } = await setup(view());
+  backend.reply = view({ tool: "library", library: libraryView() });
+  await user.click(screen.getByRole("button", { name: "Library" }));
+  expect(backend.actions()).toContainEqual({
+    type: "chooseTool",
+    tool: "library",
+  });
+  expect(
+    await screen.findByRole("region", { name: "Library" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("120 BPM")).not.toBeInTheDocument();
 });

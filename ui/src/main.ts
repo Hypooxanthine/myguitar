@@ -2,8 +2,9 @@
 import { mount } from "svelte";
 import App from "./App.svelte";
 import { send } from "./backend";
+import { platform } from "./platform";
 import "./app.css";
 
 const target = document.getElementById("app");
 if (!target) throw new Error("missing #app element");
-mount(App, { target, props: { send } });
+mount(App, { target, props: { send, platform } });
