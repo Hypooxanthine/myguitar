@@ -2,17 +2,34 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "myguitar: build and run",
+      "detail": "Incremental release build of the exe, then starts it",
+      "dependsOn": ["myguitar: build exe", "myguitar: run release"],
+      "dependsOrder": "sequence",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "myguitar: build exe",
+      "detail": "UI and release exe, without the installer",
+      "type": "shell",
+      "command": "npm run tauri build -- --no-bundle",
+      "group": "build",
+      "problemMatcher": [],
+      "presentation": { "panel": "dedicated", "clear": true }
+    },
+    {
       "label": "myguitar: run (dev)",
       "detail": "Vite dev server with hot reload, then the app",
       "type": "shell",
       "command": "npm run tauri dev",
-      "group": { "kind": "build", "isDefault": true },
+      "group": "build",
       "problemMatcher": [],
       "presentation": { "panel": "dedicated", "clear": true }
     },
     {
       "label": "myguitar: build release",
-      "detail": "Optimized exe and MSI installer in target/release",
+      "detail": "Release exe and MSI installer in target/release",
       "type": "shell",
       "command": "npm run tauri build",
       "group": "build",
@@ -21,7 +38,7 @@
     },
     {
       "label": "myguitar: run release",
-      "detail": "Starts target/release/myguitar.exe, built by 'build release'",
+      "detail": "Starts target/release/myguitar.exe, as last built",
       "type": "process",
       "command": "${workspaceFolder}/target/release/myguitar.exe",
       "problemMatcher": [],
