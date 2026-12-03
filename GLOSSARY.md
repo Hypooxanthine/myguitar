@@ -59,3 +59,10 @@ _Avoid_: label, category
 **Similar tags**:
 Two different **Tags** whose names look like a typo of each other, such as Bules and Blues. **Tags** that differ only by a number, such as FF II and FF III, are not similar.
 _Avoid_: close tags, near tags
+
+**Filter**:
+The title search and the selected **Tags** that decide which **Scores** the **Library** shows.
+
+**Shown score**:
+A **Score** that matches the **Filter**.
+_Avoid_: visible score, filtered score

@@ -76,7 +76,8 @@ impl Filter {
         shown
     }
 
-    /// Every tag carried by a score, sorted, with its count.
+    /// Every tag carried by a score, with its count: those counting at
+    /// least one score first, then the others, each group sorted by name.
     pub fn tag_counts(&self, scores: &[Score]) -> Vec<TagCount> {
         let mut tags: Vec<TagName> = Vec::new();
         for tag in scores.iter().flat_map(|score| &score.tags) {
@@ -86,7 +87,8 @@ impl Filter {
         }
         tags.sort();
         let searched: Vec<&Score> = scores.iter().filter(|s| self.matches_search(s)).collect();
-        tags.into_iter()
+        let mut counts: Vec<TagCount> = tags
+            .into_iter()
             .map(|tag| {
                 let count = searched
                     .iter()
@@ -101,7 +103,10 @@ impl Filter {
                     count,
                 }
             })
-            .collect()
+            .collect();
+        // Stable: each group stays sorted by name (`false < true`).
+        counts.sort_by_key(|tag| tag.count == 0);
+        counts
     }
 }
 
@@ -222,6 +227,34 @@ mod tests {
                 ("Clapton".into(), 2, true),
                 ("Fingerstyle".into(), 2, false),
                 ("Folk".into(), 2, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn tags_counting_no_score_come_last_in_all_mode() {
+        assert_eq!(
+            counts(&filter(&["Folk"], Match::All)),
+            [
+                ("Clapton".into(), 1, false),
+                ("Fingerstyle".into(), 2, false),
+                ("Folk".into(), 2, true),
+                ("Blues".into(), 0, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn tags_counting_no_score_come_last_in_any_mode_even_selected() {
+        let mut any = filter(&["Blues"], Match::Any);
+        any.search = "black".into();
+        assert_eq!(
+            counts(&any),
+            [
+                ("Fingerstyle".into(), 1, false),
+                ("Folk".into(), 1, false),
+                ("Blues".into(), 0, true),
+                ("Clapton".into(), 0, false),
             ]
         );
     }
