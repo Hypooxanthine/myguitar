@@ -27,12 +27,26 @@
   } = $props();
 
   let menu: HTMLElement;
+  // Where the menu is drawn once measured; at the point until then.
+  let placed = $state<{ left: number; top: number } | null>(null);
+
+  /** Past the window's edge, the menu opens on the other side of the point. */
+  function fit(at: number, size: number, room: number): number {
+    return at + size <= room ? at : Math.max(0, at - size);
+  }
 
   function entries(): HTMLElement[] {
     return [...menu.querySelectorAll<HTMLElement>("[role=menuitem]")];
   }
 
-  onMount(() => entries()[0]?.focus());
+  onMount(() => {
+    const { width, height } = menu.getBoundingClientRect();
+    placed = {
+      left: fit(x, width, window.innerWidth),
+      top: fit(y, height, window.innerHeight),
+    };
+    entries()[0]?.focus();
+  });
 
   function choose(item: MenuItem) {
     onclose();
@@ -71,8 +85,8 @@
   role="menu"
   tabindex="-1"
   aria-label={label}
-  style:left="{x}px"
-  style:top="{y}px"
+  style:left="{placed?.left ?? x}px"
+  style:top="{placed?.top ?? y}px"
   {onkeydown}
 >
   {#each items as item (item.label)}
