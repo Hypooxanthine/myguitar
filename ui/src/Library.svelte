@@ -30,7 +30,7 @@
   type Dialog =
     | { kind: "rename"; score: ScoreView }
     | { kind: "tags"; score: ScoreView; tags: string[] }
-    | { kind: "delete"; score: ScoreView }
+    | { kind: "delete"; scores: ScoreView[] }
     | { kind: "reimport"; score: ScoreView }
     | { kind: "renameTag"; tag: string }
     | { kind: "deleteTag"; tag: string };
@@ -54,7 +54,8 @@
   let readOnly = $derived(view.broken !== null);
   let known = $derived(view.tags.map((tag) => tag.name));
   let anySelected = $derived(view.tags.some((tag) => tag.selected));
-  let selectedCount = $derived(view.scores.filter((s) => s.selected).length);
+  let selected = $derived(view.scores.filter((score) => score.selected));
+  let selectedCount = $derived(selected.length);
   /** The score the list's single tab stop is on: the focused one if shown. */
   let current = $derived(
     view.scores.find((score) => score.id === focused) ?? view.scores[0],
@@ -109,9 +110,22 @@
     return score.selected && selectedCount > 1;
   }
 
+  /** The scores the menu of `score` acts on. */
+  function targets(score: ScoreView): ScoreView[] {
+    return onSeveral(score) ? selected : [score];
+  }
+
+  /** “Title” for one score, “N scores” for several. */
+  function naming(scores: ScoreView[]): string {
+    return scores.length === 1
+      ? `“${scores[0].title}”`
+      : `${scores.length} scores`;
+  }
+
   /** What acts on one score only is disabled when the menu acts on several. */
   function scoreItems(score: ScoreView): MenuItem[] {
     const one = onSeveral(score) ? { disabled: true } : {};
+    const several = onSeveral(score) ? ` ${selectedCount} scores` : "";
     return [
       {
         label: "Open",
@@ -142,10 +156,9 @@
         onselect: () => act({ type: "revealSource", id: score.id }),
       },
       {
-        label: "Delete",
+        label: `Delete${several}`,
         shortcut: "Del",
-        ...one,
-        onselect: () => (dialog = { kind: "delete", score }),
+        onselect: () => (dialog = { kind: "delete", scores: targets(score) }),
       },
     ];
   }
@@ -228,8 +241,8 @@
       act({ type: "openScore", id: current.id });
     } else if (event.key === "F2" && single && !readOnly) {
       openRename(current);
-    } else if (event.key === "Delete" && !readOnly) {
-      dialog = { kind: "delete", score: current };
+    } else if (event.key === "Delete" && selectedCount > 0 && !readOnly) {
+      dialog = { kind: "delete", scores: selected };
     } else {
       return;
     }
@@ -241,10 +254,14 @@
     switch (open.kind) {
       case "delete":
         return {
-          title: "Delete score",
-          text: `Delete “${open.score.title}” from the library? The original file is kept.`,
+          title: open.scores.length === 1 ? "Delete score" : "Delete scores",
+          text:
+            `Delete ${naming(open.scores)} from the library? ` +
+            (open.scores.length === 1
+              ? "The original file is kept."
+              : "The original files are kept."),
           button: "Delete",
-          action: { type: "deleteScore", id: open.score.id } as const,
+          action: { type: "deleteSelected" } as const,
         };
       case "reimport":
         return {

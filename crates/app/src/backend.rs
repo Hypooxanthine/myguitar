@@ -631,12 +631,12 @@ mod tests {
         assert_eq!(titles, ["Blackbird"]);
         let error = backend
             .dispatch(
-                action(json!({ "type": "deleteScore", "id": 99 })),
+                action(json!({ "type": "deleteSelected" })),
                 Instant::now(),
                 &mut |_| {},
             )
             .unwrap_err();
-        assert_eq!(error.to_string(), "This score is no longer in the library");
+        assert_eq!(error.to_string(), "No score is selected");
     }
 
     #[test]

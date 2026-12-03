@@ -55,9 +55,7 @@ pub enum LibraryAction {
         id: u64,
         tags: Vec<String>,
     },
-    DeleteScore {
-        id: u64,
-    },
+    DeleteSelected,
     ReimportScore {
         id: u64,
     },
@@ -131,7 +129,7 @@ pub fn apply<F: Files>(
         }
         A::RenameScore { id, title } => library.rename(ScoreId(id), &title)?,
         A::SetScoreTags { id, tags } => library.set_tags(ScoreId(id), &tags)?,
-        A::DeleteScore { id } => library.delete(ScoreId(id))?,
+        A::DeleteSelected => library.delete_selected()?,
         A::ReimportScore { id } => library.reimport(ScoreId(id))?,
         A::RenameTag { from, to } => library.rename_tag(&from, &to)?,
         A::ConfirmMerge => library.confirm_merge()?,
@@ -572,11 +570,12 @@ pub(crate) mod tests {
             (layla.title.as_str(), layla.tags.clone()),
             ("Layla (live)", vec!["Rock".to_owned()])
         );
-        act(&mut library, json!({ "type": "deleteScore", "id": 1 })).unwrap();
-        assert_eq!(view(&library, "").total, 1);
+        act(&mut library, json!({ "type": "selectAll" })).unwrap();
+        act(&mut library, json!({ "type": "deleteSelected" })).unwrap();
+        assert_eq!(view(&library, "").total, 0);
         assert_eq!(
-            act(&mut library, json!({ "type": "deleteScore", "id": 1 })),
-            Err(LibraryError::UnknownScore.into())
+            act(&mut library, json!({ "type": "deleteSelected" })),
+            Err(LibraryError::NothingSelected.into())
         );
     }
 

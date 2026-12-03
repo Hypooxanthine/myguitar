@@ -23,6 +23,8 @@ pub enum LibraryError {
     InvalidName(#[from] InvalidName),
     #[error("This score is no longer in the library")]
     UnknownScore,
+    #[error("No score is selected")]
+    NothingSelected,
     #[error("No tag is named “{0}”")]
     UnknownTag(String),
     #[error("No import is waiting for confirmation")]
@@ -335,14 +337,26 @@ impl<F: Files> Library<F> {
         self.change_score(id, |score| score.set_tags(tags))
     }
 
-    /// Removes a score and its stored PDF; its source is never touched.
-    pub fn delete(&mut self, id: ScoreId) -> Result<()> {
-        self.score(id)?;
-        let scores = self.scores.iter().filter(|s| s.id != id).cloned().collect();
+    /// Removes the selected scores and their stored PDFs, all or none, in
+    /// one save; their sources are never touched.
+    pub fn delete_selected(&mut self) -> Result<()> {
+        let ids = self.selected();
+        if ids.is_empty() {
+            return Err(LibraryError::NothingSelected);
+        }
+        let scores = self
+            .scores
+            .iter()
+            .filter(|score| !ids.contains(&score.id))
+            .cloned()
+            .collect();
         self.save(scores, self.next_id)?;
-        // The index no longer knows it: a leftover file is harmless.
-        let _ = self.files.remove_score(id);
-        self.missing.remove(&id);
+        for id in ids {
+            // The index no longer knows it: a leftover file is harmless.
+            let _ = self.files.remove_score(id);
+            self.missing.remove(&id);
+        }
+        self.selection.clear();
         Ok(())
     }
 
@@ -735,6 +749,15 @@ mod tests {
             .id
     }
 
+    /// Selects the scores with these titles, and only them.
+    fn select(library: &mut Library<MemoryFiles>, titles: &[&str]) {
+        library.clear_selection();
+        for title in titles {
+            let id = id_of(library, title);
+            library.select(id, SelectMode::Toggle).unwrap();
+        }
+    }
+
     fn reopened(library: Library<MemoryFiles>) -> Library<MemoryFiles> {
         Library::open(library.files().clone())
     }
@@ -765,8 +788,8 @@ mod tests {
     #[test]
     fn ids_are_never_reused() {
         let mut library = sample();
-        let tears = id_of(&library, "Tears");
-        library.delete(tears).unwrap();
+        select(&mut library, &["Tears"]);
+        library.delete_selected().unwrap();
         let mut library = reopened(library);
         library.files.add("C:/In/New.pdf", &pdf("new"));
         library
@@ -988,19 +1011,31 @@ mod tests {
     }
 
     #[test]
-    fn deleting_a_score_removes_its_copy_only() {
+    fn deleting_the_selection_removes_the_copies_only() {
         let mut library = sample();
-        let layla = id_of(&library, "Layla");
-        library.delete(layla).unwrap();
-        assert_eq!(titles(&library), ["Blackbird", "Tears"]);
-        assert!(!library.files().has_score(layla));
+        let (layla, tears) = (id_of(&library, "Layla"), id_of(&library, "Tears"));
+        select(&mut library, &["Layla", "Tears"]);
+        library.delete_selected().unwrap();
+        assert_eq!(titles(&library), ["Blackbird"]);
+        assert!(library.selection().is_empty());
+        assert!(!library.files().has_score(layla) && !library.files().has_score(tears));
         assert!(
             library
                 .files()
                 .disk
                 .contains_key(Path::new("C:/In/Layla.pdf"))
         );
-        assert_eq!(library.delete(layla), Err(LibraryError::UnknownScore));
+        assert_eq!(library.scores().len(), reopened(library).scores().len());
+    }
+
+    #[test]
+    fn deleting_needs_a_selection() {
+        let mut library = sample();
+        assert_eq!(
+            library.delete_selected(),
+            Err(LibraryError::NothingSelected)
+        );
+        assert_eq!(library.scores().len(), 3);
     }
 
     #[test]
@@ -1013,8 +1048,10 @@ mod tests {
             Err(LibraryError::Save("disk full".into()))
         );
         assert_eq!(library.score(layla).unwrap().title.as_str(), "Layla");
-        assert!(library.delete(layla).is_err());
+        select(&mut library, &["Layla", "Tears"]);
+        assert!(library.delete_selected().is_err());
         assert_eq!(library.scores().len(), 3);
+        assert_eq!(library.selection().len(), 2);
     }
 
     #[test]

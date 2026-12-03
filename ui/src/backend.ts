@@ -36,7 +36,7 @@ export type LibraryAction =
   | { type: "revealSource"; id: number }
   | { type: "renameScore"; id: number; title: string }
   | { type: "setScoreTags"; id: number; tags: string[] }
-  | { type: "deleteScore"; id: number }
+  | { type: "deleteSelected" }
   | { type: "reimportScore"; id: number }
   | { type: "renameTag"; from: string; to: string }
   | { type: "confirmMerge" }

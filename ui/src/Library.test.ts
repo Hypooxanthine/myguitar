@@ -219,14 +219,34 @@ test("the focus stays inside a dialog", async () => {
   expect(within(dialog).getByRole("button", { name: "Rename" })).toHaveFocus();
 });
 
-test("Delete removes a score after confirmation", async () => {
-  const { act, user } = setup();
+test("Delete removes the selected scores after confirmation", async () => {
+  const { act, user, show } = setup();
   title("Layla").focus();
   await user.keyboard("{Delete}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  show(libraryView({ scores: [score({ selected: true }), score({ id: 2 })] }));
+  await user.keyboard("{Delete}");
   const dialog = screen.getByRole("dialog", { name: "Delete score" });
-  expect(dialog).toHaveTextContent("The original file is kept.");
+  expect(dialog).toHaveTextContent(
+    "Delete “Layla” from the library? The original file is kept.",
+  );
   await user.click(within(dialog).getByRole("button", { name: "Delete" }));
-  expect(act).toHaveBeenCalledWith({ type: "deleteScore", id: 1 });
+  expect(act).toHaveBeenCalledWith({ type: "deleteSelected" });
+  show(
+    libraryView({
+      scores: [
+        score({ selected: true }),
+        score({ id: 2, title: "Tears", selected: true }),
+      ],
+    }),
+  );
+  title("Layla").focus();
+  await user.keyboard("{Delete}");
+  expect(
+    screen.getByRole("dialog", { name: "Delete scores" }),
+  ).toHaveTextContent(
+    "Delete 2 scores from the library? The original files are kept.",
+  );
 });
 
 test("a click selects a score; Ctrl and Shift change the selection", async () => {
@@ -390,6 +410,12 @@ test("on several selected scores, the menu disables what acts on one", async () 
       within(menu).getByRole("menuitem", { name: new RegExp(name) }),
     ).toHaveAttribute("aria-disabled", "true");
   }
+  const remove = within(menu).getByRole("menuitem", {
+    name: "Delete 2 scores Del",
+  });
+  expect(remove).toHaveAttribute("aria-disabled", "false");
+  await userEvent.click(remove);
+  expect(screen.getByRole("dialog", { name: "Delete scores" })).toBeVisible();
 });
 
 async function chooseFromMenu(
