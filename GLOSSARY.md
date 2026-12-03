@@ -49,3 +49,7 @@ The file on the computer a **Score** was imported from, as it was named at **Imp
 **Tag**:
 A label the user attaches to **Scores** to group them. A **Score** can have any number of **Tags**.
 _Avoid_: label, category
+
+**Similar tags**:
+Two different **Tags** whose names look like a typo of each other, such as Bules and Blues. **Tags** that differ only by a number, such as FF II and FF III, are not similar.
+_Avoid_: close tags, near tags

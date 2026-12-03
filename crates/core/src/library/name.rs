@@ -155,8 +155,23 @@ impl TagName {
             _ => 2,
         };
         let distance = self.distance(other);
-        distance > 0 && distance <= tolerance
+        distance > 0 && distance <= tolerance && without_numbers(self) != without_numbers(other)
     }
+}
+
+/// The name in lower case without its numbers: digits, and Roman numerals in
+/// capitals ending a word (FFIV, FF IV). Spaces are collapsed again after.
+fn without_numbers(tag: &TagName) -> String {
+    const ROMAN: &[char] = &['I', 'V', 'X', 'L', 'C', 'D', 'M'];
+    tag.0
+        .split(' ')
+        .map(|word| {
+            let letters: String = word.chars().filter(|c| !c.is_ascii_digit()).collect();
+            letters.trim_end_matches(ROMAN).to_lowercase()
+        })
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 impl TryFrom<String> for TagName {
@@ -282,6 +297,28 @@ mod tests {
         // The shorter name decides.
         assert!(!similar("Jaz", "Jazzy"));
         assert!(similar("Eric", "Éric"), "accents are a difference");
+    }
+
+    #[test]
+    fn names_differing_only_by_a_number_are_not_similar() {
+        let similar = |a: &str, b: &str| tag(a).is_similar_to(&tag(b));
+        // Roman numerals in capitals at the end of a word.
+        assert!(!similar("FF II", "FF III"));
+        assert!(!similar("FFIV", "FFV"));
+        assert!(!similar("Final Fantasy VII", "final fantasy VIII"));
+        assert!(!similar("Zelda X", "Zelda"));
+        // Digits.
+        assert!(!similar("Vol 1", "Vol 2"));
+        assert!(!similar("Opus 10", "Opus 11"));
+        assert!(!similar("Op9 Live", "Op10 Live"));
+        // The same number written two ways is not detected either.
+        assert!(!similar("FF 2", "FF II"));
+        // A difference in the words still counts.
+        assert!(similar("Final Fantsy VII", "Final Fantasy VII"));
+        assert!(similar("Vol. 1", "Vol 1"));
+        // Lower case letters are words, not numerals.
+        assert!(similar("Mixx", "Mix"));
+        assert!(similar("Folk", "Folks"));
     }
 
     #[test]
