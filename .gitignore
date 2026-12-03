@@ -1,7 +1,7 @@
 /target
 *.profraw
 lcov.info
-/node_modules
+node_modules/
 /ui/dist
 /coverage
 /crates/app/gen
