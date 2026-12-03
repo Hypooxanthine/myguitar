@@ -12,24 +12,27 @@
 
 ## Technical
 
-- Rust is the main language; UI with `egui`. Other technologies are welcome when the project benefits.
+- Rust is the main language. UI: Svelte 5 + TypeScript in a Tauri v2 WebView (see `docs/adr/0003-tauri-svelte-ui.md`). Other technologies are welcome when the project benefits.
 - Rely on proven libraries.
-- Cargo workspace, one executable:
+- Cargo workspace, one executable, plus the web UI:
   - `crates/core`: pure domain logic, one module per tool. Side effects go through traits defined here.
   - `crates/audio`: sound output.
-  - `crates/app`: `egui` UI and persistence, no domain rules.
+  - `crates/app`: Tauri backend: one `dispatch` command (UI `Action` in, `View` out) and persistence, no domain rules.
+  - `ui/`: Svelte UI, built by Vite (`package.json` and configs at the root). It only sends actions and shows views.
 
 ## Commands
 
-- Run: `cargo run -p myguitar`
-- Test: `cargo test --workspace`
-- All checks (format, clippy, tests, coverage >= 90%): `powershell -File scripts/check.ps1`. Run it before every commit.
+- Setup, once: `npm install` (needs Node.js LTS)
+- Run: `npm run tauri dev` (Vite dev server with hot reload, then the app)
+- Release build (MSI): `npm run tauri build`
+- Test: `cargo test --workspace` and `npm test`
+- All checks (format, clippy, types, tests, coverage >= 90% for Rust and for the UI): `powershell -File scripts/check.ps1`. Run it before every commit.
 
 ## Quality
 
 - Work test-first (TDD) whenever possible.
-- Line coverage: 90% minimum. Only hardware glue is excluded (`app/src/main.rs`, `audio/src/output.rs`): keep it thin.
-- Unit tests sit next to the code (`#[cfg(test)]`); UI tests drive the app through `egui_kittest` in `crates/app/tests`.
+- Line coverage: 90% minimum. Only startup and hardware glue is excluded (`app/src/main.rs`, `audio/src/output.rs`, `ui/src/main.ts`): keep it thin.
+- Rust unit tests sit next to the code (`#[cfg(test)]`). UI tests (`ui/src/*.test.ts`) use Vitest and Testing Library: drive components by accessible role and name, with a fake `send`.
 - Never sacrifice input validation, error handling, security or accessibility.
 
 ## Working style
