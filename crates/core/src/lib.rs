@@ -1,0 +1,6 @@
+//! myguitar domain logic, independent of audio and UI.
+//!
+//! Each tool is a module. Side effects (sound, storage, window) go through
+//! traits defined here and implemented by the other crates.
+
+pub mod metronome;
