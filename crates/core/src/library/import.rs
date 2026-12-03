@@ -12,7 +12,8 @@ use serde::Serialize;
 use super::name::{TagName, Title};
 use super::score::{Fingerprint, Score};
 
-/// How far a long step of an import has gone, reported as it goes.
+/// How far a long step of an import or a reimport has gone, reported as it
+/// goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(
     tag = "type",
@@ -26,6 +27,8 @@ pub enum Progress {
     Reviewing { done: usize, total: usize },
     /// Confirmed import: selected items handled so far, out of `total`.
     Importing { done: usize, total: usize },
+    /// Reimport of several scores: scores handled so far, out of `total`.
+    Reimporting { done: usize, total: usize },
 }
 
 /// Why a file cannot be imported.

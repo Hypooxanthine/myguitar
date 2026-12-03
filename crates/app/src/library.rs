@@ -56,9 +56,7 @@ pub enum LibraryAction {
         tags: Vec<String>,
     },
     DeleteSelected,
-    ReimportScore {
-        id: u64,
-    },
+    ReimportSelected,
     RenameTag {
         from: String,
         to: String,
@@ -97,7 +95,8 @@ pub enum LibraryFailure {
     Desktop(String),
 }
 
-/// Applies `action` to the library; an import reports through `progress`.
+/// Applies `action` to the library; an import or a reimport reports
+/// through `progress`.
 pub fn apply<F: Files>(
     library: &mut Library<F>,
     desktop: &dyn Desktop,
@@ -130,7 +129,7 @@ pub fn apply<F: Files>(
         A::RenameScore { id, title } => library.rename(ScoreId(id), &title)?,
         A::SetScoreTags { id, tags } => library.set_tags(ScoreId(id), &tags)?,
         A::DeleteSelected => library.delete_selected()?,
-        A::ReimportScore { id } => library.reimport(ScoreId(id))?,
+        A::ReimportSelected => library.reimport_selected(progress)?,
         A::RenameTag { from, to } => library.rename_tag(&from, &to)?,
         A::ConfirmMerge => library.confirm_merge()?,
         A::CancelMerge => library.cancel_merge(),
@@ -557,7 +556,12 @@ pub(crate) mod tests {
             json!({ "type": "setScoreTags", "id": 1, "tags": ["Rock"] }),
         )
         .unwrap();
-        act(&mut library, json!({ "type": "reimportScore", "id": 1 })).unwrap();
+        act(
+            &mut library,
+            json!({ "type": "select", "id": 1, "mode": "replace" }),
+        )
+        .unwrap();
+        act(&mut library, json!({ "type": "reimportSelected" })).unwrap();
         let shown = view(&library, "");
         assert_eq!(
             shown.notice.as_deref(),

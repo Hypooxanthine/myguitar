@@ -49,6 +49,9 @@ The first step of an **Import**: myguitar examines the chosen files and folders 
 **Source**:
 The file on the computer a **Score** was imported from, as it was named at **Import**.
 
+**Reimport**:
+Replacing the PDF of a **Score** with the current content of its **Source**. Its title and **Tags** are kept.
+
 **Tag**:
 A label the user attaches to **Scores** to group them. A **Score** can have any number of **Tags**.
 _Avoid_: label, category

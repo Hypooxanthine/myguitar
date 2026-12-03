@@ -31,7 +31,7 @@
     | { kind: "rename"; score: ScoreView }
     | { kind: "tags"; score: ScoreView; tags: string[] }
     | { kind: "delete"; scores: ScoreView[] }
-    | { kind: "reimport"; score: ScoreView }
+    | { kind: "reimport"; scores: ScoreView[] }
     | { kind: "renameTag"; tag: string }
     | { kind: "deleteTag"; tag: string };
 
@@ -146,9 +146,8 @@
           (dialog = { kind: "tags", score, tags: [...score.tags] }),
       },
       {
-        label: "Reimport",
-        ...one,
-        onselect: () => (dialog = { kind: "reimport", score }),
+        label: `Reimport${several}`,
+        onselect: () => (dialog = { kind: "reimport", scores: targets(score) }),
       },
       {
         label: "Show source in Explorer",
@@ -265,10 +264,14 @@
         };
       case "reimport":
         return {
-          title: "Reimport score",
-          text: `Replace the PDF of “${open.score.title}” with the current content of its source? Its title and tags are kept.`,
+          title:
+            open.scores.length === 1 ? "Reimport score" : "Reimport scores",
+          text:
+            open.scores.length === 1
+              ? `Replace the PDF of ${naming(open.scores)} with the current content of its source? Its title and tags are kept.`
+              : `Replace the PDFs of ${naming(open.scores)} with the current content of their sources? Their titles and tags are kept.`,
           button: "Reimport",
-          action: { type: "reimportScore", id: open.score.id } as const,
+          action: { type: "reimportSelected" } as const,
         };
       case "deleteTag":
         return {

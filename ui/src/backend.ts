@@ -37,7 +37,7 @@ export type LibraryAction =
   | { type: "renameScore"; id: number; title: string }
   | { type: "setScoreTags"; id: number; tags: string[] }
   | { type: "deleteSelected" }
-  | { type: "reimportScore"; id: number }
+  | { type: "reimportSelected" }
   | { type: "renameTag"; from: string; to: string }
   | { type: "confirmMerge" }
   | { type: "cancelMerge" }
@@ -134,11 +134,12 @@ export interface View {
   library: LibraryView | null;
 }
 
-/** How far a long step of an import has gone. */
+/** How far a long step of an import or a reimport has gone. */
 export type Progress =
   | { type: "searching"; found: number }
   | { type: "reviewing"; done: number; total: number }
-  | { type: "importing"; done: number; total: number };
+  | { type: "importing"; done: number; total: number }
+  | { type: "reimporting"; done: number; total: number };
 
 /** Applies an action and returns the new view; rejects with a message.
  * A long action calls `onProgress` as it goes. */

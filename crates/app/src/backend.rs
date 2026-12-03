@@ -658,4 +658,27 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn a_reimport_of_several_scores_reports_its_progress_as_the_ui_reads_it() {
+        let mut backend = backend_with(Layout {
+            tool: Some(ToolId::Library),
+            panel_open: true,
+        });
+        let mut seen = Vec::new();
+        for value in [
+            json!({ "type": "selectAll" }),
+            json!({ "type": "reimportSelected" }),
+        ] {
+            backend
+                .dispatch(action(value), Instant::now(), &mut |progress| {
+                    seen.push(serde_json::to_value(progress).unwrap())
+                })
+                .unwrap();
+        }
+        assert_eq!(
+            seen.first(),
+            Some(&json!({ "type": "reimporting", "done": 0, "total": 2 }))
+        );
+    }
 }

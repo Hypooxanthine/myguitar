@@ -418,6 +418,26 @@ test("on several selected scores, the menu disables what acts on one", async () 
   expect(screen.getByRole("dialog", { name: "Delete scores" })).toBeVisible();
 });
 
+test("several selected scores are reimported together", async () => {
+  const { act } = setup(
+    libraryView({
+      scores: [
+        score({ selected: true }),
+        score({ id: 2, title: "Tears in Heaven", selected: true }),
+      ],
+    }),
+  );
+  const user = userEvent.setup();
+  await user.click(more("Layla"));
+  await user.click(screen.getByRole("menuitem", { name: "Reimport 2 scores" }));
+  const dialog = screen.getByRole("dialog", { name: "Reimport scores" });
+  expect(dialog).toHaveTextContent(
+    "Replace the PDFs of 2 scores with the current content of their sources? Their titles and tags are kept.",
+  );
+  await user.click(within(dialog).getByRole("button", { name: "Reimport" }));
+  expect(act).toHaveBeenLastCalledWith({ type: "reimportSelected" });
+});
+
 async function chooseFromMenu(
   user: ReturnType<typeof userEvent.setup>,
   entry: string,
@@ -439,7 +459,7 @@ test("the menu of a score offers every action", async () => {
       { name: "Reimport" },
     ),
   );
-  expect(act).toHaveBeenLastCalledWith({ type: "reimportScore", id: 1 });
+  expect(act).toHaveBeenLastCalledWith({ type: "reimportSelected" });
   await chooseFromMenu(user, "Delete");
   expect(screen.getByRole("dialog", { name: "Delete score" })).toBeVisible();
   await user.click(button("Cancel"));

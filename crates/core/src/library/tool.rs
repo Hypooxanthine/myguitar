@@ -360,9 +360,50 @@ impl<F: Files> Library<F> {
         Ok(())
     }
 
-    /// Replaces a score's PDF with the current content of its source.
-    pub fn reimport(&mut self, id: ScoreId) -> Result<()> {
+    /// Replaces the PDF of each selected score with the current content
+    /// of its source. One score fails with its reason. Several go on past
+    /// failures and end with a notice telling what happened to them,
+    /// reporting `Reimporting` as each one is handled.
+    pub fn reimport_selected(&mut self, progress: &mut dyn FnMut(Progress)) -> Result<()> {
         self.writable()?;
+        let ids = self.selected();
+        if let [id] = ids[..] {
+            let title = self.score(id)?.title.clone();
+            self.notice = Some(if self.reimport(id)? {
+                format!("“{title}” reimported")
+            } else {
+                format!("“{title}” is already up to date")
+            });
+            return Ok(());
+        }
+        if ids.is_empty() {
+            return Err(LibraryError::NothingSelected);
+        }
+        let total = ids.len();
+        let (mut reimported, mut current, mut failed) = (0, 0, Vec::new());
+        for (done, id) in ids.into_iter().enumerate() {
+            progress(Progress::Reimporting { done, total });
+            let title = self.score(id)?.title.clone();
+            match self.reimport(id) {
+                Ok(true) => reimported += 1,
+                Ok(false) => current += 1,
+                Err(error) => failed.push(format!("“{title}” ({})", why(&error))),
+            }
+        }
+        progress(Progress::Reimporting { done: total, total });
+        let mut parts = vec![format!("{reimported} reimported")];
+        if current > 0 {
+            parts.push(format!("{current} already up to date"));
+        }
+        if !failed.is_empty() {
+            parts.push(format!("{} failed: {}", failed.len(), failed.join(", ")));
+        }
+        self.notice = Some(parts.join(", "));
+        Ok(())
+    }
+
+    /// Reimports one score: `false` if it was already up to date.
+    fn reimport(&mut self, id: ScoreId) -> Result<bool> {
         let score = self.score(id)?.clone();
         let content = self
             .files
@@ -377,8 +418,7 @@ impl<F: Files> Library<F> {
         }
         let fingerprint = Fingerprint::of(&content);
         if fingerprint == score.fingerprint && !self.is_missing(id) {
-            self.notice = Some(format!("“{}” is already up to date", score.title));
-            return Ok(());
+            return Ok(false);
         }
         if let Some(other) = self
             .scores
@@ -392,8 +432,7 @@ impl<F: Files> Library<F> {
             .map_err(|error| LibraryError::Save(error.to_string()))?;
         self.missing.remove(&id);
         self.change_score(id, |score| score.fingerprint = fingerprint)?;
-        self.notice = Some(format!("“{}” reimported", score.title));
-        Ok(())
+        Ok(true)
     }
 
     // Tags.
@@ -643,6 +682,16 @@ fn parse_index(text: &str) -> std::result::Result<(Vec<Score>, u64), String> {
     }
     let after_last = scores.iter().map(|score| score.id.0 + 1).max().unwrap_or(1);
     Ok((scores, index.next_id.max(after_last)))
+}
+
+/// Why a score could not be reimported, after its title.
+fn why(error: &LibraryError) -> String {
+    match error {
+        LibraryError::Source { reason, .. } => format!("source cannot be read: {reason}"),
+        LibraryError::SourceNotPdf(_) => "source is not a PDF".to_owned(),
+        LibraryError::SameContent(_, other) => format!("same content as “{other}”"),
+        other => other.to_string(),
+    }
 }
 
 /// One line telling what an import did.
@@ -1399,19 +1448,26 @@ mod tests {
         assert!(library.plan().is_some());
     }
 
+    /// Reimports the scores with these titles, selected alone.
+    fn reimport(library: &mut Library<MemoryFiles>, titles: &[&str]) -> Result<()> {
+        select(library, titles);
+        library.reimport_selected(&mut |_| {})
+    }
+
     #[test]
     fn reimport_replaces_the_content_and_keeps_the_rest() {
         let mut library = sample();
         let layla = id_of(&library, "Layla");
         library.files.add("C:/In/Layla.pdf", &pdf("layla v2"));
-        library.reimport(layla).unwrap();
+        reimport(&mut library, &["Layla"]).unwrap();
         assert_eq!(library.notice(), Some("“Layla” reimported"));
         assert_eq!(library.files().scores[&layla], pdf("layla v2"));
         let score = library.score(layla).unwrap();
         assert_eq!(score.fingerprint, Fingerprint::of(&pdf("layla v2")));
         assert_eq!(names(&score.tags), ["Blues", "Clapton"]);
-        library.reimport(layla).unwrap();
+        reimport(&mut library, &["Layla"]).unwrap();
         assert_eq!(library.notice(), Some("“Layla” is already up to date"));
+        assert_eq!(selected_titles(&library), ["Layla"]);
     }
 
     #[test]
@@ -1420,7 +1476,7 @@ mod tests {
         let layla = id_of(&library, "Layla");
         library.files.scores.remove(&layla);
         let mut library = reopened(library);
-        library.reimport(layla).unwrap();
+        reimport(&mut library, &["Layla"]).unwrap();
         assert!(!library.is_missing(layla));
         assert_eq!(library.files().scores[&layla], pdf("layla"));
     }
@@ -1432,7 +1488,7 @@ mod tests {
         let title = Title::new("Layla").unwrap();
         library.files.add("C:/In/Layla.pdf", &pdf("tears"));
         assert_eq!(
-            library.reimport(layla),
+            reimport(&mut library, &["Layla"]),
             Err(LibraryError::SameContent(
                 title.clone(),
                 Title::new("Tears").unwrap()
@@ -1440,11 +1496,11 @@ mod tests {
         );
         library.files.add("C:/In/Layla.pdf", b"text");
         assert_eq!(
-            library.reimport(layla),
+            reimport(&mut library, &["Layla"]),
             Err(LibraryError::SourceNotPdf(title.clone()))
         );
         library.files.disk.remove(Path::new("C:/In/Layla.pdf"));
-        let error = library.reimport(layla).unwrap_err();
+        let error = reimport(&mut library, &["Layla"]).unwrap_err();
         assert_eq!(
             error.to_string(),
             "The source of “Layla” cannot be read (file not found): C:/In/Layla.pdf"
@@ -1452,13 +1508,70 @@ mod tests {
         library.files.add("C:/In/Layla.pdf", &pdf("v3"));
         library.files.full = true;
         assert_eq!(
-            library.reimport(layla),
+            reimport(&mut library, &["Layla"]),
             Err(LibraryError::Save("disk full".into()))
         );
         assert_eq!(library.files().scores[&layla], pdf("layla"));
         assert_eq!(
-            library.reimport(ScoreId(99)),
-            Err(LibraryError::UnknownScore)
+            reimport(&mut library, &[]),
+            Err(LibraryError::NothingSelected)
+        );
+    }
+
+    #[test]
+    fn reimporting_several_scores_goes_on_past_failures_and_tells_each() {
+        let mut library = library_with(&[
+            ("C:/In/A.pdf", "a", &[]),
+            ("C:/In/B.pdf", "b", &[]),
+            ("C:/In/C.pdf", "c", &[]),
+            ("C:/In/D.pdf", "d", &[]),
+            ("C:/In/E.pdf", "e", &[]),
+        ]);
+        library.files.add("C:/In/A.pdf", &pdf("a v2"));
+        library.files.add("C:/In/C.pdf", b"text");
+        library.files.disk.remove(Path::new("C:/In/D.pdf"));
+        library.files.add("C:/In/E.pdf", &pdf("b"));
+        library.select_all();
+        let mut steps = Vec::new();
+        library
+            .reimport_selected(&mut |step| steps.push(step))
+            .unwrap();
+        assert_eq!(
+            library.notice(),
+            Some(
+                "1 reimported, 1 already up to date, 3 failed: \
+                 “C” (source is not a PDF), \
+                 “D” (source cannot be read: file not found), \
+                 “E” (same content as “B”)"
+            )
+        );
+        assert_eq!(library.files().scores[&id_of(&library, "A")], pdf("a v2"));
+        assert_eq!(library.selection().len(), 5);
+        let total = 5;
+        let expected: Vec<Progress> = (0..=total)
+            .map(|done| Progress::Reimporting { done, total })
+            .collect();
+        assert_eq!(steps, expected);
+    }
+
+    #[test]
+    fn a_read_only_library_reimports_nothing() {
+        let files = MemoryFiles {
+            index: Some("{oops".into()),
+            ..MemoryFiles::default()
+        };
+        let mut library = Library::open(files);
+        assert!(matches!(
+            library.reimport_selected(&mut |_| {}),
+            Err(LibraryError::ReadOnly(_))
+        ));
+    }
+
+    #[test]
+    fn a_failure_is_explained_after_the_title() {
+        assert_eq!(
+            why(&LibraryError::Save("disk full".into())),
+            "The library could not be saved: disk full"
         );
     }
 }

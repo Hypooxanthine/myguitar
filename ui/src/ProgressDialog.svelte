@@ -1,4 +1,4 @@
-<!-- Shows how far a long step of an import has gone. Nothing else can be
+<!-- Shows how far a long step of an import or a reimport has gone. Nothing else can be
      done meanwhile: it covers the window and swallows every key. -->
 <script lang="ts">
   import type { Progress } from "./backend";
@@ -11,6 +11,7 @@
       searching: "Looking for PDF files…",
       reviewing: "Reviewing files",
       importing: "Importing scores",
+      reimporting: "Reimporting scores",
     }[progress.type],
   );
 

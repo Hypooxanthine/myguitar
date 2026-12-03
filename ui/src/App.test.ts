@@ -181,6 +181,17 @@ test("a confirmed import shows the scores imported", async () => {
   finish();
 });
 
+test("a reimport of several scores shows the scores reimported", async () => {
+  const { backend, finish, user } = await slowImport([]);
+  backend.progress = [{ type: "reimporting", done: 3, total: 4 }];
+  await user.click(screen.getByRole("button", { name: "Hide tools" }));
+  const dialog = await screen.findByRole("dialog", {
+    name: "Reimporting scores",
+  });
+  expect(within(dialog).getByText("3 / 4 (75%)")).toBeInTheDocument();
+  finish();
+});
+
 test("the progress blocks the keyboard", async () => {
   const { backend, finish, user } = await slowImport([]);
   backend.progress = [{ type: "importing", done: 1, total: 2 }];
