@@ -4,6 +4,10 @@ Personal tools for guitar practice. The first one is a metronome.
 
 ## Language
 
+**Tool**:
+A self-contained practice function of myguitar, such as the metronome.
+_Avoid_: module, feature, page
+
 **Tempo**:
 The playing speed, in quarter notes per minute (BPM), whatever the **Time signature**.
 

@@ -6,4 +6,4 @@
 mod app;
 mod metronome_view;
 
-pub use app::{APP_NAME, MyGuitarApp, load_settings};
+pub use app::{APP_NAME, Layout, MyGuitarApp, ToolId, load_layout, load_settings, window_title};

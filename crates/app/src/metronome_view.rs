@@ -15,10 +15,23 @@ const REFRESH: Duration = Duration::from_millis(15);
 const PRESSED_LOOK_SECONDS: f64 = 0.15;
 const SHORTCUTS_HELP: &str = "Space: start/stop · Arrows: ±1 BPM · Shift + arrows: ±5 BPM · T: tap";
 
-pub(crate) fn show<P: Player>(ui: &mut Ui, metronome: &mut Metronome<P>) {
+/// Draws the metronome and handles its shortcuts. `audio_error` explains
+/// why there is no sound, if so.
+pub(crate) fn show<P: Player>(
+    ui: &mut Ui,
+    metronome: &mut Metronome<P>,
+    audio_error: Option<&str>,
+) {
     // Before any widget, so a focused button cannot also react to Space.
     let shortcuts = read_shortcuts(ui.ctx());
 
+    if let Some(error) = audio_error {
+        ui.colored_label(
+            ui.visuals().error_fg_color,
+            format!("Sound unavailable: {error}"),
+        );
+        ui.separator();
+    }
     ui.heading("Metronome");
     tempo_controls(ui, metronome, &shortcuts);
     ui.separator();
@@ -273,7 +286,7 @@ mod tests {
         let metronome = Metronome::new(Settings::default(), RecordingPlayer::default());
         Harness::builder()
             .with_step_dt(STEP_SECONDS)
-            .build_ui_state(|ui, m: &mut TestMetronome| show(ui, m), metronome)
+            .build_ui_state(|ui, m: &mut TestMetronome| show(ui, m, None), metronome)
     }
 
     /// Simulated time per frame: a key press takes a few frames.

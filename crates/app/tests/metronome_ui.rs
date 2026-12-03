@@ -3,7 +3,7 @@
 use eframe::egui::{Key, Modifiers};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
-use myguitar::MyGuitarApp;
+use myguitar::{Layout, MyGuitarApp, ToolId};
 use myguitar_core::metronome::testing::{PlayerCall, RecordingPlayer};
 use myguitar_core::metronome::{BeatUnit, Settings, Subdivision, TimeSignature};
 
@@ -12,6 +12,10 @@ type App = MyGuitarApp<RecordingPlayer>;
 fn harness_with(audio_error: Option<&str>) -> Harness<'static, App> {
     let app = App::new(
         Settings::default(),
+        Layout {
+            tool: Some(ToolId::Metronome),
+            panel_open: true,
+        },
         RecordingPlayer::default(),
         audio_error.map(String::from),
     );
