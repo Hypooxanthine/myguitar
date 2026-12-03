@@ -27,12 +27,12 @@
 - Run: `npm run tauri dev` (Vite dev server with hot reload, then the app)
 - Release build (MSI): `npm run tauri build`
 - Test: `cargo test --workspace` and `npm test`
-- All checks (format, clippy, types, tests, coverage >= 90% for Rust and for the UI): `powershell -File scripts/check.ps1`. Run it before every commit.
+- All checks (format, clippy, types, tests, coverage >= 95% for Rust and for the UI): `powershell -File scripts/check.ps1`. Run it before every commit.
 
 ## Quality
 
 - Work test-first (TDD) whenever possible.
-- Line coverage: 90% minimum. Only startup and hardware glue is excluded (`app/src/main.rs`, `audio/src/output.rs`, `ui/src/main.ts`, `ui/src/platform.ts`): keep it thin.
+- Line coverage: 95% minimum. Only startup and hardware glue is excluded (`app/src/main.rs`, `audio/src/output.rs`, `ui/src/main.ts`, `ui/src/platform.ts`): keep it thin.
 - Rust unit tests sit next to the code (`#[cfg(test)]`). UI tests (`ui/src/*.test.ts`) use Vitest and Testing Library: drive components by accessible role and name, with a fake `send`.
 - Never sacrifice input validation, error handling, security or accessibility.
 

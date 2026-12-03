@@ -26,7 +26,7 @@ export default defineConfig({
         "src/**/*.test.ts",
         "src/test-setup.ts",
       ],
-      thresholds: { lines: 90 },
+      thresholds: { lines: 95 },
       reportsDirectory: here("coverage"),
     },
   },
