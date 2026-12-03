@@ -41,7 +41,7 @@ pub struct AudioPlayer {
     commands: Sender<Command>,
     beat: SharedBeat,
     /// The audio stream, kept open as long as the player lives.
-    _output: Option<Box<dyn Any>>,
+    _output: Option<Box<dyn Any + Send>>,
 }
 
 impl AudioPlayer {
@@ -60,7 +60,7 @@ impl AudioPlayer {
     }
 
     /// Keeps `output` alive for as long as the player.
-    pub(crate) fn keep_alive(&mut self, output: impl Any) {
+    pub(crate) fn keep_alive(&mut self, output: impl Any + Send) {
         self._output = Some(Box::new(output));
     }
 
