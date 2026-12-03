@@ -51,6 +51,13 @@ body {
   background: var(--panel);
   border-right: 1px solid var(--border);
   min-width: 140px;
+  /* Stay in view while the open tool scrolls the page. */
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
+  box-sizing: border-box;
+  height: 100vh;
+  overflow-y: auto;
 }
 
 .panel .menu {
