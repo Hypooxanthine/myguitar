@@ -21,10 +21,11 @@ function setup(view: LibraryView = libraryView()) {
 }
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
-const title = (name: string) =>
-  within(screen.getByRole("list", { name: "Scores" })).getByRole("button", {
-    name,
-  });
+const list = () => screen.getByRole("listbox", { name: "Scores" });
+const title = (name: string) => within(list()).getByRole("option", { name });
+/** The ⋯ button of a score, for the mouse: inside an option, it is not a
+ * button for assistive technologies, which use the context menu key. */
+const more = (name: string) => within(title(name)).getByText("⋯");
 
 test("lists the scores with their tags, and where they are stored", () => {
   setup();
@@ -140,7 +141,7 @@ test("a read-only library explains why and refuses changes", async () => {
     "The library is read-only: its index is damaged",
   );
   expect(button("Import files")).toBeDisabled();
-  expect(button("Actions for Layla")).toBeDisabled();
+  expect(more("Layla")).toBeDisabled();
   await fireEvent.contextMenu(title("Layla"));
   await fireEvent.contextMenu(button("Blues 1"));
   expect(screen.queryByRole("menu")).toBeNull();
@@ -154,7 +155,7 @@ test("a read-only library explains why and refuses changes", async () => {
 
 test("the outcome of an import is shown until dismissed", async () => {
   const { act, user } = setup(libraryView({ notice: "3 scores imported" }));
-  expect(screen.getByRole("status")).toHaveTextContent("3 scores imported");
+  expect(screen.getByText(/3 scores imported/)).toHaveRole("status");
   await user.click(button("Dismiss"));
   expect(act).toHaveBeenCalledWith({ type: "dismissNotice" });
 });
@@ -162,7 +163,7 @@ test("the outcome of an import is shown until dismissed", async () => {
 test("a score opens on double-click or Enter, not on a single click", async () => {
   const { act, user } = setup();
   await user.click(title("Layla"));
-  expect(act).not.toHaveBeenCalled();
+  expect(act).not.toHaveBeenCalledWith({ type: "openScore", id: 1 });
   await user.dblClick(title("Layla"));
   expect(act).toHaveBeenCalledWith({ type: "openScore", id: 1 });
   act.mockClear();
@@ -228,11 +229,156 @@ test("Delete removes a score after confirmation", async () => {
   expect(act).toHaveBeenCalledWith({ type: "deleteScore", id: 1 });
 });
 
+test("a click selects a score; Ctrl and Shift change the selection", async () => {
+  const { act, user } = setup();
+  await user.click(title("Tears in Heaven"));
+  expect(act).toHaveBeenLastCalledWith({
+    type: "select",
+    id: 2,
+    mode: "replace",
+  });
+  const clicks: [string, string][] = [
+    ["{Control>}", "toggle"],
+    ["{Shift>}", "range"],
+    ["{Control>}{Shift>}", "addRange"],
+  ];
+  for (const [keys, mode] of clicks) {
+    await user.keyboard(keys);
+    await user.click(title("Layla"));
+    await user.keyboard("{/Shift}{/Control}");
+    expect(act).toHaveBeenLastCalledWith({ type: "select", id: 1, mode });
+  }
+});
+
+test("the selection is shown on the scores and counted", async () => {
+  const { show } = setup();
+  expect(list()).toHaveAttribute("aria-multiselectable", "true");
+  expect(title("Layla")).toHaveAttribute("aria-selected", "false");
+  expect(screen.queryByText(/selected/)).toBeNull();
+  show(
+    libraryView({
+      scores: [score({ selected: true }), score({ id: 2, title: "Tears" })],
+    }),
+  );
+  expect(title("Layla")).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByText("1 score selected")).toHaveRole("status");
+  show(
+    libraryView({
+      scores: [
+        score({ selected: true }),
+        score({ id: 2, title: "Tears", selected: true }),
+      ],
+    }),
+  );
+  expect(screen.getByText("2 scores selected")).toBeInTheDocument();
+});
+
+test("a click on the empty list clears the selection", async () => {
+  const { act, user } = setup();
+  await user.click(list());
+  expect(act).toHaveBeenLastCalledWith({ type: "clearSelection" });
+});
+
+test("the arrow keys move the selection, with Shift extend it, with Ctrl only move", async () => {
+  const { act, user } = setup(
+    libraryView({
+      scores: [
+        score({ id: 1, title: "A" }),
+        score({ id: 2, title: "B" }),
+        score({ id: 3, title: "C" }),
+      ],
+    }),
+  );
+  // One stop in the tab order: the list is entered once.
+  expect(title("A")).toHaveAttribute("tabindex", "0");
+  expect(title("B")).toHaveAttribute("tabindex", "-1");
+  title("A").focus();
+  await user.keyboard("{ArrowDown}");
+  expect(title("B")).toHaveFocus();
+  expect(act).toHaveBeenLastCalledWith({
+    type: "select",
+    id: 2,
+    mode: "replace",
+  });
+  await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+  expect(act).toHaveBeenLastCalledWith({
+    type: "select",
+    id: 3,
+    mode: "range",
+  });
+  await user.keyboard("{ArrowDown}");
+  expect(title("C")).toHaveFocus();
+  act.mockClear();
+  await user.keyboard("{Control>}{ArrowUp}{/Control}");
+  expect(title("B")).toHaveFocus();
+  expect(act).not.toHaveBeenCalled();
+  await user.keyboard("{Control>} {/Control}");
+  expect(act).toHaveBeenLastCalledWith({
+    type: "select",
+    id: 2,
+    mode: "toggle",
+  });
+  await user.keyboard("{Home}");
+  expect(title("A")).toHaveFocus();
+  await user.keyboard("{End}");
+  expect(title("C")).toHaveFocus();
+  expect(act).toHaveBeenLastCalledWith({
+    type: "select",
+    id: 3,
+    mode: "replace",
+  });
+});
+
+test("Ctrl+A selects every score shown and Escape clears the selection", async () => {
+  const { act, user, show } = setup();
+  await user.type(screen.getByRole("searchbox"), "{Control>}a{/Control}");
+  expect(act).not.toHaveBeenCalledWith({ type: "selectAll" });
+  title("Layla").focus();
+  await user.keyboard("{Escape}");
+  expect(act).not.toHaveBeenCalledWith({ type: "clearSelection" });
+  await user.keyboard("{Control>}a{/Control}");
+  expect(act).toHaveBeenLastCalledWith({ type: "selectAll" });
+  show(libraryView({ scores: [score({ selected: true })] }));
+  await user.keyboard("{Escape}");
+  expect(act).toHaveBeenLastCalledWith({ type: "clearSelection" });
+});
+
+test("with several scores selected, Enter and F2 do nothing", async () => {
+  const { act, user } = setup(
+    libraryView({
+      scores: [
+        score({ selected: true }),
+        score({ id: 2, title: "Tears in Heaven", selected: true }),
+      ],
+    }),
+  );
+  title("Layla").focus();
+  await user.keyboard("{Enter}{F2}");
+  expect(act).not.toHaveBeenCalled();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a right-click selects an unselected score alone, keeps a selected one", async () => {
+  const { act, user, show } = setup();
+  await fireEvent.contextMenu(title("Layla"));
+  expect(act).toHaveBeenLastCalledWith({
+    type: "select",
+    id: 1,
+    mode: "replace",
+  });
+  await user.keyboard("{Escape}");
+  act.mockClear();
+  show(libraryView({ scores: [score({ selected: true })] }));
+  await fireEvent.contextMenu(title("Layla"));
+  await user.click(more("Layla"));
+  expect(act).not.toHaveBeenCalled();
+});
+
 async function chooseFromMenu(
   user: ReturnType<typeof userEvent.setup>,
   entry: string,
 ) {
-  await user.click(button("Actions for Layla"));
+  await user.click(more("Layla"));
   await user.click(screen.getByRole("menuitem", { name: new RegExp(entry) }));
 }
 
@@ -267,7 +413,7 @@ test("a right-click opens the menu of a score at the pointer", async () => {
 
 test("the menu moves with the arrow keys and closes with Escape", async () => {
   const { user } = setup();
-  await user.click(button("Actions for Layla"));
+  await user.click(more("Layla"));
   const item = (name: RegExp) => screen.getByRole("menuitem", { name });
   await user.keyboard("{ArrowUp}");
   expect(item(/Delete/)).toHaveFocus();
@@ -285,7 +431,7 @@ test("the menu moves with the arrow keys and closes with Escape", async () => {
 
 test("a click elsewhere closes the menu", async () => {
   const { user } = setup();
-  await user.click(button("Actions for Layla"));
+  await user.click(more("Layla"));
   await user.click(
     screen.getByRole("menuitem", { name: /Rename/ }).parentElement!,
   );

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use myguitar_core::library::{
-    Files, Library, LibraryError, Match, Problem, Progress, ScoreId, Status, TagName,
+    Files, Library, LibraryError, Match, Problem, Progress, ScoreId, SelectMode, Status, TagName,
 };
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +34,13 @@ pub enum LibraryAction {
         mode: Match,
     },
     ClearTags,
+    /// A click on a score, with or without Ctrl and Shift.
+    Select {
+        id: u64,
+        mode: SelectMode,
+    },
+    SelectAll,
+    ClearSelection,
     OpenScore {
         id: u64,
     },
@@ -105,6 +112,9 @@ pub fn apply<F: Files>(
         A::ToggleTag { tag } => library.toggle_tag(&tag)?,
         A::SetMatch { mode } => library.set_match(mode),
         A::ClearTags => library.clear_tags(),
+        A::Select { id, mode } => library.select(ScoreId(id), mode)?,
+        A::SelectAll => library.select_all(),
+        A::ClearSelection => library.clear_selection(),
         A::OpenScore { id } => {
             let path = library.path_of(ScoreId(id))?;
             desktop.open(&path).map_err(LibraryFailure::Desktop)?;
@@ -187,6 +197,7 @@ pub struct ScoreView {
     pub source: String,
     /// Its stored PDF is gone.
     pub missing: bool,
+    pub selected: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -273,6 +284,7 @@ pub fn view<F: Files>(library: &Library<F>, location: &str) -> LibraryView {
                 tags: names(&score.tags),
                 source: score.source.display().to_string(),
                 missing: library.is_missing(score.id),
+                selected: library.selection().contains(score.id),
             })
             .collect(),
         notice: library.notice().map(str::to_owned),
@@ -407,6 +419,7 @@ pub(crate) mod tests {
                 "scores": [{
                     "id": 1, "title": "Layla", "tags": ["Blues", "Clapton"],
                     "source": "C:/In/Blues/Layla.pdf", "missing": false,
+                    "selected": false,
                 }],
                 "notice": null,
                 "merge": null,
@@ -415,6 +428,48 @@ pub(crate) mod tests {
         );
         act(&mut library, json!({ "type": "clearTags" })).unwrap();
         assert!(library.filter().tags.is_empty());
+    }
+
+    #[test]
+    fn scores_are_selected_with_the_modes_of_a_click() {
+        let mut library = sample();
+        let selected = |library: &Library<MemoryFiles>| -> Vec<u64> {
+            view(library, "")
+                .scores
+                .iter()
+                .filter(|score| score.selected)
+                .map(|score| score.id)
+                .collect()
+        };
+        act(
+            &mut library,
+            json!({ "type": "select", "id": 2, "mode": "replace" }),
+        )
+        .unwrap();
+        assert_eq!(selected(&library), [2]);
+        for (id, mode, expected) in [
+            (1, "toggle", &[2, 1][..]),
+            (1, "range", &[1]),
+            (2, "addRange", &[2, 1]),
+        ] {
+            act(
+                &mut library,
+                json!({ "type": "select", "id": id, "mode": mode }),
+            )
+            .unwrap();
+            assert_eq!(selected(&library), expected, "{mode}");
+        }
+        act(&mut library, json!({ "type": "clearSelection" })).unwrap();
+        assert_eq!(selected(&library), [0u64; 0]);
+        act(&mut library, json!({ "type": "selectAll" })).unwrap();
+        assert_eq!(selected(&library), [2, 1]);
+        assert_eq!(
+            act(
+                &mut library,
+                json!({ "type": "select", "id": 9, "mode": "replace" })
+            ),
+            Err(LibraryError::UnknownScore.into())
+        );
     }
 
     #[test]

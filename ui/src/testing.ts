@@ -39,6 +39,7 @@ export function score(changes: Partial<ScoreView> = {}): ScoreView {
     tags: ["Blues", "Clapton"],
     source: "C:\\Scores\\Layla.pdf",
     missing: false,
+    selected: false,
     ...changes,
   };
 }

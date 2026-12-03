@@ -6,6 +6,8 @@ export type ToolId = "metronome" | "library";
 /** How the selected tags combine: every one, or at least one. */
 export type Match = "all" | "any";
 export type Subdivision = "Off" | "Two" | "Three" | "Four";
+/** How a click changes the selection: alone, with Ctrl, Shift, or both. */
+export type SelectMode = "replace" | "toggle" | "range" | "addRange";
 
 /** A user gesture. The backend validates every value. */
 export type Action =
@@ -27,6 +29,9 @@ export type LibraryAction =
   | { type: "toggleTag"; tag: string }
   | { type: "setMatch"; mode: Match }
   | { type: "clearTags" }
+  | { type: "select"; id: number; mode: SelectMode }
+  | { type: "selectAll" }
+  | { type: "clearSelection" }
   | { type: "openScore"; id: number }
   | { type: "revealSource"; id: number }
   | { type: "renameScore"; id: number; title: string }
@@ -75,6 +80,7 @@ export interface ScoreView {
   source: string;
   /** Its stored PDF is gone. */
   missing: boolean;
+  selected: boolean;
 }
 
 export interface ImportItemView {

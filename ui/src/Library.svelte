@@ -1,4 +1,5 @@
-<!-- The library: import, filter by search and tags, act on scores. -->
+<!-- The library: import, filter by search and tags, select scores and act
+     on them. -->
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import type {
@@ -6,6 +7,7 @@
     LibraryView,
     Match,
     ScoreView,
+    SelectMode,
     TagView,
   } from "./backend";
   import ImportDialog from "./ImportDialog.svelte";
@@ -45,10 +47,18 @@
   let search = $state(untrack(() => view.search));
   /** The text typed in a rename dialog. */
   let draft = $state("");
+  /** The score last focused in the list; the selection itself is the view's. */
+  let focused = $state<number | null>(null);
+  let list = $state<HTMLElement>();
 
   let readOnly = $derived(view.broken !== null);
   let known = $derived(view.tags.map((tag) => tag.name));
   let anySelected = $derived(view.tags.some((tag) => tag.selected));
+  let selectedCount = $derived(view.scores.filter((s) => s.selected).length);
+  /** The score the list's single tab stop is on: the focused one if shown. */
+  let current = $derived(
+    view.scores.find((score) => score.id === focused) ?? view.scores[0],
+  );
 
   onMount(() => {
     let stop: (() => void) | undefined;
@@ -145,19 +155,67 @@
     menu = { label, x, y, items };
   }
 
-  /** Mouse clicks have a count; keyboard and assistive clicks do not. */
-  function onTitleClick(event: MouseEvent, score: ScoreView) {
-    if (event.detail === 0) act({ type: "openScore", id: score.id });
+  function select(score: ScoreView, mode: SelectMode) {
+    act({ type: "select", id: score.id, mode });
   }
 
-  function onTitleKey(event: KeyboardEvent, score: ScoreView) {
-    if (event.key === "F2" && !readOnly) {
-      event.preventDefault();
-      openRename(score);
+  /** Ctrl adds to the selection, Shift selects up to the anchor. */
+  function onScoreClick(event: MouseEvent, score: ScoreView) {
+    const ctrl = event.ctrlKey || event.metaKey;
+    if (event.shiftKey) select(score, ctrl ? "addRange" : "range");
+    else select(score, ctrl ? "toggle" : "replace");
+  }
+
+  /** As in the file explorer, the menu acts on the selection when the score
+   * is part of it, else on the score alone. */
+  function onScoreMenu(event: MouseEvent, score: ScoreView) {
+    if (readOnly) return;
+    if (!score.selected) select(score, "replace");
+    showMenu(event, score.title, scoreItems(score));
+  }
+
+  function onListClick(event: MouseEvent) {
+    if (event.target === list) act({ type: "clearSelection" });
+  }
+
+  function focusScore(score: ScoreView) {
+    focused = score.id;
+    list?.querySelector<HTMLElement>(`[data-id="${score.id}"]`)?.focus();
+  }
+
+  /** The keys of a multiple-selection list, as in the file explorer. */
+  function onListKey(event: KeyboardEvent) {
+    const scores = view.scores;
+    if (!current) return;
+    const ctrl = event.ctrlKey || event.metaKey;
+    const at = scores.indexOf(current);
+    const moves: Record<string, number> = {
+      ArrowDown: Math.min(at + 1, scores.length - 1),
+      ArrowUp: Math.max(at - 1, 0),
+      Home: 0,
+      End: scores.length - 1,
+    };
+    const single = selectedCount <= 1;
+    if (event.key in moves) {
+      const target = scores[moves[event.key]];
+      focusScore(target);
+      if (!ctrl) select(target, event.shiftKey ? "range" : "replace");
+    } else if (ctrl && event.key.toLowerCase() === "a") {
+      act({ type: "selectAll" });
+    } else if (ctrl && event.key === " ") {
+      select(current, "toggle");
+    } else if (event.key === "Escape" && selectedCount > 0) {
+      act({ type: "clearSelection" });
+    } else if (event.key === "Enter" && single) {
+      act({ type: "openScore", id: current.id });
+    } else if (event.key === "F2" && single && !readOnly) {
+      openRename(current);
     } else if (event.key === "Delete" && !readOnly) {
-      event.preventDefault();
-      dialog = { kind: "delete", score };
+      dialog = { kind: "delete", score: current };
+    } else {
+      return;
     }
+    event.preventDefault();
   }
 
   /** What a confirmation dialog says and does. */
@@ -285,29 +343,46 @@
     {#if view.scores.length === 0}
       <p class="empty">No score matches.</p>
     {/if}
-    <ul class="scores" aria-label="Scores">
+    <!-- svelte-ignore a11y_click_events_have_key_events: the keys are on the list -->
+    <ul
+      class="scores"
+      role="listbox"
+      aria-label="Scores"
+      aria-multiselectable="true"
+      tabindex="-1"
+      bind:this={list}
+      onclick={onListClick}
+      onkeydown={onListKey}
+    >
       {#each view.scores as score (score.id)}
-        <li>
-          <button
-            class="title"
-            ondblclick={() => act({ type: "openScore", id: score.id })}
-            onclick={(event) => onTitleClick(event, score)}
-            onkeydown={(event) => onTitleKey(event, score)}
-            oncontextmenu={(event) =>
-              readOnly
-                ? undefined
-                : showMenu(event, score.title, scoreItems(score))}
-          >
+        <li
+          role="option"
+          aria-selected={score.selected}
+          aria-labelledby="score-{score.id}"
+          tabindex={score === current ? 0 : -1}
+          data-id={score.id}
+          onfocus={() => (focused = score.id)}
+          onclick={(event) => onScoreClick(event, score)}
+          ondblclick={() => act({ type: "openScore", id: score.id })}
+          oncontextmenu={(event) => onScoreMenu(event, score)}
+        >
+          <span class="title" id="score-{score.id}">
             {score.title}
             {#if score.missing}<span class="missing">Missing file</span>{/if}
-          </button>
+          </span>
           <span class="tags">{score.tags.join(" · ")}</span>
+          <!-- For the mouse: from the keyboard, the context menu key opens the
+               same menu. -->
           <button
             class="more"
-            aria-label="Actions for {score.title}"
-            aria-haspopup="menu"
+            title="Actions"
+            aria-hidden="true"
+            tabindex="-1"
             disabled={readOnly}
-            onclick={(event) => showMenu(event, score.title, scoreItems(score))}
+            onclick={(event) => {
+              event.stopPropagation();
+              onScoreMenu(event, score);
+            }}
           >
             ⋯
           </button>
@@ -316,7 +391,14 @@
     </ul>
   {/if}
 
-  <p class="location">Stored in {view.location}</p>
+  <footer>
+    <p class="location">Stored in {view.location}</p>
+    <p role="status">
+      {#if selectedCount > 0}
+        {selectedCount} {selectedCount === 1 ? "score" : "scores"} selected
+      {/if}
+    </p>
+  </footer>
 
   {#if dragging && !readOnly}
     <div class="drop" aria-hidden="true">Drop to import</div>
@@ -466,9 +548,16 @@
   }
 
   .scores {
+    flex: 1;
     list-style: none;
     padding: 0;
     margin: 0;
+    /* Shift+click selects scores, not text. */
+    user-select: none;
+  }
+
+  .scores:focus {
+    outline: none;
   }
 
   .scores li {
@@ -476,13 +565,21 @@
     align-items: center;
     gap: 12px;
     border-bottom: 1px solid var(--border);
+    cursor: default;
+  }
+
+  .scores li[aria-selected="true"],
+  .scores li[aria-selected="true"] .tags {
+    background: var(--selected);
+    color: var(--selected-fg);
+  }
+
+  .scores li:focus-visible {
+    outline-offset: -2px;
   }
 
   .title {
     flex: 1;
-    text-align: left;
-    border: none;
-    background: none;
     padding: 6px 4px;
   }
 
@@ -504,9 +601,16 @@
     background: none;
   }
 
-  .location {
-    margin-top: auto;
+  footer {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
     font-size: 0.85em;
+    color: var(--muted);
+  }
+
+  footer p {
+    margin: 0;
   }
 
   .notice {

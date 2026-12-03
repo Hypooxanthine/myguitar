@@ -12,6 +12,7 @@ use super::filter::{Filter, Match, TagCount};
 use super::import::{Candidate, Plan, Problem, Progress, Status};
 use super::name::{InvalidName, TagName, Title};
 use super::score::{Fingerprint, Score, ScoreId, is_pdf};
+use super::selection::{SelectMode, Selection};
 
 /// Why a change of the library was refused. Nothing changed.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -74,6 +75,7 @@ pub struct Library<F> {
     broken: Option<String>,
     missing: HashSet<ScoreId>,
     filter: Filter,
+    selection: Selection,
     plan: Option<Plan>,
     merge: Option<Merge>,
     notice: Option<String>,
@@ -90,6 +92,7 @@ impl<F: Files> Library<F> {
             broken: None,
             missing: HashSet::new(),
             filter: Filter::default(),
+            selection: Selection::default(),
             plan: None,
             merge: None,
             notice: None,
@@ -144,6 +147,19 @@ impl<F: Files> Library<F> {
     /// The scores the filter lets through, sorted by title.
     pub fn shown(&self) -> Vec<&Score> {
         self.filter.apply(&self.scores)
+    }
+
+    fn shown_ids(&self) -> Vec<ScoreId> {
+        self.shown().iter().map(|score| score.id).collect()
+    }
+
+    pub fn selection(&self) -> &Selection {
+        &self.selection
+    }
+
+    /// The selected scores, in the order shown.
+    pub fn selected(&self) -> Vec<ScoreId> {
+        self.selection.in_order(&self.shown_ids())
     }
 
     pub fn tag_counts(&self) -> Vec<TagCount> {
@@ -215,6 +231,7 @@ impl<F: Files> Library<F> {
         self.filter
             .tags
             .retain(|tag| scores.iter().any(|score| score.has_tag(tag)));
+        self.keep_shown();
         Ok(())
     }
 
@@ -246,20 +263,51 @@ impl<F: Files> Library<F> {
 
     pub fn set_search(&mut self, text: String) {
         self.filter.search = text;
+        self.keep_shown();
     }
 
     pub fn toggle_tag(&mut self, name: &str) -> Result<()> {
         let tag = self.existing_tag(name)?;
         self.filter.toggle(tag);
+        self.keep_shown();
         Ok(())
     }
 
     pub fn set_match(&mut self, mode: Match) {
         self.filter.mode = mode;
+        self.keep_shown();
     }
 
     pub fn clear_tags(&mut self) {
         self.filter.tags.clear();
+        self.keep_shown();
+    }
+
+    // Selection.
+
+    /// A hidden score is never selected: the user acts only on what they see.
+    fn keep_shown(&mut self) {
+        let shown = self.shown_ids();
+        self.selection.keep(&shown);
+    }
+
+    /// Picks a shown score, as a click with or without Ctrl and Shift does.
+    pub fn select(&mut self, id: ScoreId, mode: SelectMode) -> Result<()> {
+        let shown = self.shown_ids();
+        if !shown.contains(&id) {
+            return Err(LibraryError::UnknownScore);
+        }
+        self.selection.pick(&shown, id, mode);
+        Ok(())
+    }
+
+    pub fn select_all(&mut self) {
+        let shown = self.shown_ids();
+        self.selection.all(&shown);
+    }
+
+    pub fn clear_selection(&mut self) {
+        self.selection.clear();
     }
 
     // Scores.
@@ -867,6 +915,76 @@ mod tests {
         library.set_tags(layla, &[]).unwrap();
         assert!(library.filter().tags.is_empty());
         assert_eq!(library.shown().len(), 3);
+    }
+
+    fn selected_titles(library: &Library<MemoryFiles>) -> Vec<String> {
+        library
+            .selected()
+            .into_iter()
+            .map(|id| library.score(id).unwrap().title.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn shown_scores_are_selected_in_the_order_shown() {
+        let mut library = sample();
+        library
+            .select(id_of(&library, "Tears"), SelectMode::Replace)
+            .unwrap();
+        library
+            .select(id_of(&library, "Blackbird"), SelectMode::Range)
+            .unwrap();
+        assert_eq!(selected_titles(&library), ["Blackbird", "Layla", "Tears"]);
+        library.clear_selection();
+        assert!(library.selection().is_empty());
+        library.select_all();
+        assert_eq!(library.selection().len(), 3);
+        assert_eq!(
+            library.select(ScoreId(99), SelectMode::Replace),
+            Err(LibraryError::UnknownScore)
+        );
+    }
+
+    #[test]
+    fn a_hidden_score_cannot_be_selected() {
+        let mut library = sample();
+        library.set_search("lay".into());
+        let tears = id_of(&library, "Tears");
+        assert_eq!(
+            library.select(tears, SelectMode::Toggle),
+            Err(LibraryError::UnknownScore)
+        );
+        library.select_all();
+        assert_eq!(selected_titles(&library), ["Layla"]);
+    }
+
+    #[test]
+    fn changing_the_filter_forgets_the_scores_it_hides() {
+        let mut library = sample();
+        library.select_all();
+        library.toggle_tag("Folk").unwrap();
+        assert_eq!(selected_titles(&library), ["Blackbird", "Tears"]);
+        library.set_match(Match::Any);
+        library.toggle_tag("Blues").unwrap();
+        library.clear_tags();
+        assert_eq!(
+            selected_titles(&library),
+            ["Blackbird", "Tears"],
+            "showing scores again does not select them"
+        );
+        library.set_search("black".into());
+        assert_eq!(selected_titles(&library), ["Blackbird"]);
+    }
+
+    #[test]
+    fn a_change_that_hides_a_score_unselects_it() {
+        let mut library = sample();
+        library.toggle_tag("Clapton").unwrap();
+        library.select_all();
+        library
+            .set_tags(id_of(&library, "Layla"), &["Rock".into()])
+            .unwrap();
+        assert_eq!(selected_titles(&library), ["Tears"]);
     }
 
     #[test]

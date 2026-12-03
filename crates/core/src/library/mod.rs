@@ -2,13 +2,15 @@
 //!
 //! Scores enter it by import (a copy; the original is never touched). A
 //! [`Filter`] picks the scores shown; an import [`Plan`] shows what an
-//! import will do before it happens.
+//! import will do before it happens. A [`Selection`] picks shown scores to
+//! act on together.
 
 mod files;
 mod filter;
 mod import;
 mod name;
 mod score;
+mod selection;
 mod tool;
 
 #[cfg(any(test, feature = "test-support"))]
@@ -19,4 +21,5 @@ pub use filter::{Filter, Match, TagCount};
 pub use import::{Candidate, Item, Plan, Problem, Progress, Proposal, Status};
 pub use name::{InvalidName, TagName, Title, fold};
 pub use score::{Fingerprint, Score, ScoreId, is_pdf};
+pub use selection::{SelectMode, Selection};
 pub use tool::{Library, LibraryError, Merge};
