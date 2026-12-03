@@ -1,0 +1,47 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "myguitar: run (dev)",
+      "detail": "Vite dev server with hot reload, then the app",
+      "type": "shell",
+      "command": "npm run tauri dev",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": [],
+      "presentation": { "panel": "dedicated", "clear": true }
+    },
+    {
+      "label": "myguitar: build release",
+      "detail": "Optimized exe and MSI installer in target/release",
+      "type": "shell",
+      "command": "npm run tauri build",
+      "group": "build",
+      "problemMatcher": [],
+      "presentation": { "panel": "dedicated", "clear": true }
+    },
+    {
+      "label": "myguitar: run release",
+      "detail": "Starts target/release/myguitar.exe, built by 'build release'",
+      "type": "process",
+      "command": "${workspaceFolder}/target/release/myguitar.exe",
+      "problemMatcher": [],
+      "presentation": { "reveal": "silent" }
+    },
+    {
+      "label": "myguitar: check",
+      "detail": "Every check to pass before a commit",
+      "type": "shell",
+      "command": "powershell -File scripts/check.ps1",
+      "group": "test",
+      "problemMatcher": [],
+      "presentation": { "panel": "dedicated", "clear": true }
+    },
+    {
+      "label": "npm: install",
+      "detail": "Once, and after package.json changes",
+      "type": "shell",
+      "command": "npm install",
+      "problemMatcher": []
+    }
+  ]
+}
