@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use myguitar_core::library::{
-    Files, Library, LibraryError, Match, Problem, ScoreId, Status, TagName,
+    Files, Library, LibraryError, Match, Problem, Progress, ScoreId, Status, TagName,
 };
 use serde::{Deserialize, Serialize};
 
@@ -92,11 +92,12 @@ pub enum LibraryFailure {
     Desktop(String),
 }
 
-/// Applies `action` to the library.
+/// Applies `action` to the library; an import reports through `progress`.
 pub fn apply<F: Files>(
     library: &mut Library<F>,
     desktop: &dyn Desktop,
     action: LibraryAction,
+    progress: &mut dyn FnMut(Progress),
 ) -> Result<(), LibraryFailure> {
     use LibraryAction as A;
     match action {
@@ -128,12 +129,12 @@ pub fn apply<F: Files>(
         A::DeleteTag { tag } => library.delete_tag(&tag)?,
         A::PrepareImport { paths } => {
             let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-            library.prepare_import(&paths, &mut |_| {})?;
+            library.prepare_import(&paths, progress)?;
         }
         A::ToggleImportItem { index } => library.toggle_import(index)?,
         A::SetImportTags { tags } => library.set_import_tags(&tags)?,
         A::ChooseTag { tag, choice } => library.choose_tag(&tag, choice.as_deref())?,
-        A::ConfirmImport => library.confirm_import(unix_now(), &mut |_| {})?,
+        A::ConfirmImport => library.confirm_import(unix_now(), progress)?,
         A::CancelImport => library.cancel_import(),
         A::DismissNotice => library.dismiss_notice(),
     }
@@ -351,7 +352,12 @@ pub(crate) mod tests {
         library: &mut Library<MemoryFiles>,
         value: serde_json::Value,
     ) -> Result<(), LibraryFailure> {
-        apply(library, &RecordingDesktop::default(), action(value))
+        apply(
+            library,
+            &RecordingDesktop::default(),
+            action(value),
+            &mut |_| {},
+        )
     }
 
     /// A library with Layla (Blues, Clapton) and Blackbird (Folk), stored.
@@ -559,20 +565,36 @@ pub(crate) mod tests {
     fn opening_a_score_opens_its_stored_copy() {
         let mut library = sample();
         let desktop = RecordingDesktop::default();
-        apply(&mut library, &desktop, LibraryAction::OpenScore { id: 1 }).unwrap();
+        apply(
+            &mut library,
+            &desktop,
+            LibraryAction::OpenScore { id: 1 },
+            &mut |_| {},
+        )
+        .unwrap();
         assert_eq!(*desktop.calls.borrow(), ["open Library/1.pdf"]);
         let refusing = RecordingDesktop {
             refuse: true,
             ..RecordingDesktop::default()
         };
         assert_eq!(
-            apply(&mut library, &refusing, LibraryAction::OpenScore { id: 1 }),
+            apply(
+                &mut library,
+                &refusing,
+                LibraryAction::OpenScore { id: 1 },
+                &mut |_| {}
+            ),
             Err(LibraryFailure::Desktop(
                 "no application for PDF files".into()
             ))
         );
         assert_eq!(
-            apply(&mut library, &desktop, LibraryAction::OpenScore { id: 9 }),
+            apply(
+                &mut library,
+                &desktop,
+                LibraryAction::OpenScore { id: 9 },
+                &mut |_| {}
+            ),
             Err(LibraryError::UnknownScore.into())
         );
     }
@@ -585,6 +607,7 @@ pub(crate) mod tests {
             &mut library,
             &desktop,
             LibraryAction::RevealSource { id: 1 },
+            &mut |_| {},
         )
         .unwrap_err();
         assert_eq!(
@@ -595,7 +618,8 @@ pub(crate) mod tests {
             apply(
                 &mut library,
                 &desktop,
-                LibraryAction::RevealSource { id: 9 }
+                LibraryAction::RevealSource { id: 9 },
+                &mut |_| {}
             ),
             Err(LibraryError::UnknownScore.into())
         );
@@ -615,6 +639,7 @@ pub(crate) mod tests {
             &mut library,
             &desktop,
             LibraryAction::RevealSource { id: 1 },
+            &mut |_| {},
         )
         .unwrap();
         assert_eq!(

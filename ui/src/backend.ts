@@ -1,6 +1,6 @@
 // The link to the Rust backend: what the UI sends and what it shows.
 // Mirrors `Action` and `View` in crates/app/src/backend.rs.
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 
 export type ToolId = "metronome" | "library";
 /** How the selected tags combine: every one, or at least one. */
@@ -128,7 +128,21 @@ export interface View {
   library: LibraryView | null;
 }
 
-/** Applies an action and returns the new view; rejects with a message. */
-export type Send = (action: Action) => Promise<View>;
+/** How far a long step of an import has gone. */
+export type Progress =
+  | { type: "searching"; found: number }
+  | { type: "reviewing"; done: number; total: number }
+  | { type: "importing"; done: number; total: number };
 
-export const send: Send = (action) => invoke<View>("dispatch", { action });
+/** Applies an action and returns the new view; rejects with a message.
+ * A long action calls `onProgress` as it goes. */
+export type Send = (
+  action: Action,
+  onProgress?: (progress: Progress) => void,
+) => Promise<View>;
+
+export const send: Send = (action, onProgress) => {
+  const progress = new Channel<Progress>();
+  if (onProgress) progress.onmessage = onProgress;
+  return invoke<View>("dispatch", { action, progress });
+};

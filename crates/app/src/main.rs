@@ -9,24 +9,29 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use myguitar::{Action, Backend, Desktop, DiskFiles, LibrarySetup, Saved, View};
-use myguitar_core::library::Library;
+use myguitar_core::library::{Library, Progress};
 use myguitar_core::metronome::{NullPlayer, Player};
+use tauri::ipc::Channel;
 use tauri::{Manager, RunEvent, State, WebviewWindow};
 
 type AppBackend = Backend<Box<dyn Player + Send>, DiskFiles>;
 type Shared = Mutex<AppBackend>;
 
 /// The UI's only entry point: applies one user gesture. Async so that a
-/// long import runs off the window's thread.
+/// long import runs off the window's thread, telling its progress to the
+/// UI through `progress` as it goes.
 #[tauri::command]
 async fn dispatch(
     action: Action,
+    progress: Channel<Progress>,
     state: State<'_, Shared>,
     window: WebviewWindow,
 ) -> Result<View, String> {
     let mut backend = lock(&state);
+    // A closed UI only misses the progress: the action goes on.
+    let mut report = |step| drop(progress.send(step));
     let view = backend
-        .dispatch(action, Instant::now())
+        .dispatch(action, Instant::now(), &mut report)
         .map_err(|error| error.to_string())?;
     if let Some(title) = backend.title_change() {
         window

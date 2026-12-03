@@ -5,7 +5,7 @@
 
 use std::time::Instant;
 
-use myguitar_core::library::{Files, Library};
+use myguitar_core::library::{Files, Library, Progress};
 use myguitar_core::metronome::{
     BeatUnit, InvalidSetting, Metronome, Player, Settings, Subdivision, Tempo, TimeSignature,
     Volume,
@@ -187,8 +187,14 @@ impl<P: Player, F: Files> Backend<P, F> {
     }
 
     /// Applies `action`, which happened at `now`, and returns the new view.
-    /// An invalid value changes nothing.
-    pub fn dispatch(&mut self, action: Action, now: Instant) -> Result<View, ActionError> {
+    /// An invalid value changes nothing. A long action reports how far it
+    /// has gone through `progress`.
+    pub fn dispatch(
+        &mut self,
+        action: Action,
+        now: Instant,
+        progress: &mut dyn FnMut(Progress),
+    ) -> Result<View, ActionError> {
         let metronome = &mut self.metronome;
         match action {
             Action::Refresh => {}
@@ -209,7 +215,7 @@ impl<P: Player, F: Files> Backend<P, F> {
                 let LibrarySetup {
                     library, desktop, ..
                 } = &mut self.library;
-                library::apply(library, desktop.as_ref(), action)?;
+                library::apply(library, desktop.as_ref(), action, progress)?;
             }
         }
         Ok(self.view())
@@ -292,7 +298,9 @@ mod tests {
     }
 
     fn send(backend: &mut TestBackend, action: Action) -> View {
-        backend.dispatch(action, Instant::now()).unwrap()
+        backend
+            .dispatch(action, Instant::now(), &mut |_| {})
+            .unwrap()
     }
 
     /// Parses an action as the UI sends it.
@@ -410,9 +418,9 @@ mod tests {
     fn tapping_sets_the_tempo_while_stopped() {
         let mut backend = backend();
         let t0 = Instant::now();
-        backend.dispatch(Action::Tap, t0).unwrap();
+        backend.dispatch(Action::Tap, t0, &mut |_| {}).unwrap();
         let view = backend
-            .dispatch(Action::Tap, t0 + Duration::from_millis(600))
+            .dispatch(Action::Tap, t0 + Duration::from_millis(600), &mut |_| {})
             .unwrap();
         assert_eq!(view.metronome.bpm, 100);
         assert!(backend.metronome().player().calls.is_empty());
@@ -423,9 +431,9 @@ mod tests {
         let mut backend = backend();
         send(&mut backend, Action::Toggle);
         let t0 = Instant::now();
-        backend.dispatch(Action::Tap, t0).unwrap();
+        backend.dispatch(Action::Tap, t0, &mut |_| {}).unwrap();
         let view = backend
-            .dispatch(Action::Tap, t0 + Duration::from_millis(600))
+            .dispatch(Action::Tap, t0 + Duration::from_millis(600), &mut |_| {})
             .unwrap();
         assert_eq!(view.metronome.bpm, 120);
     }
@@ -470,7 +478,10 @@ mod tests {
             ),
         ];
         for (action, error) in invalid {
-            assert_eq!(backend.dispatch(action, Instant::now()), Err(error.into()));
+            assert_eq!(
+                backend.dispatch(action, Instant::now(), &mut |_| {}),
+                Err(error.into())
+            );
         }
         assert_eq!(*backend.metronome().settings(), Settings::default());
     }
@@ -622,8 +633,29 @@ mod tests {
             .dispatch(
                 action(json!({ "type": "deleteScore", "id": 99 })),
                 Instant::now(),
+                &mut |_| {},
             )
             .unwrap_err();
         assert_eq!(error.to_string(), "This score is no longer in the library");
+    }
+
+    #[test]
+    fn an_import_reports_its_progress_as_the_ui_reads_it() {
+        let mut backend = backend();
+        let mut seen = Vec::new();
+        backend
+            .dispatch(
+                action(json!({ "type": "prepareImport", "paths": ["C:/In/Folk/Blackbird.pdf"] })),
+                Instant::now(),
+                &mut |progress| seen.push(serde_json::to_value(progress).unwrap()),
+            )
+            .unwrap();
+        assert_eq!(
+            seen,
+            [
+                json!({ "type": "reviewing", "done": 0, "total": 1 }),
+                json!({ "type": "reviewing", "done": 1, "total": 1 }),
+            ]
+        );
     }
 }
