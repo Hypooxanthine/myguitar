@@ -118,6 +118,12 @@ impl<F: Files> Library<F> {
         &self.files
     }
 
+    /// Lets tests change the files behind the library's back.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn files_mut(&mut self) -> &mut F {
+        &mut self.files
+    }
+
     pub fn scores(&self) -> &[Score] {
         &self.scores
     }

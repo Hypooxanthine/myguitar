@@ -4,7 +4,14 @@
 //! returned [`View`]; every rule lives in `myguitar-core`.
 
 mod backend;
+mod disk;
+mod library;
 mod storage;
 
-pub use backend::{APP_NAME, Action, Backend, Layout, MetronomeView, ToolId, View, window_title};
+pub use backend::{
+    APP_NAME, Action, ActionError, Backend, Layout, LibrarySetup, MetronomeView, ToolId, View,
+    window_title,
+};
+pub use disk::DiskFiles;
+pub use library::{Desktop, LibraryAction, LibraryView};
 pub use storage::Saved;

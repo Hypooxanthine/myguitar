@@ -1,0 +1,631 @@
+//! The library as the UI sees it: its actions and its view.
+
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use myguitar_core::library::{
+    Files, Library, LibraryError, Match, Problem, ScoreId, Status, TagName,
+};
+use serde::{Deserialize, Serialize};
+
+/// What the computer's desktop does for the library.
+pub trait Desktop {
+    /// Opens a file with its default application.
+    fn open(&self, path: &Path) -> Result<(), String>;
+    /// Shows a file selected in the file explorer.
+    fn reveal(&self, path: &Path) -> Result<(), String>;
+}
+
+/// A library request from the UI.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum LibraryAction {
+    SetSearch {
+        text: String,
+    },
+    ToggleTag {
+        tag: String,
+    },
+    SetMatch {
+        mode: Match,
+    },
+    ClearTags,
+    OpenScore {
+        id: u64,
+    },
+    RevealSource {
+        id: u64,
+    },
+    RenameScore {
+        id: u64,
+        title: String,
+    },
+    SetScoreTags {
+        id: u64,
+        tags: Vec<String>,
+    },
+    DeleteScore {
+        id: u64,
+    },
+    ReimportScore {
+        id: u64,
+    },
+    RenameTag {
+        from: String,
+        to: String,
+    },
+    ConfirmMerge,
+    CancelMerge,
+    DeleteTag {
+        tag: String,
+    },
+    /// Files and folders picked or dropped by the user.
+    PrepareImport {
+        paths: Vec<String>,
+    },
+    ToggleImportItem {
+        index: usize,
+    },
+    SetImportTags {
+        tags: Vec<String>,
+    },
+    /// Uses `choice` in place of the new tag `tag`; `None` keeps it.
+    ChooseTag {
+        tag: String,
+        choice: Option<String>,
+    },
+    ConfirmImport,
+    CancelImport,
+    DismissNotice,
+}
+
+/// Why a library action failed.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum LibraryFailure {
+    #[error(transparent)]
+    Library(#[from] LibraryError),
+    #[error("{0}")]
+    Desktop(String),
+}
+
+/// Applies `action` to the library.
+pub fn apply<F: Files>(
+    library: &mut Library<F>,
+    desktop: &dyn Desktop,
+    action: LibraryAction,
+) -> Result<(), LibraryFailure> {
+    use LibraryAction as A;
+    match action {
+        A::SetSearch { text } => library.set_search(text),
+        A::ToggleTag { tag } => library.toggle_tag(&tag)?,
+        A::SetMatch { mode } => library.set_match(mode),
+        A::ClearTags => library.clear_tags(),
+        A::OpenScore { id } => {
+            let path = library.path_of(ScoreId(id))?;
+            desktop.open(&path).map_err(LibraryFailure::Desktop)?;
+        }
+        A::RevealSource { id } => {
+            let source = library.source_of(ScoreId(id))?;
+            if !source.exists() {
+                return Err(LibraryFailure::Desktop(format!(
+                    "The source file is gone: {}",
+                    source.display()
+                )));
+            }
+            desktop.reveal(source).map_err(LibraryFailure::Desktop)?;
+        }
+        A::RenameScore { id, title } => library.rename(ScoreId(id), &title)?,
+        A::SetScoreTags { id, tags } => library.set_tags(ScoreId(id), &tags)?,
+        A::DeleteScore { id } => library.delete(ScoreId(id))?,
+        A::ReimportScore { id } => library.reimport(ScoreId(id))?,
+        A::RenameTag { from, to } => library.rename_tag(&from, &to)?,
+        A::ConfirmMerge => library.confirm_merge()?,
+        A::CancelMerge => library.cancel_merge(),
+        A::DeleteTag { tag } => library.delete_tag(&tag)?,
+        A::PrepareImport { paths } => {
+            let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+            library.prepare_import(&paths)?;
+        }
+        A::ToggleImportItem { index } => library.toggle_import(index)?,
+        A::SetImportTags { tags } => library.set_import_tags(&tags)?,
+        A::ChooseTag { tag, choice } => library.choose_tag(&tag, choice.as_deref())?,
+        A::ConfirmImport => library.confirm_import(unix_now())?,
+        A::CancelImport => library.cancel_import(),
+        A::DismissNotice => library.dismiss_notice(),
+    }
+    Ok(())
+}
+
+/// Seconds since 1970-01-01 UTC; 0 if the clock is set before.
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
+}
+
+/// Everything the library shows.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryView {
+    /// Where the library is stored.
+    pub location: String,
+    /// Why the library is read-only, if it is.
+    pub broken: Option<String>,
+    pub search: String,
+    pub mode: Match,
+    /// Every tag, sorted.
+    pub tags: Vec<TagView>,
+    /// How many scores the library holds.
+    pub total: usize,
+    /// The scores the filter lets through, sorted by title.
+    pub scores: Vec<ScoreView>,
+    /// The outcome of the last import or reimport.
+    pub notice: Option<String>,
+    pub merge: Option<MergeView>,
+    pub import: Option<ImportView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TagView {
+    pub name: String,
+    pub count: usize,
+    pub selected: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScoreView {
+    pub id: u64,
+    pub title: String,
+    pub tags: Vec<String>,
+    pub source: String,
+    /// Its stored PDF is gone.
+    pub missing: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeView {
+    pub from: String,
+    pub into: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportView {
+    pub items: Vec<ImportItemView>,
+    /// Tags added to every imported score.
+    pub extra: Vec<String>,
+    pub proposals: Vec<ProposalView>,
+    /// How many items will be imported.
+    pub selected: usize,
+    /// Folders or files that could not be listed.
+    pub unreadable: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportItemView {
+    pub title: String,
+    pub source: String,
+    /// The tags it will get, after the chosen proposals.
+    pub tags: Vec<String>,
+    pub selected: bool,
+    pub selectable: bool,
+    /// Why it is not a plain new score, if so.
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProposalView {
+    pub tag: String,
+    pub candidates: Vec<String>,
+    /// `None` keeps the tag as it is.
+    pub choice: Option<String>,
+}
+
+fn names(tags: &[TagName]) -> Vec<String> {
+    tags.iter().map(ToString::to_string).collect()
+}
+
+fn note(status: &Status) -> Option<String> {
+    match status {
+        Status::New => None,
+        Status::Duplicate { of } => Some(format!("Duplicate of “{of}”")),
+        Status::SameSource { of } => {
+            Some(format!("Already imported as “{of}”: use Reimport instead"))
+        }
+        Status::Invalid(Problem::NotPdf) => Some("Not a valid PDF".to_owned()),
+        Status::Invalid(Problem::Unreadable(reason)) => Some(format!("Cannot be read: {reason}")),
+    }
+}
+
+pub fn view<F: Files>(library: &Library<F>, location: &str) -> LibraryView {
+    let filter = library.filter();
+    LibraryView {
+        location: location.to_owned(),
+        broken: library.broken().map(str::to_owned),
+        search: filter.search.clone(),
+        mode: filter.mode,
+        tags: library
+            .tag_counts()
+            .into_iter()
+            .map(|count| TagView {
+                name: count.tag.to_string(),
+                count: count.count,
+                selected: count.selected,
+            })
+            .collect(),
+        total: library.scores().len(),
+        scores: library
+            .shown()
+            .into_iter()
+            .map(|score| ScoreView {
+                id: score.id.0,
+                title: score.title.to_string(),
+                tags: names(&score.tags),
+                source: score.source.display().to_string(),
+                missing: library.is_missing(score.id),
+            })
+            .collect(),
+        notice: library.notice().map(str::to_owned),
+        merge: library.merge().map(|merge| MergeView {
+            from: merge.from.to_string(),
+            into: merge.into.to_string(),
+        }),
+        import: library.plan().map(|plan| ImportView {
+            items: plan
+                .items()
+                .iter()
+                .map(|item| ImportItemView {
+                    title: item.title.to_string(),
+                    source: item.source.display().to_string(),
+                    tags: names(&plan.final_tags(item)),
+                    selected: item.selected,
+                    selectable: item.can_be_selected(),
+                    note: note(&item.status),
+                })
+                .collect(),
+            extra: names(plan.extra()),
+            proposals: plan
+                .proposals()
+                .iter()
+                .map(|proposal| ProposalView {
+                    tag: proposal.tag.to_string(),
+                    candidates: names(&proposal.candidates),
+                    choice: proposal.choice.as_ref().map(ToString::to_string),
+                })
+                .collect(),
+            selected: plan.selected().count(),
+            unreadable: plan.unreadable,
+        }),
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::cell::RefCell;
+
+    use myguitar_core::library::testing::MemoryFiles;
+    use serde_json::json;
+
+    use super::*;
+
+    /// A desktop that records what it was asked, and can refuse.
+    #[derive(Debug, Default)]
+    pub(crate) struct RecordingDesktop {
+        pub calls: RefCell<Vec<String>>,
+        pub refuse: bool,
+    }
+
+    impl RecordingDesktop {
+        fn record(&self, call: String) -> Result<(), String> {
+            if self.refuse {
+                return Err("no application for PDF files".to_owned());
+            }
+            self.calls.borrow_mut().push(call);
+            Ok(())
+        }
+    }
+
+    impl Desktop for RecordingDesktop {
+        fn open(&self, path: &Path) -> Result<(), String> {
+            self.record(format!("open {}", path.display()))
+        }
+        fn reveal(&self, path: &Path) -> Result<(), String> {
+            self.record(format!("reveal {}", path.display()))
+        }
+    }
+
+    fn action(value: serde_json::Value) -> LibraryAction {
+        serde_json::from_value(value).unwrap()
+    }
+
+    fn act(
+        library: &mut Library<MemoryFiles>,
+        value: serde_json::Value,
+    ) -> Result<(), LibraryFailure> {
+        apply(library, &RecordingDesktop::default(), action(value))
+    }
+
+    /// A library with Layla (Blues, Clapton) and Blackbird (Folk), stored.
+    pub(crate) fn sample() -> Library<MemoryFiles> {
+        let mut files = MemoryFiles::default();
+        files.add("C:/In/Blues/Layla.pdf", b"%PDF-1.7 layla");
+        files.add("C:/In/Folk/Blackbird.pdf", b"%PDF-1.7 blackbird");
+        let mut library = Library::open(files);
+        act(
+            &mut library,
+            json!({ "type": "prepareImport", "paths": ["C:/In"] }),
+        )
+        .unwrap();
+        act(&mut library, json!({ "type": "confirmImport" })).unwrap();
+        act(
+            &mut library,
+            json!({ "type": "setScoreTags", "id": 1, "tags": ["Blues", "Clapton"] }),
+        )
+        .unwrap();
+        library
+    }
+
+    #[test]
+    fn the_view_shows_the_filtered_scores_and_every_tag() {
+        let mut library = sample();
+        act(
+            &mut library,
+            json!({ "type": "toggleTag", "tag": "clapton" }),
+        )
+        .unwrap();
+        act(&mut library, json!({ "type": "setMatch", "mode": "any" })).unwrap();
+        act(&mut library, json!({ "type": "setSearch", "text": "lay" })).unwrap();
+        let value = serde_json::to_value(view(&library, "D:/Library")).unwrap();
+        assert_eq!(
+            value,
+            json!({
+                "location": "D:/Library",
+                "broken": null,
+                "search": "lay",
+                "mode": "any",
+                "tags": [
+                    { "name": "Blues", "count": 1, "selected": false },
+                    { "name": "Clapton", "count": 1, "selected": true },
+                    { "name": "Folk", "count": 0, "selected": false },
+                ],
+                "total": 2,
+                "scores": [{
+                    "id": 1, "title": "Layla", "tags": ["Blues", "Clapton"],
+                    "source": "C:/In/Blues/Layla.pdf", "missing": false,
+                }],
+                "notice": null,
+                "merge": null,
+                "import": null,
+            })
+        );
+        act(&mut library, json!({ "type": "clearTags" })).unwrap();
+        assert!(library.filter().tags.is_empty());
+    }
+
+    #[test]
+    fn the_import_dialog_shows_each_item_and_the_proposals() {
+        let mut library = sample();
+        library
+            .files_mut()
+            .add("C:/New/Bules/Again.pdf", b"%PDF-1.7 layla");
+        library
+            .files_mut()
+            .add("C:/New/Bules/Fresh.pdf", b"%PDF-1.7 fresh");
+        library.files_mut().add("C:/New/Bules/Text.pdf", b"text");
+        library
+            .files_mut()
+            .add("C:/In/Folk/Blackbird.pdf", b"%PDF-1.7 v2");
+        act(
+            &mut library,
+            json!({ "type": "prepareImport", "paths": ["C:/New", "C:/In/Folk/Blackbird.pdf"] }),
+        )
+        .unwrap();
+        act(
+            &mut library,
+            json!({ "type": "setImportTags", "tags": ["Live"] }),
+        )
+        .unwrap();
+        let import = view(&library, "").import.unwrap();
+        let notes: Vec<Option<&str>> = import.items.iter().map(|i| i.note.as_deref()).collect();
+        assert_eq!(
+            notes,
+            [
+                Some("Duplicate of “Layla”"),
+                None,
+                Some("Not a valid PDF"),
+                Some("Already imported as “Blackbird”: use Reimport instead"),
+            ]
+        );
+        assert_eq!(import.items[1].tags, ["Blues", "Live"]);
+        assert!(import.items[1].selected && import.items[1].selectable);
+        assert!(!import.items[0].selectable);
+        assert_eq!(import.extra, ["Live"]);
+        assert_eq!(
+            import.proposals,
+            [ProposalView {
+                tag: "Bules".into(),
+                candidates: vec!["Blues".into()],
+                choice: Some("Blues".into()),
+            }]
+        );
+        assert_eq!((import.selected, import.unreadable), (1, 0));
+
+        act(
+            &mut library,
+            json!({ "type": "chooseTag", "tag": "Bules", "choice": null }),
+        )
+        .unwrap();
+        act(
+            &mut library,
+            json!({ "type": "toggleImportItem", "index": 3 }),
+        )
+        .unwrap();
+        assert_eq!(view(&library, "").import.unwrap().selected, 2);
+        act(&mut library, json!({ "type": "cancelImport" })).unwrap();
+        assert_eq!(view(&library, "").import, None);
+    }
+
+    #[test]
+    fn an_unreadable_file_explains_why() {
+        assert_eq!(
+            note(&Status::Invalid(Problem::Unreadable(
+                "access denied".into()
+            )))
+            .as_deref(),
+            Some("Cannot be read: access denied")
+        );
+    }
+
+    #[test]
+    fn scores_can_be_renamed_retagged_reimported_and_deleted() {
+        let mut library = sample();
+        act(
+            &mut library,
+            json!({ "type": "renameScore", "id": 1, "title": "Layla (live)" }),
+        )
+        .unwrap();
+        act(
+            &mut library,
+            json!({ "type": "setScoreTags", "id": 1, "tags": ["Rock"] }),
+        )
+        .unwrap();
+        act(&mut library, json!({ "type": "reimportScore", "id": 1 })).unwrap();
+        let shown = view(&library, "");
+        assert_eq!(
+            shown.notice.as_deref(),
+            Some("“Layla (live)” is already up to date")
+        );
+        act(&mut library, json!({ "type": "dismissNotice" })).unwrap();
+        assert_eq!(view(&library, "").notice, None);
+        let layla = &view(&library, "").scores[1];
+        assert_eq!(
+            (layla.title.as_str(), layla.tags.clone()),
+            ("Layla (live)", vec!["Rock".to_owned()])
+        );
+        act(&mut library, json!({ "type": "deleteScore", "id": 1 })).unwrap();
+        assert_eq!(view(&library, "").total, 1);
+        assert_eq!(
+            act(&mut library, json!({ "type": "deleteScore", "id": 1 })),
+            Err(LibraryError::UnknownScore.into())
+        );
+    }
+
+    #[test]
+    fn tags_can_be_renamed_merged_and_deleted() {
+        let mut library = sample();
+        act(
+            &mut library,
+            json!({ "type": "renameTag", "from": "Blues", "to": "folk" }),
+        )
+        .unwrap();
+        assert_eq!(
+            view(&library, "").merge,
+            Some(MergeView {
+                from: "Blues".into(),
+                into: "Folk".into()
+            })
+        );
+        act(&mut library, json!({ "type": "cancelMerge" })).unwrap();
+        assert_eq!(view(&library, "").merge, None);
+        act(
+            &mut library,
+            json!({ "type": "renameTag", "from": "Blues", "to": "folk" }),
+        )
+        .unwrap();
+        act(&mut library, json!({ "type": "confirmMerge" })).unwrap();
+        act(
+            &mut library,
+            json!({ "type": "deleteTag", "tag": "Clapton" }),
+        )
+        .unwrap();
+        let tags: Vec<String> = view(&library, "")
+            .tags
+            .into_iter()
+            .map(|t| t.name)
+            .collect();
+        assert_eq!(tags, ["Folk"]);
+    }
+
+    #[test]
+    fn opening_a_score_opens_its_stored_copy() {
+        let mut library = sample();
+        let desktop = RecordingDesktop::default();
+        apply(&mut library, &desktop, LibraryAction::OpenScore { id: 1 }).unwrap();
+        assert_eq!(*desktop.calls.borrow(), ["open Library/1.pdf"]);
+        let refusing = RecordingDesktop {
+            refuse: true,
+            ..RecordingDesktop::default()
+        };
+        assert_eq!(
+            apply(&mut library, &refusing, LibraryAction::OpenScore { id: 1 }),
+            Err(LibraryFailure::Desktop(
+                "no application for PDF files".into()
+            ))
+        );
+        assert_eq!(
+            apply(&mut library, &desktop, LibraryAction::OpenScore { id: 9 }),
+            Err(LibraryError::UnknownScore.into())
+        );
+    }
+
+    #[test]
+    fn revealing_a_source_needs_it_to_exist() {
+        let mut library = sample();
+        let desktop = RecordingDesktop::default();
+        let error = apply(
+            &mut library,
+            &desktop,
+            LibraryAction::RevealSource { id: 1 },
+        )
+        .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "The source file is gone: C:/In/Blues/Layla.pdf"
+        );
+        assert_eq!(
+            apply(
+                &mut library,
+                &desktop,
+                LibraryAction::RevealSource { id: 9 }
+            ),
+            Err(LibraryError::UnknownScore.into())
+        );
+        // A source that exists on disk.
+        let folder = std::env::temp_dir().join(format!("myguitar-reveal-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let source = folder.join("Layla.pdf");
+        std::fs::write(&source, "").unwrap();
+        let mut files = MemoryFiles::default();
+        files.add(source.to_str().unwrap(), b"%PDF-1.7 x");
+        let mut library = Library::open(files);
+        library
+            .prepare_import(std::slice::from_ref(&source))
+            .unwrap();
+        library.confirm_import(0).unwrap();
+        apply(
+            &mut library,
+            &desktop,
+            LibraryAction::RevealSource { id: 1 },
+        )
+        .unwrap();
+        assert_eq!(
+            *desktop.calls.borrow(),
+            [format!("reveal {}", source.display())]
+        );
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn the_clock_gives_the_import_date() {
+        assert!(unix_now() > 1_700_000_000);
+    }
+}

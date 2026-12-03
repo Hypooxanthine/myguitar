@@ -5,11 +5,14 @@
 
 use std::time::Instant;
 
+use myguitar_core::library::{Files, Library};
 use myguitar_core::metronome::{
     BeatUnit, InvalidSetting, Metronome, Player, Settings, Subdivision, Tempo, TimeSignature,
     Volume,
 };
 use serde::{Deserialize, Serialize};
+
+use crate::library::{self, Desktop, LibraryAction, LibraryFailure, LibraryView};
 
 pub const APP_NAME: &str = "myguitar";
 
@@ -18,6 +21,7 @@ pub const APP_NAME: &str = "myguitar";
 #[serde(rename_all = "camelCase")]
 pub enum ToolId {
     Metronome,
+    Library,
 }
 
 impl ToolId {
@@ -25,6 +29,7 @@ impl ToolId {
     pub fn name(self) -> &'static str {
         match self {
             Self::Metronome => "Metronome",
+            Self::Library => "Library",
         }
     }
 }
@@ -56,7 +61,7 @@ pub fn window_title(tool: Option<ToolId>) -> String {
 }
 
 /// A request from the UI, one per user gesture.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -89,6 +94,18 @@ pub enum Action {
     SetVolume {
         percent: u8,
     },
+    /// Any other type: a library action.
+    #[serde(untagged)]
+    Library(LibraryAction),
+}
+
+/// Why an action failed. Nothing changed.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ActionError {
+    #[error(transparent)]
+    Setting(#[from] InvalidSetting),
+    #[error(transparent)]
+    Library(#[from] LibraryFailure),
 }
 
 /// Everything the UI shows, sent back after every action.
@@ -101,6 +118,8 @@ pub struct View {
     /// Why there is no sound, if so.
     pub audio_error: Option<String>,
     pub metronome: MetronomeView,
+    /// Only while the library is open: it can be large.
+    pub library: Option<LibraryView>,
 }
 
 /// The metronome's state, with the bounds of each control.
@@ -123,20 +142,36 @@ pub struct MetronomeView {
     pub current_beat: Option<u8>,
 }
 
+/// The library and what it needs from the computer.
+pub struct LibrarySetup<F> {
+    pub library: Library<F>,
+    /// Where the library is stored, as shown to the user.
+    pub location: String,
+    pub desktop: Box<dyn Desktop + Send>,
+}
+
 /// The application state behind the UI.
-pub struct Backend<P> {
+pub struct Backend<P, F> {
     metronome: Metronome<P>,
+    library: LibrarySetup<F>,
     layout: Layout,
     audio_error: Option<String>,
     /// The title last given to the window, to change it only when needed.
     shown_title: Option<String>,
 }
 
-impl<P: Player> Backend<P> {
+impl<P: Player, F: Files> Backend<P, F> {
     /// `audio_error` explains why there is no sound, if so.
-    pub fn new(settings: Settings, layout: Layout, player: P, audio_error: Option<String>) -> Self {
+    pub fn new(
+        settings: Settings,
+        layout: Layout,
+        player: P,
+        audio_error: Option<String>,
+        library: LibrarySetup<F>,
+    ) -> Self {
         Self {
             metronome: Metronome::new(settings, player),
+            library,
             layout,
             audio_error,
             shown_title: None,
@@ -153,7 +188,7 @@ impl<P: Player> Backend<P> {
 
     /// Applies `action`, which happened at `now`, and returns the new view.
     /// An invalid value changes nothing.
-    pub fn dispatch(&mut self, action: Action, now: Instant) -> Result<View, InvalidSetting> {
+    pub fn dispatch(&mut self, action: Action, now: Instant) -> Result<View, ActionError> {
         let metronome = &mut self.metronome;
         match action {
             Action::Refresh => {}
@@ -170,6 +205,12 @@ impl<P: Player> Backend<P> {
             }
             Action::SetSubdivision { subdivision } => metronome.set_subdivision(subdivision),
             Action::SetVolume { percent } => metronome.set_volume(Volume::new(percent)?),
+            Action::Library(action) => {
+                let LibrarySetup {
+                    library, desktop, ..
+                } = &mut self.library;
+                library::apply(library, desktop.as_ref(), action)?;
+            }
         }
         Ok(self.view())
     }
@@ -196,6 +237,8 @@ impl<P: Player> Backend<P> {
                 can_tap: metronome.can_tap(),
                 current_beat: metronome.current_beat(),
             },
+            library: (self.layout.tool == Some(ToolId::Library))
+                .then(|| library::view(&self.library.library, &self.library.location)),
         }
     }
 
@@ -214,12 +257,22 @@ impl<P: Player> Backend<P> {
 mod tests {
     use std::time::Duration;
 
+    use myguitar_core::library::testing::MemoryFiles;
     use myguitar_core::metronome::testing::{PlayerCall, RecordingPlayer};
     use serde_json::json;
 
     use super::*;
+    use crate::library::tests::RecordingDesktop;
 
-    type TestBackend = Backend<RecordingPlayer>;
+    type TestBackend = Backend<RecordingPlayer, MemoryFiles>;
+
+    fn library_setup() -> LibrarySetup<MemoryFiles> {
+        LibrarySetup {
+            library: crate::library::tests::sample(),
+            location: "D:/Library".to_owned(),
+            desktop: Box::new(RecordingDesktop::default()),
+        }
+    }
 
     fn backend_with(layout: Layout) -> TestBackend {
         Backend::new(
@@ -227,6 +280,7 @@ mod tests {
             layout,
             RecordingPlayer::default(),
             None,
+            library_setup(),
         )
     }
 
@@ -318,7 +372,8 @@ mod tests {
                     "beats": 4, "maxBeats": 16, "beatUnit": 4, "beatUnits": [4, 8],
                     "subdivision": "Off", "volume": 50, "maxVolume": 100,
                     "running": false, "canTap": true, "currentBeat": null
-                }
+                },
+                "library": null
             })
         );
     }
@@ -415,7 +470,7 @@ mod tests {
             ),
         ];
         for (action, error) in invalid {
-            assert_eq!(backend.dispatch(action, Instant::now()), Err(error));
+            assert_eq!(backend.dispatch(action, Instant::now()), Err(error.into()));
         }
         assert_eq!(*backend.metronome().settings(), Settings::default());
     }
@@ -439,6 +494,7 @@ mod tests {
             Layout::default(),
             RecordingPlayer::default(),
             Some("no audio output device found".to_owned()),
+            library_setup(),
         );
         assert_eq!(
             backend.view().audio_error.as_deref(),
@@ -503,5 +559,71 @@ mod tests {
             Some("myguitar — Metronome")
         );
         assert_eq!(backend.title_change(), None);
+    }
+
+    #[test]
+    fn library_actions_are_read_from_the_ui_json() {
+        assert_eq!(
+            action(json!({ "type": "chooseTool", "tool": "library" })),
+            Action::ChooseTool {
+                tool: ToolId::Library
+            }
+        );
+        assert_eq!(
+            action(json!({ "type": "setSearch", "text": "layla" })),
+            Action::Library(LibraryAction::SetSearch {
+                text: "layla".into()
+            })
+        );
+        assert_eq!(
+            action(json!({ "type": "chooseTag", "tag": "Bules", "choice": null })),
+            Action::Library(LibraryAction::ChooseTag {
+                tag: "Bules".into(),
+                choice: None
+            })
+        );
+    }
+
+    #[test]
+    fn the_library_view_is_sent_only_while_the_library_is_open() {
+        let mut backend = backend();
+        assert_eq!(backend.view().library, None);
+        let view = send(
+            &mut backend,
+            Action::ChooseTool {
+                tool: ToolId::Library,
+            },
+        );
+        let library = view.library.unwrap();
+        assert_eq!(library.location, "D:/Library");
+        assert_eq!(library.total, 2);
+        assert_eq!(window_title(Some(ToolId::Library)), "myguitar — Library");
+    }
+
+    #[test]
+    fn library_actions_reach_the_library() {
+        let mut backend = backend_with(Layout {
+            tool: Some(ToolId::Library),
+            panel_open: true,
+        });
+        let view = send(
+            &mut backend,
+            action(json!({ "type": "setSearch", "text": "black" })),
+        );
+        let titles: Vec<String> = view
+            .library
+            .unwrap()
+            .scores
+            .into_iter()
+            .map(|s| s.title)
+            .collect();
+        assert_eq!(titles, ["Blackbird"]);
+        let error = backend
+            .dispatch(
+                action(json!({ "type": "deleteScore", "id": 99 })),
+                Instant::now(),
+            )
+            .unwrap_err();
+        assert_eq!(error.to_string(), "This score is no longer in the library");
     }
 }

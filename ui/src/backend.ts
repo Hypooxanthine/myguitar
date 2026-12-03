@@ -2,7 +2,9 @@
 // Mirrors `Action` and `View` in crates/app/src/backend.rs.
 import { invoke } from "@tauri-apps/api/core";
 
-export type ToolId = "metronome";
+export type ToolId = "metronome" | "library";
+/** How the selected tags combine: every one, or at least one. */
+export type Match = "all" | "any";
 export type Subdivision = "Off" | "Two" | "Three" | "Four";
 
 /** A user gesture. The backend validates every value. */
@@ -16,7 +18,32 @@ export type Action =
   | { type: "tap" }
   | { type: "setSignature"; beats: number; unit: number }
   | { type: "setSubdivision"; subdivision: Subdivision }
-  | { type: "setVolume"; percent: number };
+  | { type: "setVolume"; percent: number }
+  | LibraryAction;
+
+/** A library gesture. Score ids come from the view. */
+export type LibraryAction =
+  | { type: "setSearch"; text: string }
+  | { type: "toggleTag"; tag: string }
+  | { type: "setMatch"; mode: Match }
+  | { type: "clearTags" }
+  | { type: "openScore"; id: number }
+  | { type: "revealSource"; id: number }
+  | { type: "renameScore"; id: number; title: string }
+  | { type: "setScoreTags"; id: number; tags: string[] }
+  | { type: "deleteScore"; id: number }
+  | { type: "reimportScore"; id: number }
+  | { type: "renameTag"; from: string; to: string }
+  | { type: "confirmMerge" }
+  | { type: "cancelMerge" }
+  | { type: "deleteTag"; tag: string }
+  | { type: "prepareImport"; paths: string[] }
+  | { type: "toggleImportItem"; index: number }
+  | { type: "setImportTags"; tags: string[] }
+  | { type: "chooseTag"; tag: string; choice: string | null }
+  | { type: "confirmImport" }
+  | { type: "cancelImport" }
+  | { type: "dismissNotice" };
 
 export interface MetronomeView {
   bpm: number;
@@ -35,12 +62,70 @@ export interface MetronomeView {
   currentBeat: number | null;
 }
 
+export interface TagView {
+  name: string;
+  count: number;
+  selected: boolean;
+}
+
+export interface ScoreView {
+  id: number;
+  title: string;
+  tags: string[];
+  source: string;
+  /** Its stored PDF is gone. */
+  missing: boolean;
+}
+
+export interface ImportItemView {
+  title: string;
+  source: string;
+  /** The tags it will get, after the chosen proposals. */
+  tags: string[];
+  selected: boolean;
+  selectable: boolean;
+  /** Why it is not a plain new score, if so. */
+  note: string | null;
+}
+
+/** A new tag close to other tags; `choice` null keeps it. */
+export interface ProposalView {
+  tag: string;
+  candidates: string[];
+  choice: string | null;
+}
+
+export interface ImportView {
+  items: ImportItemView[];
+  extra: string[];
+  proposals: ProposalView[];
+  selected: number;
+  unreadable: number;
+}
+
+export interface LibraryView {
+  location: string;
+  /** Why the library is read-only, if it is. */
+  broken: string | null;
+  search: string;
+  mode: Match;
+  tags: TagView[];
+  total: number;
+  /** The scores the filter lets through, sorted by title. */
+  scores: ScoreView[];
+  notice: string | null;
+  merge: { from: string; into: string } | null;
+  import: ImportView | null;
+}
+
 export interface View {
   tool: ToolId | null;
   panelShown: boolean;
   /** Why there is no sound, if so. */
   audioError: string | null;
   metronome: MetronomeView;
+  /** Only while the library is open. */
+  library: LibraryView | null;
 }
 
 /** Applies an action and returns the new view; rejects with a message. */
