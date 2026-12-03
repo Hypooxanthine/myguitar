@@ -1,0 +1,15 @@
+[package]
+name = "myguitar-audio"
+description = "myguitar sound output: click synthesis and playback."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+myguitar-core.workspace = true
+cpal.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
