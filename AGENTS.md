@@ -7,8 +7,9 @@
 - Desktop application, Windows only for now.
 - Single user, local data, no synchronization.
 - Hardware: acoustic guitar, stand microphone, wired listening.
-- In progress: the metronome, alone.
-- Later: sheet music library and viewer, PDF sheet compaction, image to PDF conversion, microphone listening. Do not implement any of these yet.
+- Done: the metronome.
+- In progress: the score library (import, tags, filter; scores open in the default PDF application for now). Scores stay opaque PDFs: no conversion to an internal format (see `docs/adr/0004-library-owns-copies-of-scores.md`).
+- Later: the score viewer inside myguitar, PDF sheet compaction, image to PDF conversion, microphone listening. Do not implement any of these yet.
 
 ## Technical
 
@@ -31,7 +32,7 @@
 ## Quality
 
 - Work test-first (TDD) whenever possible.
-- Line coverage: 90% minimum. Only startup and hardware glue is excluded (`app/src/main.rs`, `audio/src/output.rs`, `ui/src/main.ts`): keep it thin.
+- Line coverage: 90% minimum. Only startup and hardware glue is excluded (`app/src/main.rs`, `audio/src/output.rs`, `ui/src/main.ts`, `ui/src/platform.ts`): keep it thin.
 - Rust unit tests sit next to the code (`#[cfg(test)]`). UI tests (`ui/src/*.test.ts`) use Vitest and Testing Library: drive components by accessible role and name, with a fake `send`.
 - Never sacrifice input validation, error handling, security or accessibility.
 
