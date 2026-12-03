@@ -29,6 +29,8 @@ pub enum LibraryError {
     UnknownTag(String),
     #[error("No import is waiting for confirmation")]
     NoImport,
+    #[error("No tag to add")]
+    NoTagToAdd,
     #[error("No tag merge is waiting for confirmation")]
     NoMerge,
     #[error("The file of “{0}” is missing: reimport it or delete it")]
@@ -348,6 +350,71 @@ impl<F: Files> Library<F> {
             score.set_tags(Vec::new());
         }
         self.save(scores, self.next_id)
+    }
+
+    /// Adds these tags, spelled as the library already does, to the selected
+    /// scores in one save. A score that already has one of them is skipped
+    /// for it. Ends with a notice: how many scores got each tag, then every
+    /// skipped score.
+    pub fn add_tags_selected(&mut self, names: &[String]) -> Result<()> {
+        self.writable()?;
+        let ids = self.selected();
+        if ids.is_empty() {
+            return Err(LibraryError::NothingSelected);
+        }
+        let mut tags: Vec<TagName> = Vec::new();
+        for name in names {
+            let tag = self.spelled(TagName::new(name)?);
+            if !tags.iter().any(|kept| kept.same_as(&tag)) {
+                tags.push(tag);
+            }
+        }
+        if tags.is_empty() {
+            return Err(LibraryError::NoTagToAdd);
+        }
+        let mut scores = self.scores.clone();
+        let mut added = vec![0; tags.len()];
+        let mut skipped = Vec::new();
+        // Selected ids are in the order shown, so skips are told in it too.
+        for id in &ids {
+            let score = scores
+                .iter_mut()
+                .find(|score| score.id == *id)
+                .expect("selected scores are in the library");
+            let mut had = Vec::new();
+            for (index, tag) in tags.iter().enumerate() {
+                if score.has_tag(tag) {
+                    had.push(tag.to_string());
+                } else {
+                    added[index] += 1;
+                }
+            }
+            if !had.is_empty() {
+                skipped.push(format!("“{}” already has {}", score.title, listed(&had)));
+            }
+            // A tag the score has keeps its spelling: `set_tags` keeps the first.
+            let all: Vec<TagName> = score.tags.iter().chain(&tags).cloned().collect();
+            score.set_tags(all);
+        }
+        let done: Vec<String> = tags
+            .iter()
+            .zip(&added)
+            .filter(|(_, count)| **count > 0)
+            .map(|(tag, count)| format!("{tag} added to {}", scores_count(*count)))
+            .collect();
+        if !done.is_empty() {
+            self.save(scores, self.next_id)?;
+        }
+        let mut notice = if done.is_empty() {
+            "Nothing added.".to_owned()
+        } else {
+            format!("{}.", done.join(", "))
+        };
+        if !skipped.is_empty() {
+            notice.push_str(&format!(" Skipped: {}.", skipped.join("; ")));
+        }
+        self.notice = Some(notice);
+        Ok(())
     }
 
     /// Removes the selected scores and their stored PDFs, all or none, in
@@ -707,6 +774,20 @@ fn why(error: &LibraryError) -> String {
     }
 }
 
+/// “1 score” or “N scores”.
+fn scores_count(count: usize) -> String {
+    format!("{count} {}", if count == 1 { "score" } else { "scores" })
+}
+
+/// “A”, “A and B”, “A, B and C”.
+fn listed(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
 /// One line telling what an import did.
 fn summary(plan: &Plan, imported: usize, changed: usize) -> String {
     let count =
@@ -874,6 +955,8 @@ mod tests {
             let mut library = Library::open(files);
             assert!(library.broken().unwrap().contains(reason), "{text}");
             let error = library.prepare_import(&[], &mut |_| {}).unwrap_err();
+            assert!(matches!(error, LibraryError::ReadOnly(_)));
+            let error = library.add_tags_selected(&["Jazz".into()]).unwrap_err();
             assert!(matches!(error, LibraryError::ReadOnly(_)));
             assert_eq!(library.files().index.as_deref(), Some(text));
         }
@@ -1114,6 +1197,87 @@ mod tests {
             library.remove_all_tags_selected(),
             Err(LibraryError::NothingSelected)
         );
+    }
+
+    #[test]
+    fn tags_are_added_to_the_selection_only() {
+        let mut library = sample();
+        select(&mut library, &["Blackbird", "Tears"]);
+        library
+            .add_tags_selected(&["jazz".into(), "Live".into()])
+            .unwrap();
+        let tags_of = |library: &Library<MemoryFiles>, title| {
+            names(&library.score(id_of(library, title)).unwrap().tags)
+                .join(" ")
+                .to_owned()
+        };
+        assert_eq!(tags_of(&library, "Blackbird"), "Folk jazz Live");
+        assert_eq!(tags_of(&library, "Tears"), "Clapton Folk jazz Live");
+        assert_eq!(tags_of(&library, "Layla"), "Blues Clapton");
+        assert_eq!(
+            library.notice(),
+            Some("jazz added to 2 scores, Live added to 2 scores.")
+        );
+        assert_eq!(selected_titles(&library), ["Blackbird", "Tears"]);
+        let library = reopened(library);
+        assert_eq!(tags_of(&library, "Tears"), "Clapton Folk jazz Live");
+    }
+
+    #[test]
+    fn added_tags_keep_the_library_spelling_and_skip_scores_having_them() {
+        let mut library = sample();
+        select(&mut library, &["Layla", "Tears", "Blackbird"]);
+        library
+            .add_tags_selected(&["blues".into(), "CLAPTON".into(), "Blues".into()])
+            .unwrap();
+        let layla = library.score(id_of(&library, "Layla")).unwrap();
+        assert_eq!(names(&layla.tags), ["Blues", "Clapton"]);
+        let blackbird = library.score(id_of(&library, "Blackbird")).unwrap();
+        assert_eq!(names(&blackbird.tags), ["Blues", "Clapton", "Folk"]);
+        assert_eq!(
+            library.notice(),
+            Some(
+                "Blues added to 2 scores, Clapton added to 1 score. \
+                 Skipped: “Layla” already has Blues and Clapton; \
+                 “Tears” already has Clapton."
+            )
+        );
+    }
+
+    #[test]
+    fn adding_tags_every_score_has_saves_nothing() {
+        let mut library = sample();
+        select(&mut library, &["Layla", "Tears"]);
+        let writes = library.files().index_writes;
+        library.add_tags_selected(&["Clapton".into()]).unwrap();
+        assert_eq!(library.files().index_writes, writes);
+        assert_eq!(
+            library.notice(),
+            Some(
+                "Nothing added. Skipped: “Layla” already has Clapton; \
+                 “Tears” already has Clapton."
+            )
+        );
+    }
+
+    #[test]
+    fn adding_tags_needs_a_selection_and_valid_names() {
+        let mut library = sample();
+        assert_eq!(
+            library.add_tags_selected(&["Jazz".into()]),
+            Err(LibraryError::NothingSelected)
+        );
+        select(&mut library, &["Layla"]);
+        assert_eq!(
+            library.add_tags_selected(&[]),
+            Err(LibraryError::NoTagToAdd)
+        );
+        assert!(matches!(
+            library.add_tags_selected(&["Jazz".into(), " ".into()]),
+            Err(LibraryError::InvalidName(_))
+        ));
+        let layla = library.score(id_of(&library, "Layla")).unwrap();
+        assert_eq!(names(&layla.tags), ["Blues", "Clapton"]);
     }
 
     #[test]

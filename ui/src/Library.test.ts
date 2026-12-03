@@ -453,6 +453,49 @@ test("removing all tags is disabled when no target has any", async () => {
   ).toHaveAttribute("aria-disabled", "true");
 });
 
+test("adding tags acts on several selected scores only", async () => {
+  const { act, user } = setup(
+    libraryView({
+      scores: [
+        score({ selected: true }),
+        score({ id: 2, title: "Tears in Heaven", selected: true }),
+      ],
+    }),
+  );
+  await fireEvent.contextMenu(title("Layla"));
+  await user.click(
+    screen.getByRole("menuitem", { name: "Add tags to 2 scores" }),
+  );
+  const dialog = screen.getByRole("dialog", { name: "Add tags to 2 scores" });
+  const field = within(dialog).getByRole("combobox", { name: "Tags" });
+  expect(field).toHaveFocus();
+  const options = [...dialog.querySelectorAll("option")].map((o) => o.value);
+  expect(options).toEqual(["Blues", "Clapton", "Folk"]);
+  const add = within(dialog).getByRole("button", { name: "Add" });
+  expect(add).toBeDisabled();
+  await user.type(field, "Jazz{Enter}");
+  expect(add).toBeEnabled();
+  await user.click(within(dialog).getByRole("button", { name: "Remove Jazz" }));
+  expect(add).toBeDisabled();
+  await user.type(field, "Live,Jazz");
+  expect(add).toBeEnabled();
+  await user.click(add);
+  expect(act).toHaveBeenLastCalledWith({
+    type: "addTagsSelected",
+    tags: ["Live", "Jazz"],
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("adding tags is disabled for one score", async () => {
+  setup();
+  await fireEvent.contextMenu(title("Layla"));
+  expect(screen.getByRole("menuitem", { name: "Add tags" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+});
+
 test("several selected scores are reimported together", async () => {
   const { act } = setup(
     libraryView({

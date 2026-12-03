@@ -7,15 +7,17 @@
     tags,
     known,
     onchange,
+    text = $bindable(""),
   }: {
     label: string;
     tags: string[];
     known: string[];
     onchange: (tags: string[]) => void;
+    /** What is typed and not added yet. */
+    text?: string;
   } = $props();
 
   const id = $props.id();
-  let text = $state("");
 
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
   let suggestions = $derived(

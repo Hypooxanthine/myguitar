@@ -33,6 +33,7 @@
     | { kind: "delete"; scores: ScoreView[] }
     | { kind: "reimport"; scores: ScoreView[] }
     | { kind: "untag"; scores: ScoreView[] }
+    | { kind: "addTags"; count: number; tags: string[] }
     | { kind: "renameTag"; tag: string }
     | { kind: "deleteTag"; tag: string };
 
@@ -145,6 +146,14 @@
         ...one,
         onselect: () =>
           (dialog = { kind: "tags", score, tags: [...score.tags] }),
+      },
+      {
+        label: `Add tags${onSeveral(score) ? ` to ${selectedCount} scores` : ""}`,
+        disabled: !onSeveral(score),
+        onselect: () => {
+          draft = "";
+          dialog = { kind: "addTags", count: selectedCount, tags: [] };
+        },
       },
       {
         label: onSeveral(score)
@@ -532,6 +541,27 @@
           })}
       >
         Save
+      </button>
+    </div>
+  </Modal>
+{:else if dialog?.kind === "addTags"}
+  {@const current = dialog}
+  <Modal title="Add tags to {current.count} scores" onclose={close}>
+    <TagInput
+      label="Tags"
+      tags={current.tags}
+      {known}
+      onchange={(tags) => (current.tags = tags)}
+      bind:text={draft}
+    />
+    <div class="buttons">
+      <button onclick={close}>Cancel</button>
+      <button
+        class="primary"
+        disabled={current.tags.length === 0 && draft.trim() === ""}
+        onclick={() => finish({ type: "addTagsSelected", tags: current.tags })}
+      >
+        Add
       </button>
     </div>
   </Modal>
