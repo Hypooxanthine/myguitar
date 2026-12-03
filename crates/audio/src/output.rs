@@ -4,8 +4,7 @@
 //! tested elsewhere, and this file is excluded from coverage.
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-// `Sample` brings `T::from_sample` into scope.
-use cpal::{Device, FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig};
+use cpal::{Device, FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
 use thiserror::Error;
 
 use crate::player::AudioPlayer;
@@ -43,7 +42,11 @@ pub fn open_default_output() -> Result<AudioPlayer, AudioError> {
     Ok(player)
 }
 
-fn build<T>(device: &Device, config: StreamConfig, mut renderer: Renderer) -> Result<Stream, AudioError>
+fn build<T>(
+    device: &Device,
+    config: StreamConfig,
+    mut renderer: Renderer,
+) -> Result<Stream, AudioError>
 where
     T: SizedSample + FromSample<f32>,
 {

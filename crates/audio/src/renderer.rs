@@ -175,7 +175,10 @@ mod tests {
         render(&mut renderer, ms(100));
         player.update(&settings(120));
         let out = render(&mut renderer, ms(1600));
-        assert!(!is_silent(&out[ms(1400)..ms(1420)]), "second beat at 120 BPM");
+        assert!(
+            !is_silent(&out[ms(1400)..ms(1420)]),
+            "second beat at 120 BPM"
+        );
     }
 
     #[test]
