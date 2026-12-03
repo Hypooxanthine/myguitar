@@ -32,6 +32,7 @@
     | { kind: "tags"; score: ScoreView; tags: string[] }
     | { kind: "delete"; scores: ScoreView[] }
     | { kind: "reimport"; scores: ScoreView[] }
+    | { kind: "untag"; scores: ScoreView[] }
     | { kind: "renameTag"; tag: string }
     | { kind: "deleteTag"; tag: string };
 
@@ -144,6 +145,13 @@
         ...one,
         onselect: () =>
           (dialog = { kind: "tags", score, tags: [...score.tags] }),
+      },
+      {
+        label: onSeveral(score)
+          ? `Remove all tags from ${selectedCount} scores`
+          : "Remove all tags",
+        disabled: targets(score).every((target) => target.tags.length === 0),
+        onselect: () => (dialog = { kind: "untag", scores: targets(score) }),
       },
       {
         label: `Reimport${several}`,
@@ -272,6 +280,17 @@
               : `Replace the PDFs of ${naming(open.scores)} with the current content of their sources? Their titles and tags are kept.`,
           button: "Reimport",
           action: { type: "reimportSelected" } as const,
+        };
+      case "untag":
+        return {
+          title: "Remove all tags",
+          text:
+            `Remove all tags from ${naming(open.scores)}? ` +
+            (open.scores.length === 1
+              ? "The score is kept."
+              : "The scores are kept."),
+          button: "Remove",
+          action: { type: "removeAllTagsSelected" } as const,
         };
       case "deleteTag":
         return {

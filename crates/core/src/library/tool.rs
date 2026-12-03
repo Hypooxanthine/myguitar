@@ -337,6 +337,19 @@ impl<F: Files> Library<F> {
         self.change_score(id, |score| score.set_tags(tags))
     }
 
+    /// Removes every tag from the selected scores, in one save.
+    pub fn remove_all_tags_selected(&mut self) -> Result<()> {
+        let ids = self.selected();
+        if ids.is_empty() {
+            return Err(LibraryError::NothingSelected);
+        }
+        let mut scores = self.scores.clone();
+        for score in scores.iter_mut().filter(|score| ids.contains(&score.id)) {
+            score.set_tags(Vec::new());
+        }
+        self.save(scores, self.next_id)
+    }
+
     /// Removes the selected scores and their stored PDFs, all or none, in
     /// one save; their sources are never touched.
     pub fn delete_selected(&mut self) -> Result<()> {
@@ -1075,6 +1088,32 @@ mod tests {
                 .contains_key(Path::new("C:/In/Layla.pdf"))
         );
         assert_eq!(library.scores().len(), reopened(library).scores().len());
+    }
+
+    #[test]
+    fn all_tags_are_removed_from_the_selection_only() {
+        let mut library = sample();
+        library.toggle_tag("Clapton").unwrap();
+        select(&mut library, &["Layla", "Tears"]);
+        library.remove_all_tags_selected().unwrap();
+        for title in ["Layla", "Tears"] {
+            assert!(
+                library
+                    .score(id_of(&library, title))
+                    .unwrap()
+                    .tags
+                    .is_empty()
+            );
+        }
+        let blackbird = library.score(id_of(&library, "Blackbird")).unwrap();
+        assert_eq!(names(&blackbird.tags), ["Folk"]);
+        assert!(library.filter().tags.is_empty(), "Clapton is gone");
+        assert_eq!(selected_titles(&library), ["Layla", "Tears"]);
+        library.clear_selection();
+        assert_eq!(
+            library.remove_all_tags_selected(),
+            Err(LibraryError::NothingSelected)
+        );
     }
 
     #[test]

@@ -56,6 +56,7 @@ pub enum LibraryAction {
         tags: Vec<String>,
     },
     DeleteSelected,
+    RemoveAllTagsSelected,
     ReimportSelected,
     RenameTag {
         from: String,
@@ -129,6 +130,7 @@ pub fn apply<F: Files>(
         A::RenameScore { id, title } => library.rename(ScoreId(id), &title)?,
         A::SetScoreTags { id, tags } => library.set_tags(ScoreId(id), &tags)?,
         A::DeleteSelected => library.delete_selected()?,
+        A::RemoveAllTagsSelected => library.remove_all_tags_selected()?,
         A::ReimportSelected => library.reimport_selected(progress)?,
         A::RenameTag { from, to } => library.rename_tag(&from, &to)?,
         A::ConfirmMerge => library.confirm_merge()?,
@@ -575,6 +577,8 @@ pub(crate) mod tests {
             ("Layla (live)", vec!["Rock".to_owned()])
         );
         act(&mut library, json!({ "type": "selectAll" })).unwrap();
+        act(&mut library, json!({ "type": "removeAllTagsSelected" })).unwrap();
+        assert!(view(&library, "").tags.is_empty());
         act(&mut library, json!({ "type": "deleteSelected" })).unwrap();
         assert_eq!(view(&library, "").total, 0);
         assert_eq!(

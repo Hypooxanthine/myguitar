@@ -418,6 +418,41 @@ test("on several selected scores, the menu disables what acts on one", async () 
   expect(screen.getByRole("dialog", { name: "Delete scores" })).toBeVisible();
 });
 
+test("all tags are removed from the selected scores after confirmation", async () => {
+  const { act, user, show } = setup();
+  await user.click(more("Layla"));
+  await user.click(screen.getByRole("menuitem", { name: "Remove all tags" }));
+  const dialog = screen.getByRole("dialog", { name: "Remove all tags" });
+  expect(dialog).toHaveTextContent(
+    "Remove all tags from “Layla”? The score is kept.",
+  );
+  await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+  expect(act).toHaveBeenLastCalledWith({ type: "removeAllTagsSelected" });
+  show(
+    libraryView({
+      scores: [
+        score({ selected: true, tags: [] }),
+        score({ id: 2, title: "Tears", selected: true }),
+      ],
+    }),
+  );
+  await user.click(more("Layla"));
+  await user.click(
+    screen.getByRole("menuitem", { name: "Remove all tags from 2 scores" }),
+  );
+  expect(
+    screen.getByRole("dialog", { name: "Remove all tags" }),
+  ).toHaveTextContent("Remove all tags from 2 scores? The scores are kept.");
+});
+
+test("removing all tags is disabled when no target has any", async () => {
+  setup(libraryView({ scores: [score({ tags: [] })] }));
+  await fireEvent.contextMenu(title("Layla"));
+  expect(
+    screen.getByRole("menuitem", { name: "Remove all tags" }),
+  ).toHaveAttribute("aria-disabled", "true");
+});
+
 test("several selected scores are reimported together", async () => {
   const { act } = setup(
     libraryView({
