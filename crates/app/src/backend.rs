@@ -198,7 +198,10 @@ impl<P: Player, F: Files> Backend<P, F> {
         let metronome = &mut self.metronome;
         match action {
             Action::Refresh => {}
-            Action::ChooseTool { tool } => self.layout.tool = Some(tool),
+            Action::ChooseTool { tool } => {
+                self.layout.tool = Some(tool);
+                self.layout.panel_open = false;
+            }
             Action::TogglePanel => self.layout.panel_open = !self.layout.panel_open,
             Action::Toggle => metronome.toggle(),
             Action::Nudge { delta } => metronome.change_tempo(delta),
@@ -525,7 +528,7 @@ mod tests {
     }
 
     #[test]
-    fn choosing_a_tool_opens_it() {
+    fn choosing_a_tool_opens_it_and_hides_the_panel() {
         let mut backend = backend_with(Layout::default());
         let view = send(
             &mut backend,
@@ -534,7 +537,9 @@ mod tests {
             },
         );
         assert_eq!(view.tool, Some(ToolId::Metronome));
+        assert!(!view.panel_shown);
         assert_eq!(backend.layout().tool, Some(ToolId::Metronome));
+        assert!(!backend.layout().panel_open);
     }
 
     #[test]
