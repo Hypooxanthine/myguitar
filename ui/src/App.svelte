@@ -2,11 +2,15 @@
 <script lang="ts">
   import Library from "./Library.svelte";
   import Metronome from "./Metronome.svelte";
-  import type { Action, Send, ToolId, View } from "./backend";
+  import ProgressDialog from "./ProgressDialog.svelte";
+  import type { Action, Progress, Send, ToolId, View } from "./backend";
   import type { Platform } from "./platform";
 
   /** How often the beat indicator refreshes while playing. */
   const REFRESH_MS = 15;
+  /** How long an action runs before its progress shows, so that quick ones
+   * do not flash a dialog. */
+  const PROGRESS_DELAY_MS = 300;
   const TOOLS: [ToolId, string][] = [
     ["metronome", "Metronome"],
     ["library", "Library"],
@@ -17,21 +21,38 @@
   let view = $state<View | null>(null);
   /** Why the last action failed, if it did. */
   let failure = $state<string | null>(null);
+  /** The action under way that reports its progress, if any. */
+  let task = $state<{ progress: Progress; shown: boolean } | null>(null);
   let running = $derived(view?.metronome.running ?? false);
+  let busy = $derived(task !== null);
 
   async function act(action: Action) {
+    let reporting = false;
+    let late = false;
+    const timer = setTimeout(() => {
+      late = true;
+      if (reporting) task = { ...task!, shown: true };
+    }, PROGRESS_DELAY_MS);
+    const report = (progress: Progress) => {
+      reporting = true;
+      task = { progress, shown: late };
+    };
     try {
-      view = await send(action);
+      view = await send(action, report);
       failure = null;
     } catch (error) {
       failure = String(error);
+    } finally {
+      clearTimeout(timer);
+      if (reporting) task = null;
     }
   }
 
   act({ type: "refresh" });
 
   $effect(() => {
-    if (!running) return;
+    // While an import holds the backend, refreshing would only pile up.
+    if (!running || busy) return;
     const timer = setInterval(() => act({ type: "refresh" }), REFRESH_MS);
     return () => clearInterval(timer);
   });
@@ -86,4 +107,8 @@
       {/if}
     </main>
   </div>
+{/if}
+<!-- Last, to cover any other dialog. -->
+{#if task?.shown}
+  <ProgressDialog progress={task.progress} />
 {/if}

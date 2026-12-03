@@ -1,5 +1,5 @@
 // Drives the application shell: tools panel, errors and refreshing.
-import { render, screen, waitFor } from "@testing-library/svelte";
+import { render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import App from "./App.svelte";
@@ -121,4 +121,100 @@ test("the library is a tool of its own", async () => {
     await screen.findByRole("region", { name: "Library" }),
   ).toBeInTheDocument();
   expect(screen.queryByText("120 BPM")).not.toBeInTheDocument();
+});
+
+/** The library open, with `files` to pick, and an action that stays under
+ * way until `finish` is called. */
+async function slowImport(files: string[]) {
+  const backend = fakeBackend(
+    view({ tool: "library", library: libraryView() }),
+  );
+  const fake = fakePlatform();
+  fake.files = files;
+  render(App, { send: backend.send, platform: fake.platform });
+  await screen.findByRole("main");
+  let finish = () => {};
+  backend.pending = new Promise((resolve) => (finish = resolve));
+  return { backend, finish, user: userEvent.setup() };
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test("a long import review shows its progress after a short delay", async () => {
+  const { backend, finish, user } = await slowImport(["C:/In/a.pdf"]);
+  backend.progress = [{ type: "reviewing", done: 1, total: 4 }];
+  await user.click(screen.getByRole("button", { name: "Import files" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  const dialog = await screen.findByRole("dialog", { name: "Reviewing files" });
+  const bar = within(dialog).getByRole("progressbar", {
+    name: "Reviewing files",
+  });
+  expect(bar).toHaveAttribute("value", "1");
+  expect(bar).toHaveAttribute("max", "4");
+  expect(within(dialog).getByText("1 / 4 (25%)")).toBeInTheDocument();
+  finish();
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+});
+
+test("searching folders shows how many PDF files were found", async () => {
+  const { backend, finish, user } = await slowImport([]);
+  backend.progress = [{ type: "searching", found: 23 }];
+  await user.click(screen.getByRole("button", { name: "Hide tools" }));
+  const dialog = await screen.findByRole("dialog", {
+    name: "Looking for PDF files…",
+  });
+  expect(within(dialog).getByRole("progressbar")).not.toHaveAttribute("value");
+  expect(within(dialog).getByText("23 found")).toBeInTheDocument();
+  finish();
+});
+
+test("a confirmed import shows the scores imported", async () => {
+  const { backend, finish, user } = await slowImport([]);
+  backend.progress = [{ type: "importing", done: 0, total: 0 }];
+  await user.click(screen.getByRole("button", { name: "Hide tools" }));
+  const dialog = await screen.findByRole("dialog", {
+    name: "Importing scores",
+  });
+  expect(within(dialog).getByText("0 / 0 (100%)")).toBeInTheDocument();
+  finish();
+});
+
+test("the progress blocks the keyboard", async () => {
+  const { backend, finish, user } = await slowImport([]);
+  backend.progress = [{ type: "importing", done: 1, total: 2 }];
+  await user.click(screen.getByRole("button", { name: "Hide tools" }));
+  await screen.findByRole("dialog", { name: "Importing scores" });
+  const sent = backend.send.mock.calls.length;
+  await user.keyboard("{Escape}{Tab}{Enter}");
+  expect(backend.send.mock.calls.length).toBe(sent);
+  finish();
+});
+
+test("a slow action without progress shows nothing", async () => {
+  const { finish, user } = await slowImport([]);
+  await user.click(screen.getByRole("button", { name: "Hide tools" }));
+  await wait(400);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  finish();
+});
+
+test("the beat stops refreshing while an import is under way", async () => {
+  const { backend, user } = await slowImport([]);
+  backend.reply = view({
+    tool: "library",
+    library: libraryView(),
+    metronome: metronomeView({ running: true }),
+  });
+  backend.pending = null;
+  await user.click(screen.getByRole("button", { name: "Hide tools" }));
+  let finish = () => {};
+  backend.pending = new Promise<void>((resolve) => (finish = resolve));
+  backend.progress = [{ type: "importing", done: 1, total: 2 }];
+  await screen.findByRole("dialog", { name: "Importing scores" });
+  const sent = backend.send.mock.calls.length;
+  await wait(100);
+  expect(backend.send.mock.calls.length).toBe(sent);
+  finish();
 });

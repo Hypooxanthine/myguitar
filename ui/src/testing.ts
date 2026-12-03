@@ -5,6 +5,7 @@ import type {
   ImportView,
   LibraryView,
   MetronomeView,
+  Progress,
   ScoreView,
   View,
 } from "./backend";
@@ -127,14 +128,24 @@ export function view(changes: Partial<View> = {}): View {
   };
 }
 
-/** A backend that records actions and replies with `reply`, changeable. */
+/** A backend that records actions and replies with `reply`, changeable.
+ * Each action first reports `progress`, then waits for `pending` if set. */
 export function fakeBackend(initial: View) {
   const backend = {
     reply: initial as View | Error,
-    send: vi.fn(async (_action: Action): Promise<View> => {
-      if (backend.reply instanceof Error) throw backend.reply;
-      return backend.reply;
-    }),
+    progress: [] as Progress[],
+    pending: null as Promise<void> | null,
+    send: vi.fn(
+      async (
+        _action: Action,
+        onProgress?: (progress: Progress) => void,
+      ): Promise<View> => {
+        backend.progress.forEach((step) => onProgress?.(step));
+        if (backend.pending) await backend.pending;
+        if (backend.reply instanceof Error) throw backend.reply;
+        return backend.reply;
+      },
+    ),
     actions(): Action[] {
       return backend.send.mock.calls.map(([action]) => action);
     },
