@@ -9,7 +9,7 @@ use thiserror::Error;
 
 use super::files::Files;
 use super::filter::{Filter, Match, TagCount};
-use super::import::{Candidate, Plan, Problem, Status};
+use super::import::{Candidate, Plan, Problem, Progress, Status};
 use super::name::{InvalidName, TagName, Title};
 use super::score::{Fingerprint, Score, ScoreId, is_pdf};
 
@@ -386,19 +386,33 @@ impl<F: Files> Library<F> {
     // Import.
 
     /// Lists what importing these files and folders would do, for the user
-    /// to confirm. Only `.pdf` files are considered.
-    pub fn prepare_import(&mut self, paths: &[PathBuf]) -> Result<()> {
+    /// to confirm. Only `.pdf` files are considered. Reports `Searching`
+    /// while walking folders, then `Reviewing` as each file is read.
+    pub fn prepare_import(
+        &mut self,
+        paths: &[PathBuf],
+        progress: &mut dyn FnMut(Progress),
+    ) -> Result<()> {
         self.writable()?;
-        let mut candidates = Vec::new();
+        let mut sources: Vec<(PathBuf, Vec<String>)> = Vec::new();
         let mut unreadable = 0;
         for path in paths {
             if self.files.is_folder(path) {
-                let walk = self.files.walk(path);
+                progress(Progress::Searching {
+                    found: sources.len(),
+                });
+                let mut found = sources.len();
+                let walk = self.files.walk(path, &mut |file| {
+                    if has_pdf_name(file) {
+                        found += 1;
+                        progress(Progress::Searching { found });
+                    }
+                });
                 unreadable += walk.unreadable;
-                let mut found: Vec<PathBuf> =
+                let mut pdfs: Vec<PathBuf> =
                     walk.files.into_iter().filter(|f| has_pdf_name(f)).collect();
-                found.sort();
-                for file in found {
+                pdfs.sort();
+                for file in pdfs {
                     let folders = file
                         .parent()
                         .and_then(|parent| parent.strip_prefix(path).ok())
@@ -409,11 +423,19 @@ impl<F: Files> Library<F> {
                                 .collect()
                         })
                         .unwrap_or_default();
-                    candidates.push(self.candidate(file, folders));
+                    sources.push((file, folders));
                 }
             } else if has_pdf_name(path) {
-                candidates.push(self.candidate(path.clone(), Vec::new()));
+                sources.push((path.clone(), Vec::new()));
             }
+        }
+        let total = sources.len();
+        progress(Progress::Reviewing { done: 0, total });
+        let mut candidates = Vec::with_capacity(total);
+        for (source, folders) in sources {
+            candidates.push(self.candidate(source, folders));
+            let done = candidates.len();
+            progress(Progress::Reviewing { done, total });
         }
         self.notice = None;
         self.plan = Some(Plan::new(candidates, &self.scores, unreadable));
@@ -472,15 +494,18 @@ impl<F: Files> Library<F> {
     }
 
     /// Copies the selected files into the library, all or none: on failure
-    /// the import stays waiting and the library is unchanged.
-    pub fn confirm_import(&mut self, now: u64) -> Result<()> {
+    /// the import stays waiting and the library is unchanged. Reports
+    /// `Importing` as each selected item is handled.
+    pub fn confirm_import(&mut self, now: u64, progress: &mut dyn FnMut(Progress)) -> Result<()> {
         let plan = self.plan.take().ok_or(LibraryError::NoImport)?;
+        let total = plan.selected().count();
         let mut scores = self.scores.clone();
         let mut next_id = self.next_id;
         let mut written = Vec::new();
         let mut changed = 0;
         let mut failure = None;
-        for item in plan.selected() {
+        for (done, item) in plan.selected().enumerate() {
+            progress(Progress::Importing { done, total });
             let content = match self.files.read(&item.source) {
                 Ok(content) => content,
                 Err(_) => {
@@ -513,7 +538,10 @@ impl<F: Files> Library<F> {
         }
         let result = match failure {
             Some(error) => Err(error),
-            None => self.save(scores, next_id),
+            None => {
+                progress(Progress::Importing { done: total, total });
+                self.save(scores, next_id)
+            }
         };
         if let Err(error) = result {
             for id in written {
@@ -621,13 +649,15 @@ mod tests {
         }
         let mut library = Library::open(disk);
         for (path, _, tags) in files {
-            library.prepare_import(&paths(&[path])).unwrap();
+            library
+                .prepare_import(&paths(&[path]), &mut |_| {})
+                .unwrap();
             let tags: Vec<String> = tags.iter().map(|t| t.to_string()).collect();
             library.set_import_tags(&tags).unwrap();
             for proposal in library.plan().unwrap().proposals().to_vec() {
                 library.choose_tag(proposal.tag.as_str(), None).unwrap();
             }
-            library.confirm_import(NOW).unwrap();
+            library.confirm_import(NOW, &mut |_| {}).unwrap();
         }
         library
     }
@@ -691,8 +721,10 @@ mod tests {
         library.delete(tears).unwrap();
         let mut library = reopened(library);
         library.files.add("C:/In/New.pdf", &pdf("new"));
-        library.prepare_import(&paths(&["C:/In/New.pdf"])).unwrap();
-        library.confirm_import(NOW).unwrap();
+        library
+            .prepare_import(&paths(&["C:/In/New.pdf"]), &mut |_| {})
+            .unwrap();
+        library.confirm_import(NOW, &mut |_| {}).unwrap();
         assert_eq!(id_of(&library, "New"), ScoreId(4));
     }
 
@@ -708,7 +740,7 @@ mod tests {
             };
             let mut library = Library::open(files);
             assert!(library.broken().unwrap().contains(reason), "{text}");
-            let error = library.prepare_import(&[]).unwrap_err();
+            let error = library.prepare_import(&[], &mut |_| {}).unwrap_err();
             assert!(matches!(error, LibraryError::ReadOnly(_)));
             assert_eq!(library.files().index.as_deref(), Some(text));
         }
@@ -942,11 +974,10 @@ mod tests {
         files.locked.insert(PathBuf::from("C:/Scores/Private"));
         let mut library = Library::open(files);
         library
-            .prepare_import(&paths(&[
-                "C:/Scores",
-                "C:/Single/Tears.pdf",
-                "C:/Single/readme.md",
-            ]))
+            .prepare_import(
+                &paths(&["C:/Scores", "C:/Single/Tears.pdf", "C:/Single/readme.md"]),
+                &mut |_| {},
+            )
             .unwrap();
         let plan = library.plan().unwrap();
         let items: Vec<(String, Vec<&str>, bool)> = plan
@@ -965,7 +996,7 @@ mod tests {
         );
         assert_eq!(plan.items()[2].status, Status::Invalid(Problem::NotPdf));
         assert_eq!(plan.unreadable, 1);
-        library.confirm_import(NOW).unwrap();
+        library.confirm_import(NOW, &mut |_| {}).unwrap();
         assert_eq!(
             library.notice(),
             Some("3 scores imported, 1 invalid, 1 item could not be read")
@@ -980,7 +1011,9 @@ mod tests {
         files.add("C:/In/a.pdf", PDF);
         files.locked.insert(PathBuf::from("C:/In/a.pdf"));
         let mut library = Library::open(files);
-        library.prepare_import(&paths(&["C:/In/a.pdf"])).unwrap();
+        library
+            .prepare_import(&paths(&["C:/In/a.pdf"]), &mut |_| {})
+            .unwrap();
         let status = &library.plan().unwrap().items()[0].status;
         assert_eq!(
             status,
@@ -993,8 +1026,10 @@ mod tests {
         let mut library = sample();
         library.files.add("C:/Other/Layla again.pdf", &pdf("layla"));
         library.files.add("C:/Other/New.pdf", &pdf("new"));
-        library.prepare_import(&paths(&["C:/Other"])).unwrap();
-        library.confirm_import(NOW).unwrap();
+        library
+            .prepare_import(&paths(&["C:/Other"]), &mut |_| {})
+            .unwrap();
+        library.confirm_import(NOW, &mut |_| {}).unwrap();
         assert_eq!(
             library.notice(),
             Some("1 score imported, 1 duplicate skipped")
@@ -1008,7 +1043,9 @@ mod tests {
         let mut library = sample();
         library.files.add("C:/New/Bules/a.pdf", &pdf("a"));
         library.files.add("C:/New/Bules/b.pdf", &pdf("b"));
-        library.prepare_import(&paths(&["C:/New"])).unwrap();
+        library
+            .prepare_import(&paths(&["C:/New"]), &mut |_| {})
+            .unwrap();
         library.toggle_import(1).unwrap();
         library.set_import_tags(&["Live".into()]).unwrap();
         assert_eq!(
@@ -1030,7 +1067,7 @@ mod tests {
             Err(LibraryError::UnknownTag("".into()))
         );
         library.choose_tag("Bules", Some("blues")).unwrap();
-        library.confirm_import(NOW).unwrap();
+        library.confirm_import(NOW, &mut |_| {}).unwrap();
         let a = library.score(id_of(&library, "a")).unwrap();
         assert_eq!(names(&a.tags), ["Blues", "Live"]);
         assert!(library.scores().iter().all(|s| s.title.as_str() != "b"));
@@ -1045,8 +1082,11 @@ mod tests {
             library.choose_tag("Blues", None),
             Err(LibraryError::NoImport)
         );
-        assert_eq!(library.confirm_import(NOW), Err(LibraryError::NoImport));
-        library.prepare_import(&[]).unwrap();
+        assert_eq!(
+            library.confirm_import(NOW, &mut |_| {}),
+            Err(LibraryError::NoImport)
+        );
+        library.prepare_import(&[], &mut |_| {}).unwrap();
         library.cancel_import();
         assert_eq!(library.plan(), None);
     }
@@ -1057,10 +1097,12 @@ mod tests {
         library.files.add("C:/In/a.pdf", &pdf("a"));
         library.files.add("C:/In/b.pdf", &pdf("b"));
         library.files.add("C:/In/c.pdf", &pdf("c"));
-        library.prepare_import(&paths(&["C:/In"])).unwrap();
+        library
+            .prepare_import(&paths(&["C:/In"]), &mut |_| {})
+            .unwrap();
         library.files.add("C:/In/a.pdf", &pdf("edited"));
         library.files.disk.remove(Path::new("C:/In/b.pdf"));
-        library.confirm_import(NOW).unwrap();
+        library.confirm_import(NOW, &mut |_| {}).unwrap();
         assert_eq!(
             library.notice(),
             Some("1 score imported, 2 changed or gone while importing, skipped")
@@ -1072,15 +1114,84 @@ mod tests {
     fn a_failed_import_keeps_it_waiting_and_leaves_no_file() {
         let mut library = Library::open(MemoryFiles::default());
         library.files.add("C:/In/a.pdf", &pdf("a"));
-        library.prepare_import(&paths(&["C:/In/a.pdf"])).unwrap();
+        library
+            .prepare_import(&paths(&["C:/In/a.pdf"]), &mut |_| {})
+            .unwrap();
         library.files.full = true;
         assert_eq!(
-            library.confirm_import(NOW),
+            library.confirm_import(NOW, &mut |_| {}),
             Err(LibraryError::Save("disk full".into()))
         );
         assert!(library.plan().is_some());
         assert!(library.files().scores.is_empty());
         assert!(library.scores().is_empty());
+    }
+
+    #[test]
+    fn the_import_review_reports_its_progress() {
+        let mut files = MemoryFiles::default();
+        files.add("C:/In/a.pdf", &pdf("a"));
+        files.add("C:/In/notes.txt", b"not a score");
+        files.add("C:/In/Sub/b.pdf", &pdf("b"));
+        files.add("C:/Single/c.pdf", &pdf("c"));
+        let mut library = Library::open(files);
+        let mut seen = Vec::new();
+        library
+            .prepare_import(&paths(&["C:/In", "C:/Single/c.pdf"]), &mut |p| seen.push(p))
+            .unwrap();
+        use Progress::{Reviewing, Searching};
+        assert_eq!(
+            seen,
+            [
+                Searching { found: 0 },
+                Searching { found: 1 },
+                Searching { found: 2 },
+                Reviewing { done: 0, total: 3 },
+                Reviewing { done: 1, total: 3 },
+                Reviewing { done: 2, total: 3 },
+                Reviewing { done: 3, total: 3 },
+            ]
+        );
+    }
+
+    #[test]
+    fn picked_files_are_reviewed_without_searching() {
+        let mut library = Library::open(MemoryFiles::default());
+        library.files.add("C:/In/a.pdf", &pdf("a"));
+        let mut seen = Vec::new();
+        library
+            .prepare_import(&paths(&["C:/In/a.pdf"]), &mut |p| seen.push(p))
+            .unwrap();
+        assert_eq!(
+            seen,
+            [
+                Progress::Reviewing { done: 0, total: 1 },
+                Progress::Reviewing { done: 1, total: 1 },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_confirmed_import_reports_its_progress_over_the_selected_items() {
+        let mut library = Library::open(MemoryFiles::default());
+        library.files.add("C:/In/a.pdf", &pdf("a"));
+        library.files.add("C:/In/b.pdf", &pdf("b"));
+        library.files.add("C:/In/c.pdf", &pdf("c"));
+        library
+            .prepare_import(&paths(&["C:/In"]), &mut |_| {})
+            .unwrap();
+        library.toggle_import(1).unwrap();
+        library.files.disk.remove(Path::new("C:/In/c.pdf"));
+        let mut seen = Vec::new();
+        library.confirm_import(NOW, &mut |p| seen.push(p)).unwrap();
+        assert_eq!(
+            seen,
+            [
+                Progress::Importing { done: 0, total: 2 },
+                Progress::Importing { done: 1, total: 2 },
+                Progress::Importing { done: 2, total: 2 },
+            ]
+        );
     }
 
     /// Writes scores, then fails on the index.
@@ -1091,8 +1202,8 @@ mod tests {
         fn is_folder(&self, path: &Path) -> bool {
             self.0.is_folder(path)
         }
-        fn walk(&self, folder: &Path) -> super::super::Walk {
-            self.0.walk(folder)
+        fn walk(&self, folder: &Path, found: &mut dyn FnMut(&Path)) -> super::super::Walk {
+            self.0.walk(folder, found)
         }
         fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
             self.0.read(path)
@@ -1122,9 +1233,11 @@ mod tests {
         let mut files = NoIndex::default();
         files.0.add("C:/In/a.pdf", &pdf("a"));
         let mut library = Library::open(files);
-        library.prepare_import(&paths(&["C:/In/a.pdf"])).unwrap();
+        library
+            .prepare_import(&paths(&["C:/In/a.pdf"]), &mut |_| {})
+            .unwrap();
         assert_eq!(
-            library.confirm_import(NOW),
+            library.confirm_import(NOW, &mut |_| {}),
             Err(LibraryError::Save("index locked".into()))
         );
         assert!(library.files().0.scores.is_empty());

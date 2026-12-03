@@ -16,7 +16,7 @@ pub mod testing;
 
 pub use files::{Files, Walk};
 pub use filter::{Filter, Match, TagCount};
-pub use import::{Candidate, Item, Plan, Problem, Proposal, Status};
+pub use import::{Candidate, Item, Plan, Problem, Progress, Proposal, Status};
 pub use name::{InvalidName, TagName, Title, fold};
 pub use score::{Fingerprint, Score, ScoreId, is_pdf};
 pub use tool::{Library, LibraryError, Merge};

@@ -18,7 +18,8 @@ pub struct Walk {
 /// `testing::MemoryFiles`.
 pub trait Files {
     fn is_folder(&self, path: &Path) -> bool;
-    fn walk(&self, folder: &Path) -> Walk;
+    /// Lists a folder's files, calling `found` with each one as it goes.
+    fn walk(&self, folder: &Path, found: &mut dyn FnMut(&Path)) -> Walk;
     fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
 
     /// The library index, `None` if there is none yet.

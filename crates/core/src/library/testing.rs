@@ -46,16 +46,18 @@ impl Files for MemoryFiles {
             .any(|file| file != path && file.starts_with(path))
     }
 
-    fn walk(&self, folder: &Path) -> Walk {
+    fn walk(&self, folder: &Path, found: &mut dyn FnMut(&Path)) -> Walk {
         let inside = |path: &&PathBuf| path.starts_with(folder) && path.as_path() != folder;
+        let files: Vec<PathBuf> = self
+            .disk
+            .keys()
+            .filter(inside)
+            .filter(|path| !self.locked.iter().any(|locked| path.starts_with(locked)))
+            .cloned()
+            .collect();
+        files.iter().for_each(|file| found(file));
         Walk {
-            files: self
-                .disk
-                .keys()
-                .filter(inside)
-                .filter(|path| !self.locked.iter().any(|locked| path.starts_with(locked)))
-                .cloned()
-                .collect(),
+            files,
             unreadable: self.locked.iter().filter(inside).count(),
         }
     }

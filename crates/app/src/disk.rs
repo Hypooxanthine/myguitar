@@ -40,7 +40,7 @@ impl Files for DiskFiles {
     }
 
     /// Does not follow links to folders, which could loop.
-    fn walk(&self, folder: &Path) -> Walk {
+    fn walk(&self, folder: &Path, found: &mut dyn FnMut(&Path)) -> Walk {
         let mut walk = Walk::default();
         let mut pending = vec![folder.to_path_buf()];
         while let Some(current) = pending.pop() {
@@ -51,7 +51,10 @@ impl Files for DiskFiles {
             for entry in entries {
                 match entry.and_then(|entry| Ok((entry.path(), entry.file_type()?))) {
                     Ok((path, kind)) if kind.is_dir() => pending.push(path),
-                    Ok((path, kind)) if kind.is_file() => walk.files.push(path),
+                    Ok((path, kind)) if kind.is_file() => {
+                        found(&path);
+                        walk.files.push(path);
+                    }
                     Ok(_) => {}
                     Err(_) => walk.unreadable += 1,
                 }
@@ -151,14 +154,16 @@ mod tests {
         let files = DiskFiles::new(root.join("unused"));
         assert!(files.is_folder(&root));
         assert!(!files.is_folder(&root.join("top.pdf")));
-        let mut walk = files.walk(&root);
+        let mut found = Vec::new();
+        let mut walk = files.walk(&root, &mut |file| found.push(file.to_path_buf()));
+        assert_eq!(found, walk.files);
         walk.files.sort();
         assert_eq!(
             walk.files,
             [root.join("Blues/Clapton/Layla.pdf"), root.join("top.pdf")]
         );
         assert_eq!(walk.unreadable, 0);
-        assert_eq!(files.walk(&root.join("nowhere")).unreadable, 1);
+        assert_eq!(files.walk(&root.join("nowhere"), &mut |_| {}).unreadable, 1);
         fs::remove_dir_all(root).unwrap();
     }
 }

@@ -41,7 +41,10 @@ The collection of **Scores** that myguitar owns and organizes. A **Score** enter
 _Avoid_: bank, catalog
 
 **Import**:
-Copying a PDF from the computer into the **Library**, which makes it a **Score**. The original file is left untouched.
+Copying a PDF from the computer into the **Library**, which makes it a **Score**. The original file is left untouched. It starts with an **Import review**.
+
+**Import review**:
+The first step of an **Import**: myguitar examines the chosen files and folders and shows what the **Import** would do, for the user to adjust, then confirm or cancel. Nothing enters the **Library** before confirmation.
 
 **Source**:
 The file on the computer a **Score** was imported from, as it was named at **Import**.

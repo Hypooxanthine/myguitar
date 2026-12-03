@@ -7,8 +7,26 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use serde::Serialize;
+
 use super::name::{TagName, Title};
 use super::score::{Fingerprint, Score};
+
+/// How far a long step of an import has gone, reported as it goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Progress {
+    /// Looking through folders: PDF files found so far.
+    Searching { found: usize },
+    /// Import review: files examined so far, out of `total`.
+    Reviewing { done: usize, total: usize },
+    /// Confirmed import: selected items handled so far, out of `total`.
+    Importing { done: usize, total: usize },
+}
 
 /// Why a file cannot be imported.
 #[derive(Debug, Clone, PartialEq, Eq)]

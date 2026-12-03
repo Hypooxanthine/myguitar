@@ -128,12 +128,12 @@ pub fn apply<F: Files>(
         A::DeleteTag { tag } => library.delete_tag(&tag)?,
         A::PrepareImport { paths } => {
             let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-            library.prepare_import(&paths)?;
+            library.prepare_import(&paths, &mut |_| {})?;
         }
         A::ToggleImportItem { index } => library.toggle_import(index)?,
         A::SetImportTags { tags } => library.set_import_tags(&tags)?,
         A::ChooseTag { tag, choice } => library.choose_tag(&tag, choice.as_deref())?,
-        A::ConfirmImport => library.confirm_import(unix_now())?,
+        A::ConfirmImport => library.confirm_import(unix_now(), &mut |_| {})?,
         A::CancelImport => library.cancel_import(),
         A::DismissNotice => library.dismiss_notice(),
     }
@@ -608,9 +608,9 @@ pub(crate) mod tests {
         files.add(source.to_str().unwrap(), b"%PDF-1.7 x");
         let mut library = Library::open(files);
         library
-            .prepare_import(std::slice::from_ref(&source))
+            .prepare_import(std::slice::from_ref(&source), &mut |_| {})
             .unwrap();
-        library.confirm_import(0).unwrap();
+        library.confirm_import(0, &mut |_| {}).unwrap();
         apply(
             &mut library,
             &desktop,
