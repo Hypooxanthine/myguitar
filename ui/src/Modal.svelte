@@ -7,8 +7,15 @@
   let {
     title,
     onclose,
+    wide = false,
     children,
-  }: { title: string; onclose: () => void; children: Snippet } = $props();
+  }: {
+    title: string;
+    onclose: () => void;
+    /** For content that needs room, such as long lists of choices. */
+    wide?: boolean;
+    children: Snippet;
+  } = $props();
 
   const id = $props.id();
   let box: HTMLElement;
@@ -53,6 +60,7 @@
   <div
     bind:this={box}
     class="dialog"
+    class:wide
     role="dialog"
     aria-modal="true"
     aria-labelledby={id}
@@ -81,6 +89,10 @@
     max-width: min(640px, 92vw);
     max-height: 88vh;
     overflow: auto;
+  }
+
+  .wide {
+    max-width: min(960px, 92vw);
   }
 
   h2 {

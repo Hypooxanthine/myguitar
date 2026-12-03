@@ -23,6 +23,7 @@
 <Modal
   title="Import {count(plan.items.length, 'file', 'files')}"
   onclose={() => act({ type: "cancelImport" })}
+  wide
 >
   {#if plan.items.length === 0}
     <p>No PDF file found.</p>
@@ -64,32 +65,34 @@
     {#each plan.proposals as proposal (proposal.tag)}
       <fieldset class="proposal">
         <legend>{proposal.tag}</legend>
-        <label>
-          <input
-            type="radio"
-            name="proposal-{proposal.tag}"
-            checked={proposal.choice === null}
-            onchange={() =>
-              act({ type: "chooseTag", tag: proposal.tag, choice: null })}
-          />
-          Keep “{proposal.tag}”
-        </label>
-        {#each proposal.candidates as candidate (candidate)}
+        <div class="options">
           <label>
             <input
               type="radio"
               name="proposal-{proposal.tag}"
-              checked={proposal.choice === candidate}
+              checked={proposal.choice === null}
               onchange={() =>
-                act({
-                  type: "chooseTag",
-                  tag: proposal.tag,
-                  choice: candidate,
-                })}
+                act({ type: "chooseTag", tag: proposal.tag, choice: null })}
             />
-            Use “{candidate}”
+            Keep “{proposal.tag}”
           </label>
-        {/each}
+          {#each proposal.candidates as candidate (candidate)}
+            <label>
+              <input
+                type="radio"
+                name="proposal-{proposal.tag}"
+                checked={proposal.choice === candidate}
+                onchange={() =>
+                  act({
+                    type: "chooseTag",
+                    tag: proposal.tag,
+                    choice: candidate,
+                  })}
+              />
+              Use “{candidate}”
+            </label>
+          {/each}
+        </div>
       </fieldset>
     {/each}
   {/if}
@@ -136,19 +139,28 @@
     margin: 12px 0 4px;
   }
 
+  /* Two columns: the tag on the left, its options on the right, which wrap
+     within their own column. */
   .proposal {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 16px;
     border: none;
-    padding: 2px 0;
+    border-top: 1px solid var(--border);
+    padding: 4px 0;
     margin: 0;
   }
 
   .proposal legend {
     float: left;
-    min-width: 120px;
+    width: 160px;
+    padding: 0;
     font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin-left: 176px;
   }
 
   .buttons {
