@@ -445,7 +445,7 @@ pub(crate) mod tests {
                 Some("Already imported as “Blackbird”: use Reimport instead"),
             ]
         );
-        assert_eq!(import.items[1].tags, ["Blues", "Live"]);
+        assert_eq!(import.items[1].tags, ["Bules", "Live"]);
         assert!(import.items[1].selected && import.items[1].selectable);
         assert!(!import.items[0].selectable);
         assert_eq!(import.extra, ["Live"]);
@@ -454,14 +454,14 @@ pub(crate) mod tests {
             [ProposalView {
                 tag: "Bules".into(),
                 candidates: vec!["Blues".into()],
-                choice: Some("Blues".into()),
+                choice: None,
             }]
         );
         assert_eq!((import.selected, import.unreadable), (1, 0));
 
         act(
             &mut library,
-            json!({ "type": "chooseTag", "tag": "Bules", "choice": null }),
+            json!({ "type": "chooseTag", "tag": "Bules", "choice": "Blues" }),
         )
         .unwrap();
         act(

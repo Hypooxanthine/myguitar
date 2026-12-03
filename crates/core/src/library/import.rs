@@ -66,7 +66,7 @@ pub struct Proposal {
     pub tag: TagName,
     /// Existing tags first, then other new tags; the closest first.
     pub candidates: Vec<TagName>,
-    /// `None` keeps the tag as it is.
+    /// `None`, the default, keeps the tag as it is.
     pub choice: Option<TagName>,
 }
 
@@ -314,14 +314,13 @@ impl Plan {
             if candidates.is_empty() {
                 continue;
             }
-            let choice = match previous.iter().find(|p| p.tag.same_as(&tag.tag)) {
-                Some(old) => old
-                    .choice
-                    .as_ref()
-                    .and_then(|chosen| candidates.iter().find(|c| c.same_as(chosen)))
-                    .cloned(),
-                None => candidates.first().cloned(),
-            };
+            // A new proposal keeps the tag: the user may have typed it on purpose.
+            let choice = previous
+                .iter()
+                .find(|p| p.tag.same_as(&tag.tag))
+                .and_then(|old| old.choice.as_ref())
+                .and_then(|chosen| candidates.iter().find(|c| c.same_as(chosen)))
+                .cloned();
             self.proposals.push(Proposal {
                 tag: tag.tag.clone(),
                 candidates,
@@ -466,7 +465,7 @@ mod tests {
     }
 
     #[test]
-    fn new_tags_close_to_existing_ones_are_proposed_closest_first() {
+    fn new_tags_close_to_existing_ones_are_proposed_closest_first_and_kept() {
         let mut existing = library();
         existing.push(score(2, "Other", &["Folky"]));
         let plan = Plan::new(
@@ -480,18 +479,18 @@ mod tests {
                 Proposal {
                     tag: tag("Bules"),
                     candidates: tags(&["Blues"]),
-                    choice: Some(tag("Blues")),
+                    choice: None,
                 },
                 Proposal {
                     tag: tag("Folks"),
                     candidates: tags(&["Folk", "Folky"]),
-                    choice: Some(tag("Folk")),
+                    choice: None,
                 },
             ]
         );
         assert_eq!(
             plan.final_tags(&plan.items()[0]),
-            tags(&["Blues", "Folk", "Jazz"])
+            tags(&["Bules", "Folks", "Jazz"])
         );
     }
 
@@ -510,8 +509,9 @@ mod tests {
         );
         assert!(!plan.choose(&tag("Jazz"), None), "no proposal");
         // Choices survive a change of the extra tags.
+        assert!(plan.choose(&tag("Folks"), Some(tag("Folk"))));
         plan.set_extra(tags(&["Live"]));
-        assert_eq!(plan.proposals()[0].choice, None);
+        assert_eq!(plan.proposals()[0].choice, Some(tag("Folk")));
     }
 
     #[test]
@@ -527,7 +527,7 @@ mod tests {
         );
         assert_eq!(plan.proposals().len(), 1);
         assert_eq!(plan.proposals()[0].tag, tag("Bules"));
-        assert_eq!(plan.final_tags(&plan.items()[2]), tags(&["Blues"]));
+        assert_eq!(plan.final_tags(&plan.items()[2]), tags(&["Bules"]));
         // Equal use: the first by name stays.
         plan.toggle(0);
         assert_eq!(plan.proposals()[0].tag, tag("Bules"));
@@ -563,7 +563,10 @@ mod tests {
                 ("Folks".into(), tags(&["Folk"])),
             ]
         );
-        assert_eq!(plan.final_tags(&plan.items()[1]), tags(&["Fingerstyle"]));
+        assert_eq!(
+            plan.final_tags(&plan.items()[1]),
+            tags(&["Fingerstyl", "Fingerstyle"])
+        );
     }
 
     #[test]

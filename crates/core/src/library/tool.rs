@@ -1016,7 +1016,7 @@ mod tests {
             Err(InvalidName::Empty.into())
         );
         let proposal = &library.plan().unwrap().proposals()[0];
-        assert_eq!(proposal.choice, Some(tag("Blues")));
+        assert_eq!(proposal.choice, None);
         assert_eq!(
             library.choose_tag("Bules", Some("Jazz")),
             Err(LibraryError::UnknownTag("Jazz".into()))
