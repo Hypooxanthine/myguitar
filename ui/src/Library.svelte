@@ -104,30 +104,47 @@
     dialog = { kind: "renameTag", tag };
   }
 
+  /** Whether the menu of `score` acts on several selected scores. */
+  function onSeveral(score: ScoreView): boolean {
+    return score.selected && selectedCount > 1;
+  }
+
+  /** What acts on one score only is disabled when the menu acts on several. */
   function scoreItems(score: ScoreView): MenuItem[] {
+    const one = onSeveral(score) ? { disabled: true } : {};
     return [
       {
         label: "Open",
         shortcut: "Enter",
+        ...one,
         onselect: () => act({ type: "openScore", id: score.id }),
       },
-      { label: "Rename", shortcut: "F2", onselect: () => openRename(score) },
+      {
+        label: "Rename",
+        shortcut: "F2",
+        ...one,
+        onselect: () => openRename(score),
+      },
       {
         label: "Edit tags",
+        ...one,
         onselect: () =>
           (dialog = { kind: "tags", score, tags: [...score.tags] }),
       },
       {
         label: "Reimport",
+        ...one,
         onselect: () => (dialog = { kind: "reimport", score }),
       },
       {
         label: "Show source in Explorer",
+        ...one,
         onselect: () => act({ type: "revealSource", id: score.id }),
       },
       {
         label: "Delete",
         shortcut: "Del",
+        ...one,
         onselect: () => (dialog = { kind: "delete", score }),
       },
     ];
@@ -171,7 +188,8 @@
   function onScoreMenu(event: MouseEvent, score: ScoreView) {
     if (readOnly) return;
     if (!score.selected) select(score, "replace");
-    showMenu(event, score.title, scoreItems(score));
+    const label = onSeveral(score) ? `${selectedCount} scores` : score.title;
+    showMenu(event, label, scoreItems(score));
   }
 
   function onListClick(event: MouseEvent) {

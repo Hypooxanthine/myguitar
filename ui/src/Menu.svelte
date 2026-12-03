@@ -5,6 +5,8 @@
     label: string;
     /** The key that does the same from the list, shown as a hint. */
     shortcut?: string;
+    /** Shown but not chosen: it does not apply here. */
+    disabled?: boolean;
     onselect: () => void;
   }
 </script>
@@ -49,6 +51,7 @@
   });
 
   function choose(item: MenuItem) {
+    if (item.disabled) return;
     onclose();
     item.onselect();
   }
@@ -90,7 +93,13 @@
   {onkeydown}
 >
   {#each items as item (item.label)}
-    <button role="menuitem" tabindex="-1" onclick={() => choose(item)}>
+    <!-- aria-disabled, not disabled: it stays reachable with the arrows. -->
+    <button
+      role="menuitem"
+      tabindex="-1"
+      aria-disabled={item.disabled ?? false}
+      onclick={() => choose(item)}
+    >
       <span>{item.label}</span>
       {#if item.shortcut}<kbd>{item.shortcut}</kbd>{/if}
     </button>
@@ -123,6 +132,10 @@
   button:hover,
   button:focus {
     background: var(--button);
+  }
+
+  button[aria-disabled="true"] {
+    opacity: 0.5;
   }
 
   kbd {

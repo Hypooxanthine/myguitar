@@ -1,5 +1,7 @@
-// Places the context menu so that it stays inside the window.
+// Places the context menu so that it stays inside the window, and shows
+// the items that do not apply as disabled.
 import { render, screen } from "@testing-library/svelte";
+import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import Menu from "./Menu.svelte";
 
@@ -36,4 +38,32 @@ test("opens above the point near the bottom edge", () => {
 
 test("stays inside a window too small for it", () => {
   expect(open(100, 60, 150, 80)).toEqual(["0px", "0px"]);
+});
+
+test("a disabled item is shown and reachable but cannot be chosen", async () => {
+  const onselect = vi.fn();
+  const onclose = vi.fn();
+  render(Menu, {
+    label: "Scores",
+    x: 0,
+    y: 0,
+    items: [
+      { label: "Open", disabled: true, onselect },
+      { label: "Delete", onselect },
+    ],
+    onclose,
+  });
+  const item = screen.getByRole("menuitem", { name: "Open" });
+  expect(item).toHaveAttribute("aria-disabled", "true");
+  expect(item).toHaveFocus();
+  const user = userEvent.setup();
+  await user.click(item);
+  await user.keyboard("{Enter}");
+  expect(onselect).not.toHaveBeenCalled();
+  expect(onclose).not.toHaveBeenCalled();
+  await user.keyboard("{ArrowDown}");
+  expect(screen.getByRole("menuitem", { name: "Delete" })).toHaveAttribute(
+    "aria-disabled",
+    "false",
+  );
 });

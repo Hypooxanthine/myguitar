@@ -374,6 +374,24 @@ test("a right-click selects an unselected score alone, keeps a selected one", as
   expect(act).not.toHaveBeenCalled();
 });
 
+test("on several selected scores, the menu disables what acts on one", async () => {
+  setup(
+    libraryView({
+      scores: [
+        score({ selected: true }),
+        score({ id: 2, title: "Tears in Heaven", selected: true }),
+      ],
+    }),
+  );
+  await fireEvent.contextMenu(title("Layla"));
+  const menu = screen.getByRole("menu", { name: "2 scores" });
+  for (const name of ["Open", "Rename", "Edit tags", "Show source"]) {
+    expect(
+      within(menu).getByRole("menuitem", { name: new RegExp(name) }),
+    ).toHaveAttribute("aria-disabled", "true");
+  }
+});
+
 async function chooseFromMenu(
   user: ReturnType<typeof userEvent.setup>,
   entry: string,
