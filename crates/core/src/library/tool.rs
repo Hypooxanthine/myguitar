@@ -1,0 +1,1190 @@
+//! The library tool: its scores, its filter, imports and every change,
+//! each saved at once through [`Files`].
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use super::files::Files;
+use super::filter::{Filter, Match, TagCount};
+use super::import::{Candidate, Plan, Problem, Status};
+use super::name::{InvalidName, TagName, Title};
+use super::score::{Fingerprint, Score, ScoreId, is_pdf};
+
+/// Why a change of the library was refused. Nothing changed.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum LibraryError {
+    #[error("The library cannot be changed: {0}")]
+    ReadOnly(String),
+    #[error("Invalid name: {0}")]
+    InvalidName(#[from] InvalidName),
+    #[error("This score is no longer in the library")]
+    UnknownScore,
+    #[error("No tag is named “{0}”")]
+    UnknownTag(String),
+    #[error("No import is waiting for confirmation")]
+    NoImport,
+    #[error("No tag merge is waiting for confirmation")]
+    NoMerge,
+    #[error("The file of “{0}” is missing: reimport it or delete it")]
+    MissingFile(Title),
+    #[error("The source of “{title}” cannot be read ({reason}): {path}")]
+    Source {
+        title: Title,
+        path: String,
+        reason: String,
+    },
+    #[error("The source of “{0}” is not a PDF anymore")]
+    SourceNotPdf(Title),
+    #[error("The source of “{0}” now holds the same content as “{1}”")]
+    SameContent(Title, Title),
+    #[error("The library could not be saved: {0}")]
+    Save(String),
+}
+
+type Result<T> = std::result::Result<T, LibraryError>;
+
+const INDEX_VERSION: u32 = 1;
+
+/// What `library.json` holds.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Index {
+    version: u32,
+    next_id: u64,
+    scores: Vec<Score>,
+}
+
+/// Tag rename that would merge two tags, waiting for confirmation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Merge {
+    pub from: TagName,
+    pub into: TagName,
+}
+
+/// The collection of scores myguitar owns.
+#[derive(Debug)]
+pub struct Library<F> {
+    files: F,
+    scores: Vec<Score>,
+    next_id: u64,
+    /// Why the library is read-only, if it is.
+    broken: Option<String>,
+    missing: HashSet<ScoreId>,
+    filter: Filter,
+    plan: Option<Plan>,
+    merge: Option<Merge>,
+    notice: Option<String>,
+}
+
+impl<F: Files> Library<F> {
+    /// Loads the library. An unreadable index makes it read-only rather
+    /// than replace it: the user's data is never overwritten.
+    pub fn open(files: F) -> Self {
+        let mut library = Self {
+            files,
+            scores: Vec::new(),
+            next_id: 1,
+            broken: None,
+            missing: HashSet::new(),
+            filter: Filter::default(),
+            plan: None,
+            merge: None,
+            notice: None,
+        };
+        match library.files.read_index() {
+            Ok(None) => {}
+            Ok(Some(text)) => match parse_index(&text) {
+                Ok((scores, next_id)) => {
+                    library.scores = scores;
+                    library.next_id = next_id;
+                }
+                Err(reason) => library.broken = Some(reason),
+            },
+            Err(error) => library.broken = Some(format!("its index cannot be read ({error})")),
+        }
+        library.missing = library
+            .scores
+            .iter()
+            .map(|score| score.id)
+            .filter(|id| !library.files.has_score(*id))
+            .collect();
+        library
+    }
+
+    pub fn files(&self) -> &F {
+        &self.files
+    }
+
+    pub fn scores(&self) -> &[Score] {
+        &self.scores
+    }
+
+    /// Why the library is read-only, if it is.
+    pub fn broken(&self) -> Option<&str> {
+        self.broken.as_deref()
+    }
+
+    pub fn is_missing(&self, id: ScoreId) -> bool {
+        self.missing.contains(&id)
+    }
+
+    pub fn filter(&self) -> &Filter {
+        &self.filter
+    }
+
+    /// The scores the filter lets through, sorted by title.
+    pub fn shown(&self) -> Vec<&Score> {
+        self.filter.apply(&self.scores)
+    }
+
+    pub fn tag_counts(&self) -> Vec<TagCount> {
+        self.filter.tag_counts(&self.scores)
+    }
+
+    pub fn plan(&self) -> Option<&Plan> {
+        self.plan.as_ref()
+    }
+
+    pub fn merge(&self) -> Option<&Merge> {
+        self.merge.as_ref()
+    }
+
+    /// The outcome of the last import or reimport, until the next change.
+    pub fn notice(&self) -> Option<&str> {
+        self.notice.as_deref()
+    }
+
+    pub fn dismiss_notice(&mut self) {
+        self.notice = None;
+    }
+
+    fn score(&self, id: ScoreId) -> Result<&Score> {
+        self.scores
+            .iter()
+            .find(|score| score.id == id)
+            .ok_or(LibraryError::UnknownScore)
+    }
+
+    /// The stored PDF of a score, to open it.
+    pub fn path_of(&self, id: ScoreId) -> Result<PathBuf> {
+        let score = self.score(id)?;
+        if self.is_missing(id) {
+            return Err(LibraryError::MissingFile(score.title.clone()));
+        }
+        Ok(self.files.score_path(id))
+    }
+
+    /// The file a score was imported from.
+    pub fn source_of(&self, id: ScoreId) -> Result<&Path> {
+        Ok(&self.score(id)?.source)
+    }
+
+    fn writable(&self) -> Result<()> {
+        match &self.broken {
+            Some(reason) => Err(LibraryError::ReadOnly(reason.clone())),
+            None => Ok(()),
+        }
+    }
+
+    /// Writes the index for `scores`, then makes them the library's.
+    fn save(&mut self, scores: Vec<Score>, next_id: u64) -> Result<()> {
+        self.writable()?;
+        let index = Index {
+            version: INDEX_VERSION,
+            next_id,
+            scores,
+        };
+        let text = serde_json::to_string_pretty(&index).expect("scores always serialize");
+        self.files
+            .write_index(&text)
+            .map_err(|error| LibraryError::Save(error.to_string()))?;
+        self.scores = index.scores;
+        self.next_id = next_id;
+        self.notice = None;
+        // A tag no score carries anymore disappears, also from the filter.
+        let scores = &self.scores;
+        self.filter
+            .tags
+            .retain(|tag| scores.iter().any(|score| score.has_tag(tag)));
+        Ok(())
+    }
+
+    /// The library's spelling of `tag`, or `tag` if it is new.
+    fn spelled(&self, tag: TagName) -> TagName {
+        self.scores
+            .iter()
+            .flat_map(|score| &score.tags)
+            .find(|known| known.same_as(&tag))
+            .cloned()
+            .unwrap_or(tag)
+    }
+
+    /// The library's tag named `name`, ignoring case.
+    fn existing_tag(&self, name: &str) -> Result<TagName> {
+        TagName::new(name)
+            .ok()
+            .and_then(|tag| {
+                self.scores
+                    .iter()
+                    .flat_map(|score| &score.tags)
+                    .find(|known| known.same_as(&tag))
+                    .cloned()
+            })
+            .ok_or_else(|| LibraryError::UnknownTag(name.to_owned()))
+    }
+
+    // Filter.
+
+    pub fn set_search(&mut self, text: String) {
+        self.filter.search = text;
+    }
+
+    pub fn toggle_tag(&mut self, name: &str) -> Result<()> {
+        let tag = self.existing_tag(name)?;
+        self.filter.toggle(tag);
+        Ok(())
+    }
+
+    pub fn set_match(&mut self, mode: Match) {
+        self.filter.mode = mode;
+    }
+
+    pub fn clear_tags(&mut self) {
+        self.filter.tags.clear();
+    }
+
+    // Scores.
+
+    fn change_score(&mut self, id: ScoreId, change: impl FnOnce(&mut Score)) -> Result<()> {
+        self.score(id)?;
+        let mut scores = self.scores.clone();
+        if let Some(score) = scores.iter_mut().find(|score| score.id == id) {
+            change(score);
+        }
+        self.save(scores, self.next_id)
+    }
+
+    pub fn rename(&mut self, id: ScoreId, title: &str) -> Result<()> {
+        let title = Title::new(title)?;
+        self.change_score(id, |score| score.title = title)
+    }
+
+    /// Gives a score exactly these tags, spelled as the library already does.
+    pub fn set_tags(&mut self, id: ScoreId, names: &[String]) -> Result<()> {
+        let tags = names
+            .iter()
+            .map(|name| TagName::new(name).map(|tag| self.spelled(tag)))
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        self.change_score(id, |score| score.set_tags(tags))
+    }
+
+    /// Removes a score and its stored PDF; its source is never touched.
+    pub fn delete(&mut self, id: ScoreId) -> Result<()> {
+        self.score(id)?;
+        let scores = self.scores.iter().filter(|s| s.id != id).cloned().collect();
+        self.save(scores, self.next_id)?;
+        // The index no longer knows it: a leftover file is harmless.
+        let _ = self.files.remove_score(id);
+        self.missing.remove(&id);
+        Ok(())
+    }
+
+    /// Replaces a score's PDF with the current content of its source.
+    pub fn reimport(&mut self, id: ScoreId) -> Result<()> {
+        self.writable()?;
+        let score = self.score(id)?.clone();
+        let content = self
+            .files
+            .read(&score.source)
+            .map_err(|error| LibraryError::Source {
+                title: score.title.clone(),
+                path: score.source.display().to_string(),
+                reason: error.to_string(),
+            })?;
+        if !is_pdf(&content) {
+            return Err(LibraryError::SourceNotPdf(score.title));
+        }
+        let fingerprint = Fingerprint::of(&content);
+        if fingerprint == score.fingerprint && !self.is_missing(id) {
+            self.notice = Some(format!("“{}” is already up to date", score.title));
+            return Ok(());
+        }
+        if let Some(other) = self
+            .scores
+            .iter()
+            .find(|other| other.id != id && other.fingerprint == fingerprint)
+        {
+            return Err(LibraryError::SameContent(score.title, other.title.clone()));
+        }
+        self.files
+            .write_score(id, &content)
+            .map_err(|error| LibraryError::Save(error.to_string()))?;
+        self.missing.remove(&id);
+        self.change_score(id, |score| score.fingerprint = fingerprint)?;
+        self.notice = Some(format!("“{}” reimported", score.title));
+        Ok(())
+    }
+
+    // Tags.
+
+    /// Renames a tag on every score. Renaming it to another existing tag
+    /// waits for [`Library::confirm_merge`].
+    pub fn rename_tag(&mut self, from: &str, to: &str) -> Result<()> {
+        self.writable()?;
+        let from = self.existing_tag(from)?;
+        let to = TagName::new(to)?;
+        if !to.same_as(&from) && self.scores.iter().any(|score| score.has_tag(&to)) {
+            let into = self.spelled(to);
+            self.merge = Some(Merge { from, into });
+            return Ok(());
+        }
+        self.replace_tag(&from, Some(&to))
+    }
+
+    pub fn confirm_merge(&mut self) -> Result<()> {
+        let merge = self.merge.take().ok_or(LibraryError::NoMerge)?;
+        self.replace_tag(&merge.from, Some(&merge.into))
+    }
+
+    pub fn cancel_merge(&mut self) {
+        self.merge = None;
+    }
+
+    /// Removes a tag from every score; no score is deleted.
+    pub fn delete_tag(&mut self, name: &str) -> Result<()> {
+        self.writable()?;
+        let tag = self.existing_tag(name)?;
+        self.replace_tag(&tag, None)
+    }
+
+    fn replace_tag(&mut self, from: &TagName, to: Option<&TagName>) -> Result<()> {
+        let was_selected = self.filter.is_selected(from);
+        let mut scores = self.scores.clone();
+        for score in scores.iter_mut().filter(|score| score.has_tag(from)) {
+            let kept = score.tags.iter().filter(|tag| !tag.same_as(from)).cloned();
+            let tags: Vec<TagName> = to.cloned().into_iter().chain(kept).collect();
+            score.set_tags(tags);
+        }
+        self.save(scores, self.next_id)?;
+        if let (true, Some(to)) = (was_selected, to)
+            && !self.filter.is_selected(to)
+        {
+            self.filter.toggle(to.clone());
+        }
+        Ok(())
+    }
+
+    // Import.
+
+    /// Lists what importing these files and folders would do, for the user
+    /// to confirm. Only `.pdf` files are considered.
+    pub fn prepare_import(&mut self, paths: &[PathBuf]) -> Result<()> {
+        self.writable()?;
+        let mut candidates = Vec::new();
+        let mut unreadable = 0;
+        for path in paths {
+            if self.files.is_folder(path) {
+                let walk = self.files.walk(path);
+                unreadable += walk.unreadable;
+                let mut found: Vec<PathBuf> =
+                    walk.files.into_iter().filter(|f| has_pdf_name(f)).collect();
+                found.sort();
+                for file in found {
+                    let folders = file
+                        .parent()
+                        .and_then(|parent| parent.strip_prefix(path).ok())
+                        .map(|inner| {
+                            inner
+                                .iter()
+                                .map(|part| part.to_string_lossy().into_owned())
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    candidates.push(self.candidate(file, folders));
+                }
+            } else if has_pdf_name(path) {
+                candidates.push(self.candidate(path.clone(), Vec::new()));
+            }
+        }
+        self.notice = None;
+        self.plan = Some(Plan::new(candidates, &self.scores, unreadable));
+        Ok(())
+    }
+
+    fn candidate(&self, source: PathBuf, folders: Vec<String>) -> Candidate {
+        let content = match self.files.read(&source) {
+            Ok(content) if is_pdf(&content) => Ok(Fingerprint::of(&content)),
+            Ok(_) => Err(Problem::NotPdf),
+            Err(error) => Err(Problem::Unreadable(error.to_string())),
+        };
+        Candidate {
+            source,
+            folders,
+            content,
+        }
+    }
+
+    fn plan_mut(&mut self) -> Result<&mut Plan> {
+        self.plan.as_mut().ok_or(LibraryError::NoImport)
+    }
+
+    pub fn toggle_import(&mut self, index: usize) -> Result<()> {
+        self.plan_mut()?.toggle(index);
+        Ok(())
+    }
+
+    pub fn set_import_tags(&mut self, names: &[String]) -> Result<()> {
+        let tags = names
+            .iter()
+            .map(|name| TagName::new(name))
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        self.plan_mut()?.set_extra(tags);
+        Ok(())
+    }
+
+    /// Uses `choice` in place of the new tag `tag`, or keeps it with `None`.
+    pub fn choose_tag(&mut self, tag: &str, choice: Option<&str>) -> Result<()> {
+        let unknown = |name: &str| LibraryError::UnknownTag(name.to_owned());
+        let tag = TagName::new(tag).map_err(|_| unknown(tag))?;
+        let choice = match choice {
+            Some(name) => Some(TagName::new(name).map_err(|_| unknown(name))?),
+            None => None,
+        };
+        let shown = choice.as_ref().unwrap_or(&tag).to_string();
+        if self.plan_mut()?.choose(&tag, choice) {
+            Ok(())
+        } else {
+            Err(unknown(&shown))
+        }
+    }
+
+    pub fn cancel_import(&mut self) {
+        self.plan = None;
+    }
+
+    /// Copies the selected files into the library, all or none: on failure
+    /// the import stays waiting and the library is unchanged.
+    pub fn confirm_import(&mut self, now: u64) -> Result<()> {
+        let plan = self.plan.take().ok_or(LibraryError::NoImport)?;
+        let mut scores = self.scores.clone();
+        let mut next_id = self.next_id;
+        let mut written = Vec::new();
+        let mut changed = 0;
+        let mut failure = None;
+        for item in plan.selected() {
+            let content = match self.files.read(&item.source) {
+                Ok(content) => content,
+                Err(_) => {
+                    changed += 1;
+                    continue;
+                }
+            };
+            let fingerprint = Fingerprint::of(&content);
+            if item.fingerprint.as_ref() != Some(&fingerprint) {
+                changed += 1;
+                continue;
+            }
+            let id = ScoreId(next_id);
+            if let Err(error) = self.files.write_score(id, &content) {
+                failure = Some(LibraryError::Save(error.to_string()));
+                break;
+            }
+            next_id += 1;
+            written.push(id);
+            let mut score = Score {
+                id,
+                title: item.title.clone(),
+                tags: Vec::new(),
+                imported: now,
+                source: item.source.clone(),
+                fingerprint,
+            };
+            score.set_tags(plan.final_tags(item));
+            scores.push(score);
+        }
+        let result = match failure {
+            Some(error) => Err(error),
+            None => self.save(scores, next_id),
+        };
+        if let Err(error) = result {
+            for id in written {
+                let _ = self.files.remove_score(id);
+            }
+            self.plan = Some(plan);
+            return Err(error);
+        }
+        self.notice = Some(summary(&plan, written.len(), changed));
+        Ok(())
+    }
+}
+
+fn has_pdf_name(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"))
+}
+
+/// Reads `library.json`, refusing anything doubtful.
+fn parse_index(text: &str) -> std::result::Result<(Vec<Score>, u64), String> {
+    let index: Index =
+        serde_json::from_str(text).map_err(|error| format!("its index is damaged ({error})"))?;
+    if index.version != INDEX_VERSION {
+        return Err(format!(
+            "its index has version {}, this myguitar reads version {INDEX_VERSION}",
+            index.version
+        ));
+    }
+    let mut ids = HashSet::new();
+    let mut scores = index.scores;
+    for score in &mut scores {
+        if !ids.insert(score.id) {
+            return Err(format!("its index lists score {} twice", score.id));
+        }
+        let tags = std::mem::take(&mut score.tags);
+        score.set_tags(tags);
+    }
+    let after_last = scores.iter().map(|score| score.id.0 + 1).max().unwrap_or(1);
+    Ok((scores, index.next_id.max(after_last)))
+}
+
+/// One line telling what an import did.
+fn summary(plan: &Plan, imported: usize, changed: usize) -> String {
+    let count =
+        |status: fn(&Status) -> bool| plan.items().iter().filter(|i| status(&i.status)).count();
+    let duplicates = count(|s| matches!(s, Status::Duplicate { .. }));
+    let invalid = count(|s| matches!(s, Status::Invalid(_)));
+    let plural =
+        |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let mut parts = vec![plural(imported, "score imported", "scores imported")];
+    if duplicates > 0 {
+        parts.push(plural(
+            duplicates,
+            "duplicate skipped",
+            "duplicates skipped",
+        ));
+    }
+    if invalid > 0 {
+        parts.push(format!("{invalid} invalid"));
+    }
+    if changed > 0 {
+        parts.push(format!(
+            "{changed} changed or gone while importing, skipped"
+        ));
+    }
+    if plan.unreadable > 0 {
+        parts.push(plural(
+            plan.unreadable,
+            "item could not be read",
+            "items could not be read",
+        ));
+    }
+    parts.join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::testing::MemoryFiles;
+    use super::*;
+
+    const PDF: &[u8] = b"%PDF-1.7 layla";
+    const NOW: u64 = 1_750_000_000;
+
+    fn tag(name: &str) -> TagName {
+        TagName::new(name).unwrap()
+    }
+
+    fn names(tags: &[TagName]) -> Vec<&str> {
+        tags.iter().map(TagName::as_str).collect()
+    }
+
+    fn pdf(text: &str) -> Vec<u8> {
+        format!("%PDF-1.7 {text}").into_bytes()
+    }
+
+    fn paths(list: &[&str]) -> Vec<PathBuf> {
+        list.iter().map(PathBuf::from).collect()
+    }
+
+    /// A library holding what importing `files` (path, content, tags) gives.
+    fn library_with(files: &[(&str, &str, &[&str])]) -> Library<MemoryFiles> {
+        let mut disk = MemoryFiles::default();
+        for (path, content, _) in files {
+            disk.add(path, &pdf(content));
+        }
+        let mut library = Library::open(disk);
+        for (path, _, tags) in files {
+            library.prepare_import(&paths(&[path])).unwrap();
+            let tags: Vec<String> = tags.iter().map(|t| t.to_string()).collect();
+            library.set_import_tags(&tags).unwrap();
+            for proposal in library.plan().unwrap().proposals().to_vec() {
+                library.choose_tag(proposal.tag.as_str(), None).unwrap();
+            }
+            library.confirm_import(NOW).unwrap();
+        }
+        library
+    }
+
+    fn sample() -> Library<MemoryFiles> {
+        library_with(&[
+            ("C:/In/Layla.pdf", "layla", &["Blues", "Clapton"]),
+            ("C:/In/Tears.pdf", "tears", &["Clapton", "Folk"]),
+            ("C:/In/Blackbird.pdf", "blackbird", &["Folk"]),
+        ])
+    }
+
+    fn titles(library: &Library<MemoryFiles>) -> Vec<String> {
+        library
+            .shown()
+            .iter()
+            .map(|s| s.title.to_string())
+            .collect()
+    }
+
+    fn id_of(library: &Library<MemoryFiles>, title: &str) -> ScoreId {
+        library
+            .scores()
+            .iter()
+            .find(|s| s.title.as_str() == title)
+            .unwrap()
+            .id
+    }
+
+    fn reopened(library: Library<MemoryFiles>) -> Library<MemoryFiles> {
+        Library::open(library.files().clone())
+    }
+
+    #[test]
+    fn a_new_library_is_empty_and_writable() {
+        let library = Library::open(MemoryFiles::default());
+        assert!(library.scores().is_empty());
+        assert_eq!(library.broken(), None);
+        assert_eq!(library.plan(), None);
+        assert_eq!(library.notice(), None);
+    }
+
+    #[test]
+    fn imported_scores_are_saved_and_loaded_back() {
+        let library = sample();
+        assert_eq!(titles(&library), ["Blackbird", "Layla", "Tears"]);
+        let layla = library.score(id_of(&library, "Layla")).unwrap().clone();
+        assert_eq!(names(&layla.tags), ["Blues", "Clapton"]);
+        assert_eq!(layla.imported, NOW);
+        assert_eq!(layla.source, PathBuf::from("C:/In/Layla.pdf"));
+        assert_eq!(library.files().scores[&layla.id], pdf("layla"));
+        let reopened = reopened(library);
+        assert_eq!(reopened.scores().len(), 3);
+        assert_eq!(reopened.score(layla.id).unwrap(), &layla);
+    }
+
+    #[test]
+    fn ids_are_never_reused() {
+        let mut library = sample();
+        let tears = id_of(&library, "Tears");
+        library.delete(tears).unwrap();
+        let mut library = reopened(library);
+        library.files.add("C:/In/New.pdf", &pdf("new"));
+        library.prepare_import(&paths(&["C:/In/New.pdf"])).unwrap();
+        library.confirm_import(NOW).unwrap();
+        assert_eq!(id_of(&library, "New"), ScoreId(4));
+    }
+
+    #[test]
+    fn a_damaged_index_makes_the_library_read_only_and_is_kept() {
+        for (text, reason) in [
+            ("{oops", "its index is damaged"),
+            (r#"{"version": 2, "nextId": 1, "scores": []}"#, "version 2"),
+        ] {
+            let files = MemoryFiles {
+                index: Some(text.into()),
+                ..MemoryFiles::default()
+            };
+            let mut library = Library::open(files);
+            assert!(library.broken().unwrap().contains(reason), "{text}");
+            let error = library.prepare_import(&[]).unwrap_err();
+            assert!(matches!(error, LibraryError::ReadOnly(_)));
+            assert_eq!(library.files().index.as_deref(), Some(text));
+        }
+        let unreadable = MemoryFiles {
+            index_unreadable: true,
+            ..MemoryFiles::default()
+        };
+        assert!(
+            Library::open(unreadable)
+                .broken()
+                .unwrap()
+                .contains("bad sector")
+        );
+    }
+
+    #[test]
+    fn an_index_listing_a_score_twice_is_refused() {
+        let mut library = sample();
+        let mut index: serde_json::Value =
+            serde_json::from_str(library.files().index.as_ref().unwrap()).unwrap();
+        let first = index["scores"][0].clone();
+        index["scores"].as_array_mut().unwrap().push(first);
+        library.files.index = Some(index.to_string());
+        let reopened = reopened(library);
+        assert!(reopened.broken().unwrap().contains("twice"));
+    }
+
+    #[test]
+    fn a_score_whose_file_is_gone_is_marked_missing() {
+        let mut library = sample();
+        let layla = id_of(&library, "Layla");
+        library.files.scores.remove(&layla);
+        let library = reopened(library);
+        assert!(library.is_missing(layla));
+        assert!(!library.is_missing(id_of(&library, "Tears")));
+        assert_eq!(
+            library.path_of(layla),
+            Err(LibraryError::MissingFile(Title::new("Layla").unwrap()))
+        );
+        let tears = id_of(&library, "Tears");
+        assert_eq!(
+            library.path_of(tears),
+            Ok(PathBuf::from(format!("Library/{tears}.pdf")))
+        );
+        assert_eq!(library.source_of(tears), Ok(Path::new("C:/In/Tears.pdf")));
+        assert_eq!(
+            library.path_of(ScoreId(99)),
+            Err(LibraryError::UnknownScore)
+        );
+    }
+
+    #[test]
+    fn the_filter_selects_by_search_and_tags() {
+        let mut library = sample();
+        library.toggle_tag("clapton").unwrap();
+        assert_eq!(titles(&library), ["Layla", "Tears"]);
+        library.toggle_tag("Folk").unwrap();
+        assert_eq!(titles(&library), ["Tears"]);
+        library.set_match(Match::Any);
+        assert_eq!(titles(&library), ["Blackbird", "Layla", "Tears"]);
+        library.set_search("LAY".into());
+        assert_eq!(titles(&library), ["Layla"]);
+        library.clear_tags();
+        library.set_search(String::new());
+        assert_eq!(library.shown().len(), 3);
+        assert_eq!(library.tag_counts().len(), 3);
+        assert_eq!(
+            library.toggle_tag("Jazz"),
+            Err(LibraryError::UnknownTag("Jazz".into()))
+        );
+        assert_eq!(
+            library.toggle_tag(""),
+            Err(LibraryError::UnknownTag("".into()))
+        );
+    }
+
+    #[test]
+    fn a_score_can_be_renamed() {
+        let mut library = sample();
+        let layla = id_of(&library, "Layla");
+        library.rename(layla, "  Layla (unplugged) ").unwrap();
+        assert_eq!(
+            library.score(layla).unwrap().title.as_str(),
+            "Layla (unplugged)"
+        );
+        assert_eq!(library.rename(layla, " "), Err(InvalidName::Empty.into()));
+        assert_eq!(
+            library.rename(ScoreId(99), "x"),
+            Err(LibraryError::UnknownScore)
+        );
+        assert!(
+            reopened(library)
+                .score(layla)
+                .unwrap()
+                .title
+                .as_str()
+                .ends_with("(unplugged)")
+        );
+    }
+
+    #[test]
+    fn tags_set_on_a_score_take_the_library_spelling() {
+        let mut library = sample();
+        let blackbird = id_of(&library, "Blackbird");
+        library
+            .set_tags(
+                blackbird,
+                &["beatles".into(), "FOLK".into(), "Beatles".into()],
+            )
+            .unwrap();
+        assert_eq!(
+            names(&library.score(blackbird).unwrap().tags),
+            ["beatles", "Folk"]
+        );
+        let error = library.set_tags(blackbird, &["a\nb".into()]).unwrap_err();
+        assert_eq!(error, InvalidName::Control.into());
+    }
+
+    #[test]
+    fn a_tag_no_score_carries_disappears_from_the_filter() {
+        let mut library = sample();
+        library.toggle_tag("Blues").unwrap();
+        let layla = id_of(&library, "Layla");
+        library.set_tags(layla, &[]).unwrap();
+        assert!(library.filter().tags.is_empty());
+        assert_eq!(library.shown().len(), 3);
+    }
+
+    #[test]
+    fn deleting_a_score_removes_its_copy_only() {
+        let mut library = sample();
+        let layla = id_of(&library, "Layla");
+        library.delete(layla).unwrap();
+        assert_eq!(titles(&library), ["Blackbird", "Tears"]);
+        assert!(!library.files().has_score(layla));
+        assert!(
+            library
+                .files()
+                .disk
+                .contains_key(Path::new("C:/In/Layla.pdf"))
+        );
+        assert_eq!(library.delete(layla), Err(LibraryError::UnknownScore));
+    }
+
+    #[test]
+    fn a_failed_save_changes_nothing() {
+        let mut library = sample();
+        library.files.full = true;
+        let layla = id_of(&library, "Layla");
+        assert_eq!(
+            library.rename(layla, "Other"),
+            Err(LibraryError::Save("disk full".into()))
+        );
+        assert_eq!(library.score(layla).unwrap().title.as_str(), "Layla");
+        assert!(library.delete(layla).is_err());
+        assert_eq!(library.scores().len(), 3);
+    }
+
+    #[test]
+    fn renaming_a_tag_renames_it_everywhere_and_keeps_it_selected() {
+        let mut library = sample();
+        library.toggle_tag("Clapton").unwrap();
+        library.rename_tag("clapton", "Eric Clapton").unwrap();
+        assert_eq!(library.merge(), None);
+        assert_eq!(titles(&library), ["Layla", "Tears"]);
+        assert_eq!(names(&library.filter().tags), ["Eric Clapton"]);
+        let tears = library.score(id_of(&library, "Tears")).unwrap();
+        assert_eq!(names(&tears.tags), ["Eric Clapton", "Folk"]);
+        // Only the case changes: no merge.
+        library.rename_tag("folk", "FOLK").unwrap();
+        assert_eq!(library.merge(), None);
+        assert_eq!(library.tag_counts()[2].tag.as_str(), "FOLK");
+        assert_eq!(
+            library.rename_tag("Jazz", "x"),
+            Err(LibraryError::UnknownTag("Jazz".into()))
+        );
+        assert_eq!(
+            library.rename_tag("FOLK", ""),
+            Err(InvalidName::Empty.into())
+        );
+    }
+
+    #[test]
+    fn renaming_a_tag_into_another_waits_for_the_merge_confirmation() {
+        let mut library = sample();
+        library.rename_tag("Blues", "folk").unwrap();
+        assert_eq!(
+            library.merge(),
+            Some(&Merge {
+                from: tag("Blues"),
+                into: tag("Folk"),
+            })
+        );
+        assert_eq!(library.tag_counts().len(), 3, "nothing changed yet");
+        library.cancel_merge();
+        assert_eq!(library.confirm_merge(), Err(LibraryError::NoMerge));
+        library.rename_tag("Blues", "folk").unwrap();
+        library.confirm_merge().unwrap();
+        assert_eq!(library.merge(), None);
+        let counts: Vec<(String, usize)> = library
+            .tag_counts()
+            .into_iter()
+            .map(|c| (c.tag.to_string(), c.count))
+            .collect();
+        assert_eq!(counts, [("Clapton".into(), 2), ("Folk".into(), 3)]);
+    }
+
+    #[test]
+    fn deleting_a_tag_keeps_the_scores() {
+        let mut library = sample();
+        library.toggle_tag("Folk").unwrap();
+        library.delete_tag("folk").unwrap();
+        assert_eq!(library.scores().len(), 3);
+        assert!(library.filter().tags.is_empty());
+        assert_eq!(library.tag_counts().len(), 2);
+        assert_eq!(
+            library.delete_tag("Folk"),
+            Err(LibraryError::UnknownTag("Folk".into()))
+        );
+    }
+
+    #[test]
+    fn folders_are_imported_with_their_subfolders_as_tags() {
+        let mut files = MemoryFiles::default();
+        files.add("C:/Scores/Blues/Clapton/Layla.pdf", PDF);
+        files.add("C:/Scores/Blues/Clapton/notes.txt", b"not a score");
+        files.add("C:/Scores/Folk/Blackbird.PDF", &pdf("blackbird"));
+        files.add("C:/Scores/Folk/broken.pdf", b"garbage");
+        files.add("C:/Single/Tears.pdf", &pdf("tears"));
+        files.add("C:/Single/readme.md", b"#");
+        files.locked.insert(PathBuf::from("C:/Scores/Private"));
+        let mut library = Library::open(files);
+        library
+            .prepare_import(&paths(&[
+                "C:/Scores",
+                "C:/Single/Tears.pdf",
+                "C:/Single/readme.md",
+            ]))
+            .unwrap();
+        let plan = library.plan().unwrap();
+        let items: Vec<(String, Vec<&str>, bool)> = plan
+            .items()
+            .iter()
+            .map(|i| (i.title.to_string(), names(&i.tags), i.selected))
+            .collect();
+        assert_eq!(
+            items,
+            [
+                ("Layla".into(), vec!["Blues", "Clapton"], true),
+                ("Blackbird".into(), vec!["Folk"], true),
+                ("broken".into(), vec!["Folk"], false),
+                ("Tears".into(), vec![], true),
+            ]
+        );
+        assert_eq!(plan.items()[2].status, Status::Invalid(Problem::NotPdf));
+        assert_eq!(plan.unreadable, 1);
+        library.confirm_import(NOW).unwrap();
+        assert_eq!(
+            library.notice(),
+            Some("3 scores imported, 1 invalid, 1 item could not be read")
+        );
+        assert_eq!(titles(&library), ["Blackbird", "Layla", "Tears"]);
+        assert_eq!(library.plan(), None);
+    }
+
+    #[test]
+    fn unreadable_files_are_invalid() {
+        let mut files = MemoryFiles::default();
+        files.add("C:/In/a.pdf", PDF);
+        files.locked.insert(PathBuf::from("C:/In/a.pdf"));
+        let mut library = Library::open(files);
+        library.prepare_import(&paths(&["C:/In/a.pdf"])).unwrap();
+        let status = &library.plan().unwrap().items()[0].status;
+        assert_eq!(
+            status,
+            &Status::Invalid(Problem::Unreadable("access denied".into()))
+        );
+    }
+
+    #[test]
+    fn duplicates_are_skipped_and_counted() {
+        let mut library = sample();
+        library.files.add("C:/Other/Layla again.pdf", &pdf("layla"));
+        library.files.add("C:/Other/New.pdf", &pdf("new"));
+        library.prepare_import(&paths(&["C:/Other"])).unwrap();
+        library.confirm_import(NOW).unwrap();
+        assert_eq!(
+            library.notice(),
+            Some("1 score imported, 1 duplicate skipped")
+        );
+        library.dismiss_notice();
+        assert_eq!(library.notice(), None);
+    }
+
+    #[test]
+    fn the_import_dialog_choices_reach_the_scores() {
+        let mut library = sample();
+        library.files.add("C:/New/Bules/a.pdf", &pdf("a"));
+        library.files.add("C:/New/Bules/b.pdf", &pdf("b"));
+        library.prepare_import(&paths(&["C:/New"])).unwrap();
+        library.toggle_import(1).unwrap();
+        library.set_import_tags(&["Live".into()]).unwrap();
+        assert_eq!(
+            library.set_import_tags(&["".into()]),
+            Err(InvalidName::Empty.into())
+        );
+        let proposal = &library.plan().unwrap().proposals()[0];
+        assert_eq!(proposal.choice, Some(tag("Blues")));
+        assert_eq!(
+            library.choose_tag("Bules", Some("Jazz")),
+            Err(LibraryError::UnknownTag("Jazz".into()))
+        );
+        assert_eq!(
+            library.choose_tag("", None),
+            Err(LibraryError::UnknownTag("".into()))
+        );
+        assert_eq!(
+            library.choose_tag("Bules", Some("")),
+            Err(LibraryError::UnknownTag("".into()))
+        );
+        library.choose_tag("Bules", Some("blues")).unwrap();
+        library.confirm_import(NOW).unwrap();
+        let a = library.score(id_of(&library, "a")).unwrap();
+        assert_eq!(names(&a.tags), ["Blues", "Live"]);
+        assert!(library.scores().iter().all(|s| s.title.as_str() != "b"));
+    }
+
+    #[test]
+    fn import_actions_need_a_waiting_import() {
+        let mut library = sample();
+        assert_eq!(library.toggle_import(0), Err(LibraryError::NoImport));
+        assert_eq!(library.set_import_tags(&[]), Err(LibraryError::NoImport));
+        assert_eq!(
+            library.choose_tag("Blues", None),
+            Err(LibraryError::NoImport)
+        );
+        assert_eq!(library.confirm_import(NOW), Err(LibraryError::NoImport));
+        library.prepare_import(&[]).unwrap();
+        library.cancel_import();
+        assert_eq!(library.plan(), None);
+    }
+
+    #[test]
+    fn files_changed_since_the_preparation_are_skipped() {
+        let mut library = Library::open(MemoryFiles::default());
+        library.files.add("C:/In/a.pdf", &pdf("a"));
+        library.files.add("C:/In/b.pdf", &pdf("b"));
+        library.files.add("C:/In/c.pdf", &pdf("c"));
+        library.prepare_import(&paths(&["C:/In"])).unwrap();
+        library.files.add("C:/In/a.pdf", &pdf("edited"));
+        library.files.disk.remove(Path::new("C:/In/b.pdf"));
+        library.confirm_import(NOW).unwrap();
+        assert_eq!(
+            library.notice(),
+            Some("1 score imported, 2 changed or gone while importing, skipped")
+        );
+        assert_eq!(titles(&library), ["c"]);
+    }
+
+    #[test]
+    fn a_failed_import_keeps_it_waiting_and_leaves_no_file() {
+        let mut library = Library::open(MemoryFiles::default());
+        library.files.add("C:/In/a.pdf", &pdf("a"));
+        library.prepare_import(&paths(&["C:/In/a.pdf"])).unwrap();
+        library.files.full = true;
+        assert_eq!(
+            library.confirm_import(NOW),
+            Err(LibraryError::Save("disk full".into()))
+        );
+        assert!(library.plan().is_some());
+        assert!(library.files().scores.is_empty());
+        assert!(library.scores().is_empty());
+    }
+
+    /// Writes scores, then fails on the index.
+    #[derive(Debug, Default, Clone)]
+    struct NoIndex(MemoryFiles);
+
+    impl Files for NoIndex {
+        fn is_folder(&self, path: &Path) -> bool {
+            self.0.is_folder(path)
+        }
+        fn walk(&self, folder: &Path) -> super::super::Walk {
+            self.0.walk(folder)
+        }
+        fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+            self.0.read(path)
+        }
+        fn read_index(&self) -> std::io::Result<Option<String>> {
+            self.0.read_index()
+        }
+        fn write_index(&mut self, _: &str) -> std::io::Result<()> {
+            Err(std::io::Error::other("index locked"))
+        }
+        fn write_score(&mut self, id: ScoreId, content: &[u8]) -> std::io::Result<()> {
+            self.0.write_score(id, content)
+        }
+        fn remove_score(&mut self, id: ScoreId) -> std::io::Result<()> {
+            self.0.remove_score(id)
+        }
+        fn has_score(&self, id: ScoreId) -> bool {
+            self.0.has_score(id)
+        }
+        fn score_path(&self, id: ScoreId) -> PathBuf {
+            self.0.score_path(id)
+        }
+    }
+
+    #[test]
+    fn copies_are_removed_when_the_index_cannot_be_saved() {
+        let mut files = NoIndex::default();
+        files.0.add("C:/In/a.pdf", &pdf("a"));
+        let mut library = Library::open(files);
+        library.prepare_import(&paths(&["C:/In/a.pdf"])).unwrap();
+        assert_eq!(
+            library.confirm_import(NOW),
+            Err(LibraryError::Save("index locked".into()))
+        );
+        assert!(library.files().0.scores.is_empty());
+        assert!(library.plan().is_some());
+    }
+
+    #[test]
+    fn reimport_replaces_the_content_and_keeps_the_rest() {
+        let mut library = sample();
+        let layla = id_of(&library, "Layla");
+        library.files.add("C:/In/Layla.pdf", &pdf("layla v2"));
+        library.reimport(layla).unwrap();
+        assert_eq!(library.notice(), Some("“Layla” reimported"));
+        assert_eq!(library.files().scores[&layla], pdf("layla v2"));
+        let score = library.score(layla).unwrap();
+        assert_eq!(score.fingerprint, Fingerprint::of(&pdf("layla v2")));
+        assert_eq!(names(&score.tags), ["Blues", "Clapton"]);
+        library.reimport(layla).unwrap();
+        assert_eq!(library.notice(), Some("“Layla” is already up to date"));
+    }
+
+    #[test]
+    fn reimport_repairs_a_missing_file() {
+        let mut library = sample();
+        let layla = id_of(&library, "Layla");
+        library.files.scores.remove(&layla);
+        let mut library = reopened(library);
+        library.reimport(layla).unwrap();
+        assert!(!library.is_missing(layla));
+        assert_eq!(library.files().scores[&layla], pdf("layla"));
+    }
+
+    #[test]
+    fn reimport_refuses_a_bad_source() {
+        let mut library = sample();
+        let layla = id_of(&library, "Layla");
+        let title = Title::new("Layla").unwrap();
+        library.files.add("C:/In/Layla.pdf", &pdf("tears"));
+        assert_eq!(
+            library.reimport(layla),
+            Err(LibraryError::SameContent(
+                title.clone(),
+                Title::new("Tears").unwrap()
+            ))
+        );
+        library.files.add("C:/In/Layla.pdf", b"text");
+        assert_eq!(
+            library.reimport(layla),
+            Err(LibraryError::SourceNotPdf(title.clone()))
+        );
+        library.files.disk.remove(Path::new("C:/In/Layla.pdf"));
+        let error = library.reimport(layla).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "The source of “Layla” cannot be read (file not found): C:/In/Layla.pdf"
+        );
+        library.files.add("C:/In/Layla.pdf", &pdf("v3"));
+        library.files.full = true;
+        assert_eq!(
+            library.reimport(layla),
+            Err(LibraryError::Save("disk full".into()))
+        );
+        assert_eq!(library.files().scores[&layla], pdf("layla"));
+        assert_eq!(
+            library.reimport(ScoreId(99)),
+            Err(LibraryError::UnknownScore)
+        );
+    }
+}

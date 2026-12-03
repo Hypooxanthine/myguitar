@@ -31,3 +31,21 @@ Setting the **Tempo** by tapping on the keyboard or mouse, only while the metron
 
 **Tap series**:
 The consecutive taps of one rhythm, whose mean interval gives the **Tempo** in **Tap tempo**.
+
+**Score**:
+A piece of written music kept as a PDF document, whether standard notation, tablature or both.
+_Avoid_: sheet, tab, partition
+
+**Library**:
+The collection of **Scores** that myguitar owns and organizes. A **Score** enters it only by **Import**.
+_Avoid_: bank, catalog
+
+**Import**:
+Copying a PDF from the computer into the **Library**, which makes it a **Score**. The original file is left untouched.
+
+**Source**:
+The file on the computer a **Score** was imported from, as it was named at **Import**.
+
+**Tag**:
+A label the user attaches to **Scores** to group them. A **Score** can have any number of **Tags**.
+_Avoid_: label, category
