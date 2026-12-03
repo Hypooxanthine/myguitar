@@ -116,13 +116,25 @@
     margin: 0;
     max-height: 40vh;
     overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
   }
 
   .items li {
     display: flex;
     justify-content: space-between;
     gap: 16px;
-    padding: 2px 0;
+    padding: 5px 10px;
+  }
+
+  .items li + li {
+    border-top: 1px solid var(--border);
+  }
+
+  .items label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
   }
 
   .muted {
@@ -131,6 +143,7 @@
 
   .detail {
     color: var(--muted);
+    font-size: 0.85rem;
     text-align: right;
   }
 
@@ -167,6 +180,6 @@
     display: flex;
     justify-content: flex-end;
     gap: 8px;
-    margin-top: 12px;
+    margin-top: 16px;
   }
 </style>

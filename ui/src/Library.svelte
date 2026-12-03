@@ -322,20 +322,37 @@
   <h1>Library</h1>
 
   {#if view.broken}
-    <p class="error" role="alert">
+    <p class="error banner" role="alert">
       The library is read-only: {view.broken}. Fix or restore library.json in {view.location},
       then restart myguitar.
     </p>
   {/if}
   {#if view.notice}
-    <p class="notice" role="status">
+    <p class="notice banner" role="status">
       {view.notice}
       <button onclick={() => act({ type: "dismissNotice" })}>Dismiss</button>
     </p>
   {/if}
 
   <div class="toolbar">
-    <button disabled={readOnly} onclick={() => importFrom(platform.pickFiles)}>
+    <div class="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="11" cy="11" r="6.5" />
+        <path d="m16 16 4.5 4.5" />
+      </svg>
+      <input
+        type="search"
+        aria-label="Search titles"
+        placeholder="Search titles"
+        bind:value={search}
+        oninput={() => act({ type: "setSearch", text: search })}
+      />
+    </div>
+    <button
+      class="primary"
+      disabled={readOnly}
+      onclick={() => importFrom(platform.pickFiles)}
+    >
       Import files
     </button>
     <button
@@ -344,16 +361,24 @@
     >
       Import folders
     </button>
-    <input
-      type="search"
-      aria-label="Search titles"
-      placeholder="Search titles"
-      bind:value={search}
-      oninput={() => act({ type: "setSearch", text: search })}
-    />
   </div>
 
   {#if view.tags.length > 0}
+    <div class="chips" role="group" aria-label="Tags">
+      {#each view.tags as tag (tag.name)}
+        <button
+          class="chip"
+          aria-pressed={tag.selected}
+          onclick={() => act({ type: "toggleTag", tag: tag.name })}
+          oncontextmenu={(event) =>
+            readOnly
+              ? undefined
+              : showMenu(event, `Tag ${tag.name}`, tagItems(tag))}
+        >
+          {tag.name} <span class="count">{tag.count}</span>
+        </button>
+      {/each}
+    </div>
     <div class="filter">
       <fieldset class="match">
         <legend>Match</legend>
@@ -383,31 +408,16 @@
         Clear
       </button>
     </div>
-    <div class="chips" role="group" aria-label="Tags">
-      {#each view.tags as tag (tag.name)}
-        <button
-          class="chip"
-          aria-pressed={tag.selected}
-          onclick={() => act({ type: "toggleTag", tag: tag.name })}
-          oncontextmenu={(event) =>
-            readOnly
-              ? undefined
-              : showMenu(event, `Tag ${tag.name}`, tagItems(tag))}
-        >
-          {tag.name} <span class="count">{tag.count}</span>
-        </button>
-      {/each}
-    </div>
   {/if}
 
   {#if view.total === 0}
-    <p class="empty">
+    <p class="empty zone">
       Your library is empty. Import PDF files, or drop files and folders here.
     </p>
   {:else}
     <p class="summary">{view.scores.length} of {view.total} scores</p>
     {#if view.scores.length === 0}
-      <p class="empty">No score matches.</p>
+      <p class="empty none">No score matches.</p>
     {/if}
     <!-- svelte-ignore a11y_click_events_have_key_events: the keys are on the list -->
     <ul
@@ -585,8 +595,37 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    min-height: calc(100vh - 16px);
+    gap: 10px;
+    min-height: calc(100vh - 40px);
+  }
+
+  h1 {
+    margin-bottom: 2px;
+  }
+
+  .banner {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0;
+    padding: 8px 8px 8px 14px;
+    border-radius: var(--radius);
+    animation: rise 200ms var(--ease);
+  }
+
+  .error.banner {
+    background: var(--error-soft);
+    padding: 10px 14px;
+  }
+
+  .notice {
+    background: var(--selected-soft);
+    border: 1px solid color-mix(in srgb, var(--selected) 35%, transparent);
+  }
+
+  .notice button {
+    margin-left: auto;
+    padding: 3px 10px;
   }
 
   .toolbar,
@@ -597,25 +636,56 @@
     gap: 8px;
   }
 
-  .toolbar input {
+  .search {
+    position: relative;
     flex: 1;
-    min-width: 160px;
-    font: inherit;
-    padding: 4px 8px;
+    min-width: 180px;
+  }
+
+  .search svg {
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    width: 16px;
+    height: 16px;
+    transform: translateY(-50%);
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 2;
+    stroke-linecap: round;
+    pointer-events: none;
+  }
+
+  .search input {
+    width: 100%;
+    padding-left: 34px;
   }
 
   .match {
     display: flex;
-    gap: 12px;
+    align-items: center;
+    gap: 14px;
     border: none;
     padding: 0;
     margin: 0;
+    font-size: 0.9rem;
   }
 
   .match legend {
     float: left;
-    margin-right: 8px;
+    margin-right: 2px;
     color: var(--muted);
+  }
+
+  .match label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .filter > button {
+    padding: 2px 10px;
+    font-size: 0.9rem;
   }
 
   .chips {
@@ -625,22 +695,41 @@
   }
 
   .chip {
-    border-radius: 14px;
-    padding: 2px 10px;
+    border-radius: 999px;
+    padding: 3px 12px;
+    font-size: 0.9rem;
   }
 
   .count {
-    opacity: 0.75;
-    font-size: 0.85em;
+    display: inline-block;
+    min-width: 1.2em;
+    margin-left: 2px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    font-size: 0.8em;
+    text-align: center;
+  }
+
+  .summary {
+    margin: 4px 0 0;
+    font-size: 0.85rem;
   }
 
   .scores {
-    flex: 1;
     list-style: none;
-    padding: 0;
+    padding: 4px;
     margin: 0;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: var(--shadow);
     /* Shift+click selects scores, not text. */
     user-select: none;
+  }
+
+  .scores:empty {
+    display: none;
   }
 
   .scores:focus {
@@ -651,8 +740,18 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    border-bottom: 1px solid var(--border);
+    padding: 0 4px 0 10px;
+    border-radius: 7px;
     cursor: default;
+    transition: background-color 100ms;
+  }
+
+  .scores li + li {
+    margin-top: 1px;
+  }
+
+  .scores li:hover {
+    background: var(--button-hover);
   }
 
   .scores li[aria-selected="true"],
@@ -667,7 +766,15 @@
 
   .title {
     flex: 1;
-    padding: 6px 4px;
+    min-width: 0;
+    padding: 8px 0;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+
+  .tags {
+    font-size: 0.85rem;
+    text-align: right;
   }
 
   .tags,
@@ -679,20 +786,59 @@
 
   .missing {
     margin-left: 8px;
+    padding: 1px 6px;
+    border-radius: 4px;
     color: var(--error);
-    font-size: 0.85em;
+    background: var(--error-soft);
+    font-size: 0.8em;
+    font-weight: 400;
   }
 
   .more {
     border: none;
     background: none;
+    padding: 2px 8px;
+    color: inherit;
+    opacity: 0.35;
+    transition: opacity 120ms;
+  }
+
+  li:hover .more,
+  li[aria-selected="true"] .more {
+    opacity: 1;
+  }
+
+  .more:hover:not(:disabled) {
+    background: color-mix(in srgb, currentColor 14%, transparent);
+  }
+
+  .empty {
+    margin: 0;
+  }
+
+  .none {
+    padding: 24px;
+    text-align: center;
+  }
+
+  .zone {
+    display: grid;
+    place-items: center;
+    flex: 1;
+    min-height: 180px;
+    padding: 24px;
+    text-align: center;
+    border: 2px dashed var(--border);
+    border-radius: 12px;
   }
 
   footer {
     display: flex;
     justify-content: space-between;
     gap: 12px;
-    font-size: 0.85em;
+    margin-top: auto;
+    padding-top: 4px;
+    font-size: 0.8rem;
     color: var(--muted);
   }
 
@@ -700,26 +846,42 @@
     margin: 0;
   }
 
-  .notice {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+  .location {
+    overflow-wrap: anywhere;
   }
 
   .drop {
     position: absolute;
-    inset: 0;
+    inset: -8px;
     display: grid;
     place-items: center;
     font-size: 1.4rem;
-    border: 3px dashed var(--accent);
-    background: color-mix(in srgb, var(--bg) 85%, transparent);
+    font-weight: 600;
+    color: var(--selected);
+    border: 3px dashed var(--selected);
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(2px);
+    animation: fade 120ms ease-out;
   }
 
   .buttons {
     display: flex;
     justify-content: flex-end;
     gap: 8px;
-    margin-top: 12px;
+    margin-top: 16px;
+  }
+
+  form label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+
+  form input {
+    color: var(--fg);
+    font-size: 1rem;
   }
 </style>

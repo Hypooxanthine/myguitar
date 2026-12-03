@@ -47,9 +47,13 @@
 <style>
   progress {
     width: 100%;
+    height: 8px;
   }
 
   p {
-    margin: 4px 0 0;
+    margin: 6px 0 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
   }
 </style>

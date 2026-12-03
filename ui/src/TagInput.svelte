@@ -89,14 +89,28 @@
     display: inline-flex;
     align-items: center;
     gap: 2px;
-    padding: 0 0 0 8px;
-    border: 1px solid var(--border);
-    border-radius: 12px;
+    padding: 1px 2px 1px 10px;
+    border: 1px solid color-mix(in srgb, var(--selected) 35%, transparent);
+    border-radius: 999px;
+    background: var(--selected-soft);
+    font-size: 0.9rem;
+    animation: pop 120ms var(--ease);
   }
 
   li button {
     border: none;
+    border-radius: 999px;
     background: none;
-    padding: 0 6px;
+    padding: 0 7px;
+    line-height: 1.4;
+  }
+
+  li button:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--selected) 20%, transparent);
+  }
+
+  input {
+    flex: 1;
+    min-width: 140px;
   }
 </style>

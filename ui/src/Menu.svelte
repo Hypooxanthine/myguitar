@@ -113,11 +113,13 @@
     display: flex;
     flex-direction: column;
     min-width: 200px;
-    padding: 4px;
-    background: var(--bg);
+    padding: 5px;
+    background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 6px;
-    box-shadow: 0 4px 12px rgb(0 0 0 / 0.25);
+    border-radius: 10px;
+    box-shadow: var(--shadow-high);
+    animation: pop 110ms var(--ease);
+    transform-origin: top left;
   }
 
   button {
@@ -125,13 +127,20 @@
     justify-content: space-between;
     gap: 16px;
     border: none;
+    border-radius: 6px;
     background: none;
     text-align: left;
+    padding: 6px 10px;
   }
 
-  button:hover,
+  button:hover:not(:disabled),
   button:focus {
-    background: var(--button);
+    background: var(--button-hover);
+    outline: none;
+  }
+
+  button:active:not(:disabled) {
+    transform: none;
   }
 
   button[aria-disabled="true"] {
@@ -140,7 +149,8 @@
 
   kbd {
     color: var(--muted);
-    font: inherit;
-    font-size: 0.85em;
+    border: none;
+    background: none;
+    padding: 0;
   }
 </style>

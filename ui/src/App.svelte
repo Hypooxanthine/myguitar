@@ -71,39 +71,74 @@
   </button>
 {/snippet}
 
+{#snippet icon(tool: ToolId)}
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.8"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    {#if tool === "metronome"}
+      <path d="M9.5 3h5l4.5 18H5z" />
+      <path d="M12 16 17 6" />
+      <path d="M8 16h8" />
+    {:else}
+      <path d="M4 5a2 2 0 0 1 2-2h4v18H6a2 2 0 0 1-2-2z" />
+      <path d="M10 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-8" />
+      <path d="M13.5 8h3M13.5 12h3" />
+    {/if}
+  </svg>
+{/snippet}
+
 {#if failure}
-  <p class="error" role="alert">{failure}</p>
+  <p class="error app-error" role="alert">{failure}</p>
 {/if}
 {#if view}
   <div class="shell">
     {#if view.panelShown}
       <nav class="panel" aria-label="Tools">
-        {#if view.tool}
-          {@render panelToggle(true)}
-        {/if}
+        <div class="panel-head">
+          {#if view.tool}
+            {@render panelToggle(true)}
+          {/if}
+          <span class="brand">myguitar</span>
+        </div>
         {#each TOOLS as [tool, name] (tool)}
           <button
             class="tool"
             aria-current={view.tool === tool ? "page" : undefined}
             onclick={() => act({ type: "chooseTool", tool })}
           >
+            {@render icon(tool)}
             {name}
           </button>
         {/each}
       </nav>
     {/if}
-    <main>
+    <main class:bare={view.tool !== null && !view.panelShown}>
       {#if view.tool === null}
-        <p>Choose a tool in the side panel.</p>
+        <p class="welcome">Choose a tool in the side panel.</p>
       {:else}
         {#if !view.panelShown}
           {@render panelToggle(false)}
         {/if}
-        {#if view.tool === "metronome"}
-          <Metronome view={view.metronome} audioError={view.audioError} {act} />
-        {:else if view.library}
-          <Library view={view.library} {act} {platform} />
-        {/if}
+        <!-- Keyed so that switching tools replays the entry animation. -->
+        {#key view.tool}
+          <div class="tool-view">
+            {#if view.tool === "metronome"}
+              <Metronome
+                view={view.metronome}
+                audioError={view.audioError}
+                {act}
+              />
+            {:else if view.library}
+              <Library view={view.library} {act} {platform} />
+            {/if}
+          </div>
+        {/key}
       {/if}
     </main>
   </div>

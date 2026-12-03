@@ -76,19 +76,23 @@
     inset: 0;
     display: grid;
     place-items: center;
-    background: rgb(0 0 0 / 0.4);
+    background: rgb(20 12 6 / 0.45);
     z-index: 10;
+    animation: fade 140ms ease-out;
   }
 
   .dialog {
-    background: var(--bg);
+    background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 12px 16px;
-    min-width: 320px;
+    border-radius: 14px;
+    box-shadow: var(--shadow-high);
+    padding: 18px 22px;
+    min-width: 340px;
     max-width: min(640px, 92vw);
     max-height: 88vh;
+    box-sizing: border-box;
     overflow: auto;
+    animation: pop 160ms var(--ease);
   }
 
   .wide {
@@ -96,7 +100,8 @@
   }
 
   h2 {
-    font-size: 1.1rem;
-    margin: 0 0 8px;
+    font-size: 1.15rem;
+    margin: 0 0 12px;
+    overflow-wrap: anywhere;
   }
 </style>

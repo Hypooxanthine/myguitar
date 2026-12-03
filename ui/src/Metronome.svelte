@@ -82,130 +82,338 @@
 
 <section class="metronome" aria-labelledby="metronome-title">
   {#if audioError}
-    <p class="error" role="alert">Sound unavailable: {audioError}</p>
+    <p class="error banner" role="alert">Sound unavailable: {audioError}</p>
   {/if}
   <h1 id="metronome-title">Metronome</h1>
 
-  <p class="bpm">{view.bpm} BPM</p>
-  <div class="row">
-    {#each NUDGES as delta (delta)}
-      <button
-        class:pressed={pressed.has(`nudge${delta}`)}
-        onclick={() => act({ type: "nudge", delta })}
-      >
-        {signed(delta)}
-      </button>
-    {/each}
+  <div class="card hero">
+    <p class="bpm">{view.bpm} BPM</p>
+    <div class="beats" aria-hidden="true">
+      {#each beatNumbers.slice(0, view.beats) as beat (beat)}
+        <span
+          class="dot"
+          class:lit={view.currentBeat === beat - 1}
+          class:accent={beat === 1}
+          data-testid="beat-dot"
+        ></span>
+      {/each}
+    </div>
+    <p class="status">
+      {view.currentBeat === null
+        ? "Stopped"
+        : `Beat ${view.currentBeat + 1} of ${view.beats}`}
+    </p>
     <button
-      class:pressed={pressed.has("tap")}
-      disabled={!view.canTap}
-      title={view.canTap
-        ? "Tap the tempo (T)"
-        : "Stop the metronome to tap the tempo"}
-      onclick={() => act({ type: "tap" })}
+      class="transport primary"
+      class:running={view.running}
+      class:pressed={pressed.has("toggle")}
+      title="Space"
+      onclick={() => act({ type: "toggle" })}
     >
-      Tap
+      {view.running ? "Stop" : "Start"}
     </button>
-  </div>
-  <label class="slider">
-    Tempo
-    <input
-      type="range"
-      min={view.minBpm}
-      max={view.maxBpm}
-      value={view.bpm}
-      aria-valuetext="{view.bpm} BPM"
-      oninput={(event) => act({ type: "setTempo", bpm: numberOf(event) })}
-    />
-  </label>
 
-  <hr />
-
-  <div class="row">
-    <label>
-      Beats per bar
-      <select
-        value={view.beats}
-        onchange={(event) =>
-          act({
-            type: "setSignature",
-            beats: numberOf(event),
-            unit: view.beatUnit,
-          })}
-      >
-        {#each beatNumbers as beats (beats)}
-          <option value={beats}>{beats}</option>
-        {/each}
-      </select>
-    </label>
-    <label>
-      Beat unit
-      <select
-        value={view.beatUnit}
-        onchange={(event) =>
-          act({
-            type: "setSignature",
-            beats: view.beats,
-            unit: numberOf(event),
-          })}
-      >
-        {#each view.beatUnits as unit (unit)}
-          <option value={unit}>{unit}</option>
-        {/each}
-      </select>
-    </label>
-  </div>
-  <div class="row" role="group" aria-labelledby="subdivision-label">
-    <span id="subdivision-label">Subdivision</span>
-    {#each SUBDIVISIONS as [subdivision, label] (subdivision)}
+    <div class="row nudges">
+      {#each NUDGES as delta (delta)}
+        <button
+          class:pressed={pressed.has(`nudge${delta}`)}
+          onclick={() => act({ type: "nudge", delta })}
+        >
+          {signed(delta)}
+        </button>
+      {/each}
       <button
-        aria-pressed={view.subdivision === subdivision}
-        onclick={() => act({ type: "setSubdivision", subdivision })}
+        class:pressed={pressed.has("tap")}
+        disabled={!view.canTap}
+        title={view.canTap
+          ? "Tap the tempo (T)"
+          : "Stop the metronome to tap the tempo"}
+        onclick={() => act({ type: "tap" })}
       >
-        {label}
+        Tap
       </button>
-    {/each}
-  </div>
-  <div class="slider">
-    <label for="volume">Volume</label>
-    <input
-      id="volume"
-      type="range"
-      min="0"
-      max={view.maxVolume}
-      value={view.volume}
-      aria-valuetext="{view.volume}%"
-      oninput={(event) => act({ type: "setVolume", percent: numberOf(event) })}
-    />
-    <output for="volume">{view.volume}%</output>
+    </div>
+    <label class="slider">
+      <span class="name">Tempo</span>
+      <input
+        type="range"
+        min={view.minBpm}
+        max={view.maxBpm}
+        value={view.bpm}
+        aria-valuetext="{view.bpm} BPM"
+        oninput={(event) => act({ type: "setTempo", bpm: numberOf(event) })}
+      />
+    </label>
   </div>
 
-  <hr />
-
-  <div class="beats" aria-hidden="true">
-    {#each beatNumbers.slice(0, view.beats) as beat (beat)}
-      <span
-        class="dot"
-        class:lit={view.currentBeat === beat - 1}
-        class:accent={beat === 1}
-        data-testid="beat-dot"
-      ></span>
-    {/each}
+  <div class="card settings">
+    <div class="field">
+      <span class="name" id="signature-label">Signature</span>
+      <div class="signature" role="group" aria-labelledby="signature-label">
+        <label>
+          <span class="sr-only">Beats per bar</span>
+          <select
+            value={view.beats}
+            onchange={(event) =>
+              act({
+                type: "setSignature",
+                beats: numberOf(event),
+                unit: view.beatUnit,
+              })}
+          >
+            {#each beatNumbers as beats (beats)}
+              <option value={beats}>{beats}</option>
+            {/each}
+          </select>
+        </label>
+        <span aria-hidden="true">/</span>
+        <label>
+          <span class="sr-only">Beat unit</span>
+          <select
+            value={view.beatUnit}
+            onchange={(event) =>
+              act({
+                type: "setSignature",
+                beats: view.beats,
+                unit: numberOf(event),
+              })}
+          >
+            {#each view.beatUnits as unit (unit)}
+              <option value={unit}>{unit}</option>
+            {/each}
+          </select>
+        </label>
+      </div>
+    </div>
+    <div class="field">
+      <span class="name" id="subdivision-label">Subdivision</span>
+      <div class="segmented" role="group" aria-labelledby="subdivision-label">
+        {#each SUBDIVISIONS as [subdivision, label] (subdivision)}
+          <button
+            aria-pressed={view.subdivision === subdivision}
+            onclick={() => act({ type: "setSubdivision", subdivision })}
+          >
+            {label}
+          </button>
+        {/each}
+      </div>
+    </div>
+    <div class="field">
+      <label class="name" for="volume">Volume</label>
+      <div class="slider">
+        <input
+          id="volume"
+          type="range"
+          min="0"
+          max={view.maxVolume}
+          value={view.volume}
+          aria-valuetext="{view.volume}%"
+          oninput={(event) =>
+            act({ type: "setVolume", percent: numberOf(event) })}
+        />
+        <output for="volume">{view.volume}%</output>
+      </div>
+    </div>
   </div>
-  <p>
-    {view.currentBeat === null
-      ? "Stopped"
-      : `Beat ${view.currentBeat + 1} of ${view.beats}`}
-  </p>
-  <button
-    class="transport"
-    class:pressed={pressed.has("toggle")}
-    title="Space"
-    onclick={() => act({ type: "toggle" })}
-  >
-    {view.running ? "Stop" : "Start"}
-  </button>
+
   <p class="help">
-    Space: start/stop · Arrows: ±1 BPM · Shift + arrows: ±5 BPM · T: tap
+    <kbd>Space</kbd> start/stop · <kbd>Arrows</kbd> ±1 BPM ·
+    <kbd>Shift</kbd> + <kbd>Arrows</kbd> ±5 BPM · <kbd>T</kbd> tap
   </p>
 </section>
+
+<style>
+  .metronome {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    max-width: 560px;
+    margin-inline: auto;
+  }
+
+  h1 {
+    margin-bottom: 0;
+  }
+
+  .banner {
+    margin: 0;
+    padding: 8px 12px;
+    border-radius: var(--radius);
+    background: var(--error-soft);
+  }
+
+  .hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 10px;
+    padding: 20px;
+  }
+
+  .bpm {
+    margin: 0;
+    font-size: 3.4rem;
+    font-weight: 750;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .beats {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+    min-height: 28px;
+    align-items: center;
+  }
+
+  /* The light fades out slowly and comes on at once, like a lamp. */
+  .dot {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 2px solid var(--border-strong);
+    box-sizing: border-box;
+    transition:
+      background-color 260ms ease-out,
+      transform 260ms ease-out,
+      box-shadow 260ms ease-out;
+  }
+
+  .dot.accent {
+    width: 26px;
+    height: 26px;
+  }
+
+  .dot.lit {
+    background: var(--selected);
+    border-color: var(--selected);
+    transform: scale(1.2);
+    box-shadow: 0 0 12px color-mix(in srgb, var(--selected) 60%, transparent);
+    transition-duration: 30ms;
+  }
+
+  .dot.lit.accent {
+    background: var(--accent);
+    border-color: var(--accent);
+    box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 70%, transparent);
+  }
+
+  .status {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .transport {
+    font-size: 1.2rem;
+    min-width: 160px;
+    min-height: 46px;
+    border-radius: 999px;
+    margin: 4px 0;
+  }
+
+  .transport.running {
+    background: var(--fg);
+    border-color: var(--fg);
+    color: var(--bg);
+  }
+
+  .transport.running:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--fg) 85%, var(--bg));
+  }
+
+  .nudges {
+    justify-content: center;
+    margin: 4px 0 0;
+  }
+
+  .nudges button {
+    min-width: 48px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .slider {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+  }
+
+  .slider input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .hero .slider {
+    max-width: 400px;
+  }
+
+  .name {
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+
+  .settings {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    align-items: center;
+    gap: 14px 20px;
+  }
+
+  .field {
+    display: contents;
+  }
+
+  .signature {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .segmented {
+    display: inline-flex;
+    justify-self: start;
+    padding: 3px;
+    gap: 2px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+
+  .segmented button {
+    border-color: transparent;
+    background: transparent;
+    min-width: 56px;
+    padding: 4px 10px;
+    border-radius: 7px;
+  }
+
+  .segmented button:hover:not(:disabled) {
+    border-color: transparent;
+    background: var(--button-hover);
+  }
+
+  output {
+    min-width: 3.5em;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .help {
+    margin: 0;
+    line-height: 2;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+</style>
