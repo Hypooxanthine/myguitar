@@ -11,6 +11,7 @@ publish = false
 [workspace.dependencies]
 myguitar-core = { path = "crates/core" }
 myguitar-audio = { path = "crates/audio" }
+myguitar-pdf = { path = "crates/pdf" }
 cpal = "0.18.2"
 tauri = "2.13.0"
 tauri-build = "2.8.0"

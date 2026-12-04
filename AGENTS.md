@@ -25,7 +25,7 @@
 
 ## Commands
 
-- Setup, once: `npm install` (needs Node.js LTS)
+- Setup, once: `npm install` (needs Node.js LTS), then `powershell -File scripts/fetch-pdfium.ps1` (the PDFium DLL, needed to build the app)
 - Run: `npm run tauri dev` (Vite dev server with hot reload, then the app)
 - Release build (MSI): `npm run tauri build`
 - Test: `cargo test --workspace` and `npm test`

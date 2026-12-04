@@ -364,4 +364,14 @@ mod tests {
             Some("myguitar — Library")
         );
     }
+
+    #[test]
+    fn the_pdf_of_a_score_is_found_for_its_pages() {
+        let (backend, _) = backend();
+        assert_eq!(
+            backend.score_file(ScoreId(1)),
+            Some(std::path::PathBuf::from("Library/1.pdf"))
+        );
+        assert_eq!(backend.score_file(ScoreId(9)), None);
+    }
 }

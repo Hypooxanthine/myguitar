@@ -3,6 +3,7 @@
 //! The web UI sends one action per user gesture and renders the view it
 //! gets back. Every value coming from the UI is validated here.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -211,6 +212,11 @@ impl<P: Player, F: Files> Backend<P, F> {
 
     pub fn layout(&self) -> Layout {
         self.layout
+    }
+
+    /// The stored PDF of a Score of the Library, to render its pages.
+    pub fn score_file(&self, id: ScoreId) -> Option<PathBuf> {
+        self.library.library.path_of(id).ok()
     }
 
     /// What to keep for the next run.

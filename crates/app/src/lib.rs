@@ -6,6 +6,7 @@
 mod backend;
 mod disk;
 mod library;
+mod pages;
 mod storage;
 mod viewer;
 
@@ -15,4 +16,5 @@ pub use backend::{
 };
 pub use disk::DiskFiles;
 pub use library::{Desktop, LibraryAction, LibraryView};
+pub use pages::serve_page;
 pub use storage::Saved;

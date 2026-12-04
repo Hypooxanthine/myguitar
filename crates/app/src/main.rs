@@ -8,15 +8,18 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
-use myguitar::{Action, Backend, Desktop, DiskFiles, LibrarySetup, Saved, View};
+use myguitar::{Action, Backend, Desktop, DiskFiles, LibrarySetup, Saved, View, serve_page};
 use myguitar_core::library::{Library, Progress};
 use myguitar_core::metronome::{NullPlayer, Player};
-use myguitar_core::viewer::NullPdf;
+use myguitar_core::viewer::{NullPdf, Pdf};
+use myguitar_pdf::PdfiumReader;
 use tauri::ipc::Channel;
 use tauri::{Manager, RunEvent, State, WebviewWindow};
 
 type AppBackend = Backend<Box<dyn Player + Send>, DiskFiles>;
 type Shared = Mutex<AppBackend>;
+/// The PDF reader, shared by the backend and the page renderer.
+type SharedPdf = Arc<dyn Pdf + Send + Sync>;
 
 /// The UI's only entry point: applies one user gesture. Async so that a
 /// long import runs off the window's thread, telling its progress to the
@@ -56,6 +59,16 @@ fn library_folder(app: &tauri::AppHandle) -> tauri::Result<PathBuf> {
     Ok(app.path().document_dir()?.join("myguitar").join("Library"))
 }
 
+/// PDFium, bundled next to the executable; if it cannot load, every Score
+/// shows why.
+fn pdf_reader(app: &tauri::AppHandle) -> tauri::Result<SharedPdf> {
+    let dll = app.path().resource_dir()?.join("pdfium.dll");
+    Ok(match PdfiumReader::load(&dll) {
+        Ok(reader) => Arc::new(reader),
+        Err(reason) => Arc::new(NullPdf { reason }),
+    })
+}
+
 /// Windows' default applications and file explorer.
 struct WindowsDesktop;
 
@@ -80,6 +93,16 @@ fn main() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        // Score pages for the Viewer. Rendering takes a while: off the
+        // window's thread, and without holding the backend.
+        .register_asynchronous_uri_scheme_protocol("score", |context, request, responder| {
+            let app = context.app_handle().clone();
+            std::thread::spawn(move || {
+                let find = |id| lock(&app.state::<Shared>()).score_file(id);
+                let pdf = app.state::<SharedPdf>();
+                responder.respond(serve_page(request.uri(), find, pdf.as_ref()));
+            });
+        })
         .setup(|app| {
             let saved = Saved::load(&state_file(app.handle())?);
             let (player, error): (Box<dyn Player + Send>, _) =
@@ -93,10 +116,8 @@ fn main() {
                 library: Library::open(DiskFiles::new(folder)),
                 desktop: Box::new(WindowsDesktop),
             };
-            // The PDFium reader comes with issue #3.
-            let pdf = Arc::new(NullPdf {
-                reason: "no PDF reader yet".to_owned(),
-            });
+            let pdf = pdf_reader(app.handle())?;
+            app.manage::<SharedPdf>(pdf.clone());
             let backend = Backend::new(saved, player, error, library, pdf);
             app.manage::<Shared>(Mutex::new(backend));
             Ok(())
