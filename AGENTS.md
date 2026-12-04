@@ -49,3 +49,13 @@
 - `GLOSSARY.md`: domain vocabulary, no implementation details.
 - `docs/adr/NNNN-title.md`: decisions that are hard to reverse, surprising and the result of a real trade-off.
 - Project skills: `.claude/skills/`.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in the repo's GitHub Issues (`Hypooxanthine/myguitar`), managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
