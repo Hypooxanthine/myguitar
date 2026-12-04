@@ -102,24 +102,71 @@ test("picked files and folders are prepared for import", async () => {
   });
 });
 
-test("dropped files and folders are prepared for import", async () => {
+/** Places the score column at x 300–800, y 0–600, as a browser would. */
+function placeScoreColumn() {
+  const column = screen.getByRole("region", { name: "Score list" });
+  vi.spyOn(column, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(300, 0, 500, 600),
+  );
+}
+
+test("files dropped on the score column are prepared for import", async () => {
   const { act, fake, unmount } = setup();
+  placeScoreColumn();
   await vi.waitFor(() => expect(fake.platform.onDrag).toHaveBeenCalled());
-  fake.drag({ type: "enter" });
+  fake.drag({ type: "over", x: 400, y: 100 });
   expect(await screen.findByText("Drop to import")).toBeInTheDocument();
   fake.drag({ type: "leave" });
   await vi.waitFor(() =>
     expect(screen.queryByText("Drop to import")).toBeNull(),
   );
-  fake.drag({ type: "drop", paths: [] });
+  fake.drag({ type: "drop", x: 400, y: 100, paths: [] });
   expect(act).not.toHaveBeenCalled();
-  fake.drag({ type: "drop", paths: ["C:\\In", "C:\\x.pdf"] });
+  const paths = ["C:\\In", "C:\\x.pdf"];
+  fake.drag({ type: "drop", x: 400, y: 100, paths });
   expect(act).toHaveBeenCalledWith({
     type: "prepareImport",
-    paths: ["C:\\In", "C:\\x.pdf"],
+    paths,
   });
   unmount();
   expect(fake.stopped).toBe(true);
+});
+
+test("files dragged outside the score column are not imported", async () => {
+  const { act, fake } = setup();
+  placeScoreColumn();
+  await vi.waitFor(() => expect(fake.platform.onDrag).toHaveBeenCalled());
+  fake.drag({ type: "over", x: 400, y: 100 });
+  expect(await screen.findByText("Drop to import")).toBeInTheDocument();
+  fake.drag({ type: "over", x: 100, y: 100 });
+  await vi.waitFor(() =>
+    expect(screen.queryByText("Drop to import")).toBeNull(),
+  );
+  const paths = ["C:\\x.pdf"];
+  fake.drag({ type: "drop", x: 100, y: 100, paths });
+  fake.drag({ type: "drop", x: 900, y: 100, paths });
+  fake.drag({ type: "drop", x: 400, y: 700, paths });
+  expect(act).not.toHaveBeenCalled();
+});
+
+test("the filter sits apart from the score list", () => {
+  setup();
+  const filter = screen.getByRole("complementary", { name: "Filter" });
+  within(filter).getByRole("searchbox", { name: "Search titles" });
+  within(filter).getByRole("group", { name: "Tags" });
+  within(filter).getByRole("radio", { name: "Any tag" });
+  const column = screen.getByRole("region", { name: "Score list" });
+  within(column).getByRole("button", { name: "Import files" });
+  within(column).getByRole("listbox", { name: "Scores" });
+  within(column).getByText("2 of 2 scores");
+});
+
+test("a score shows its full title on hover", () => {
+  setup();
+  expect(within(title("Layla")).getByText("Layla")).toHaveAttribute(
+    "title",
+    "Layla",
+  );
 });
 
 test("stops listening to drags even if unmounted before listening", async () => {
@@ -148,8 +195,11 @@ test("a read-only library explains why and refuses changes", async () => {
   title("Layla").focus();
   await user.keyboard("{F2}{Delete}");
   expect(screen.queryByRole("dialog")).toBeNull();
+  placeScoreColumn();
   await vi.waitFor(() => expect(fake.platform.onDrag).toHaveBeenCalled());
-  fake.drag({ type: "drop", paths: ["C:\\x.pdf"] });
+  fake.drag({ type: "over", x: 400, y: 100 });
+  fake.drag({ type: "drop", x: 400, y: 100, paths: ["C:\\x.pdf"] });
+  expect(screen.queryByText("Drop to import")).toBeNull();
   expect(act).not.toHaveBeenCalled();
 });
 

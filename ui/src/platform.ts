@@ -3,9 +3,12 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 
-/** Where a drag of files over the window is. */
+/** Where a drag of files over the window is, in CSS pixels from the
+ * window's top left corner. */
 export type Drag =
-  { type: "enter" } | { type: "leave" } | { type: "drop"; paths: string[] };
+  | { type: "over"; x: number; y: number }
+  | { type: "leave" }
+  | { type: "drop"; x: number; y: number; paths: string[] };
 
 export interface Platform {
   /** PDF files picked by the user; none if cancelled. */
@@ -32,10 +35,12 @@ export const platform: Platform = {
   },
   onDrag(handler) {
     return getCurrentWebview().onDragDropEvent(({ payload }) => {
-      if (payload.type === "enter") handler({ type: "enter" });
-      else if (payload.type === "leave") handler({ type: "leave" });
-      else if (payload.type === "drop")
-        handler({ type: "drop", paths: payload.paths });
+      if (payload.type === "leave") return handler({ type: "leave" });
+      // Tauri gives physical pixels; the page lays out in CSS pixels.
+      const { x, y } = payload.position.toLogical(window.devicePixelRatio);
+      if (payload.type === "drop")
+        handler({ type: "drop", x, y, paths: payload.paths });
+      else handler({ type: "over", x, y });
     });
   },
 };

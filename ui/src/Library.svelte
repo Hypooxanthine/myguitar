@@ -52,6 +52,8 @@
   /** The score last focused in the list; the selection itself is the view's. */
   let focused = $state<number | null>(null);
   let list = $state<HTMLElement>();
+  /** The score column, the only place that takes dropped files. */
+  let column = $state<HTMLElement>();
 
   let readOnly = $derived(view.broken !== null);
   let known = $derived(view.tags.map((tag) => tag.name));
@@ -68,8 +70,14 @@
     let gone = false;
     platform
       .onDrag((drag) => {
-        dragging = drag.type === "enter";
-        if (drag.type === "drop" && drag.paths.length > 0 && !readOnly) {
+        const inside = drag.type !== "leave" && inColumn(drag.x, drag.y);
+        dragging = drag.type === "over" && inside;
+        if (
+          drag.type === "drop" &&
+          inside &&
+          drag.paths.length > 0 &&
+          !readOnly
+        ) {
           act({ type: "prepareImport", paths: drag.paths });
         }
       })
@@ -82,6 +90,11 @@
       stop?.();
     };
   });
+
+  function inColumn(x: number, y: number): boolean {
+    const box = column!.getBoundingClientRect();
+    return x >= box.left && x < box.right && y >= box.top && y < box.bottom;
+  }
 
   async function importFrom(pick: () => Promise<string[]>) {
     const paths = await pick();
@@ -334,138 +347,157 @@
     </p>
   {/if}
 
-  <div class="toolbar">
-    <div class="search">
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="11" cy="11" r="6.5" />
-        <path d="m16 16 4.5 4.5" />
-      </svg>
-      <input
-        type="search"
-        aria-label="Search titles"
-        placeholder="Search titles"
-        bind:value={search}
-        oninput={() => act({ type: "setSearch", text: search })}
-      />
-    </div>
-    <button
-      class="primary"
-      disabled={readOnly}
-      onclick={() => importFrom(platform.pickFiles)}
-    >
-      Import files
-    </button>
-    <button
-      disabled={readOnly}
-      onclick={() => importFrom(platform.pickFolders)}
-    >
-      Import folders
-    </button>
-  </div>
-
-  {#if view.tags.length > 0}
-    <div class="chips" role="group" aria-label="Tags">
-      {#each view.tags as tag (tag.name)}
-        <button
-          class="chip"
-          aria-pressed={tag.selected}
-          onclick={() => act({ type: "toggleTag", tag: tag.name })}
-          oncontextmenu={(event) =>
-            readOnly
-              ? undefined
-              : showMenu(event, `Tag ${tag.name}`, tagItems(tag))}
-        >
-          {tag.name} <span class="count">{tag.count}</span>
-        </button>
-      {/each}
-    </div>
-    <div class="filter">
-      <fieldset class="match">
-        <legend>Match</legend>
-        <label>
-          <input
-            type="radio"
-            name="match"
-            checked={view.mode === "all"}
-            onchange={() => setMatch("all")}
-          />
-          All tags
-        </label>
-        <label>
-          <input
-            type="radio"
-            name="match"
-            checked={view.mode === "any"}
-            onchange={() => setMatch("any")}
-          />
-          Any tag
-        </label>
-      </fieldset>
-      <button
-        disabled={!anySelected}
-        onclick={() => act({ type: "clearTags" })}
-      >
-        Clear
-      </button>
-    </div>
-  {/if}
-
-  {#if view.total === 0}
-    <p class="empty zone">
-      Your library is empty. Import PDF files, or drop files and folders here.
-    </p>
-  {:else}
-    <p class="summary">{view.scores.length} of {view.total} scores</p>
-    {#if view.scores.length === 0}
-      <p class="empty none">No score matches.</p>
-    {/if}
-    <!-- svelte-ignore a11y_click_events_have_key_events: the keys are on the list -->
-    <ul
-      class="scores"
-      role="listbox"
-      aria-label="Scores"
-      aria-multiselectable="true"
-      tabindex="-1"
-      bind:this={list}
-      onclick={onListClick}
-      onkeydown={onListKey}
-    >
-      {#each view.scores as score (score.id)}
-        <li
-          role="option"
-          aria-selected={score.selected}
-          aria-labelledby="score-{score.id}"
-          tabindex={score === current ? 0 : -1}
-          data-id={score.id}
-          onfocus={() => (focused = score.id)}
-          onclick={(event) => onScoreClick(event, score)}
-          ondblclick={() => act({ type: "openScore", id: score.id })}
-          oncontextmenu={(event) => onScoreMenu(event, score)}
-        >
-          <span class="title" id="score-{score.id}">
-            {score.title}
-            {#if score.missing}<span class="missing">Missing file</span>{/if}
-          </span>
-          <span class="tags">{score.tags.join(" · ")}</span>
-          <!-- For the mouse: from the keyboard, the context menu key opens the
-               same menu. -->
+  <div class="columns">
+    <aside class="filter" aria-label="Filter">
+      <div class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="11" cy="11" r="6.5" />
+          <path d="m16 16 4.5 4.5" />
+        </svg>
+        <input
+          type="search"
+          aria-label="Search titles"
+          placeholder="Search titles"
+          bind:value={search}
+          oninput={() => act({ type: "setSearch", text: search })}
+        />
+      </div>
+      {#if view.tags.length > 0}
+        <div class="match-row">
+          <fieldset class="match">
+            <legend>Match</legend>
+            <label>
+              <input
+                type="radio"
+                name="match"
+                checked={view.mode === "all"}
+                onchange={() => setMatch("all")}
+              />
+              All tags
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="match"
+                checked={view.mode === "any"}
+                onchange={() => setMatch("any")}
+              />
+              Any tag
+            </label>
+          </fieldset>
           <button
-            class="more"
-            title="Actions"
-            aria-hidden="true"
-            tabindex="-1"
-            disabled={readOnly}
-            onclick={(event) => {
-              event.stopPropagation();
-              onScoreMenu(event, score);
-            }}
+            disabled={!anySelected}
+            onclick={() => act({ type: "clearTags" })}
           >
-            ⋯
+            Clear
           </button>
-        </li>
-      {/each}
-    </ul>
-  {/if}
+        </div>
+        <div class="tag-list" role="group" aria-label="Tags">
+          {#each view.tags as tag (tag.name)}
+            <button
+              class="tag"
+              aria-pressed={tag.selected}
+              onclick={() => act({ type: "toggleTag", tag: tag.name })}
+              oncontextmenu={(event) =>
+                readOnly
+                  ? undefined
+                  : showMenu(event, `Tag ${tag.name}`, tagItems(tag))}
+            >
+              <span class="name">{tag.name}</span>
+              <span class="count">{tag.count}</span>
+            </button>
+          {/each}
+        </div>
+      {/if}
+    </aside>
+
+    <div
+      class="column"
+      role="region"
+      aria-label="Score list"
+      bind:this={column}
+    >
+      <div class="toolbar">
+        {#if view.total > 0}
+          <p class="summary">{view.scores.length} of {view.total} scores</p>
+        {/if}
+        <button
+          class="primary"
+          disabled={readOnly}
+          onclick={() => importFrom(platform.pickFiles)}
+        >
+          Import files
+        </button>
+        <button
+          disabled={readOnly}
+          onclick={() => importFrom(platform.pickFolders)}
+        >
+          Import folders
+        </button>
+      </div>
+      {#if view.total === 0}
+        <p class="empty zone">
+          Your library is empty. Import PDF files, or drop files and folders
+          here.
+        </p>
+      {:else}
+        {#if view.scores.length === 0}
+          <p class="empty none">No score matches.</p>
+        {/if}
+        <!-- svelte-ignore a11y_click_events_have_key_events: the keys are on the list -->
+        <ul
+          class="scores"
+          role="listbox"
+          aria-label="Scores"
+          aria-multiselectable="true"
+          tabindex="-1"
+          bind:this={list}
+          onclick={onListClick}
+          onkeydown={onListKey}
+        >
+          {#each view.scores as score (score.id)}
+            <li
+              role="option"
+              aria-selected={score.selected}
+              aria-labelledby="score-{score.id}"
+              tabindex={score === current ? 0 : -1}
+              data-id={score.id}
+              onfocus={() => (focused = score.id)}
+              onclick={(event) => onScoreClick(event, score)}
+              ondblclick={() => act({ type: "openScore", id: score.id })}
+              oncontextmenu={(event) => onScoreMenu(event, score)}
+            >
+              <span class="title" id="score-{score.id}">
+                <span class="text" title={score.title}>{score.title}</span>
+                {#if score.missing}<span class="missing">
+                    Missing file
+                  </span>{/if}
+              </span>
+              <span class="tags">{score.tags.join(" · ")}</span>
+              <!-- For the mouse: from the keyboard, the context menu key opens
+                   the same menu. -->
+              <button
+                class="more"
+                title="Actions"
+                aria-hidden="true"
+                tabindex="-1"
+                disabled={readOnly}
+                onclick={(event) => {
+                  event.stopPropagation();
+                  onScoreMenu(event, score);
+                }}
+              >
+                ⋯
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      {#if dragging && !readOnly}
+        <div class="drop" aria-hidden="true">Drop to import</div>
+      {/if}
+    </div>
+  </div>
 
   <footer>
     <p class="location">Stored in {view.location}</p>
@@ -475,10 +507,6 @@
       {/if}
     </p>
   </footer>
-
-  {#if dragging && !readOnly}
-    <div class="drop" aria-hidden="true">Drop to import</div>
-  {/if}
 </section>
 
 {#if menu}
@@ -596,7 +624,8 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    min-height: calc(100vh - 40px);
+    /* Fills the window: only the score list and the tags scroll. */
+    height: 100%;
   }
 
   h1 {
@@ -628,8 +657,28 @@
     padding: 3px 10px;
   }
 
+  .columns {
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr);
+    gap: 20px;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .filter,
+  .column {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+  }
+
+  .column {
+    position: relative;
+  }
+
   .toolbar,
-  .filter {
+  .match-row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -638,8 +687,6 @@
 
   .search {
     position: relative;
-    flex: 1;
-    min-width: 180px;
   }
 
   .search svg {
@@ -683,27 +730,45 @@
     gap: 4px;
   }
 
-  .filter > button {
+  .match-row > button {
     padding: 2px 10px;
     font-size: 0.9rem;
   }
 
-  .chips {
+  .tag-list {
     display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
+    flex-direction: column;
+    gap: 2px;
+    min-height: 0;
+    /* A scrollbar only when the tags overflow. */
+    overflow-y: auto;
   }
 
-  .chip {
-    border-radius: 999px;
-    padding: 3px 12px;
+  .tag {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    padding: 5px 10px;
+    text-align: left;
     font-size: 0.9rem;
+    border-color: transparent;
+    background: transparent;
+  }
+
+  .tag:hover:not(:disabled) {
+    background: var(--button-hover);
+  }
+
+  .tag .name {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .count {
     display: inline-block;
     min-width: 1.2em;
-    margin-left: 2px;
     padding: 0 5px;
     border-radius: 999px;
     background: color-mix(in srgb, currentColor 12%, transparent);
@@ -712,7 +777,7 @@
   }
 
   .summary {
-    margin: 4px 0 0;
+    margin: 0 auto 0 0;
     font-size: 0.85rem;
   }
 
@@ -724,6 +789,8 @@
     border: 1px solid var(--border);
     border-radius: 12px;
     box-shadow: var(--shadow);
+    min-height: 0;
+    overflow-y: auto;
     /* Shift+click selects scores, not text. */
     user-select: none;
   }
@@ -765,14 +832,25 @@
   }
 
   .title {
-    flex: 1;
+    display: flex;
+    align-items: center;
+    flex: 1 1 auto;
     min-width: 0;
     padding: 8px 0;
     font-weight: 500;
-    overflow-wrap: anywhere;
   }
 
+  .title .text,
   .tags {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  /* Tags give up their room before the title does. */
+  .tags {
+    flex: 0 1000 auto;
     font-size: 0.85rem;
     text-align: right;
   }
@@ -785,6 +863,7 @@
   }
 
   .missing {
+    flex-shrink: 0;
     margin-left: 8px;
     padding: 1px 6px;
     border-radius: 4px;
@@ -852,7 +931,7 @@
 
   .drop {
     position: absolute;
-    inset: -8px;
+    inset: -4px;
     display: grid;
     place-items: center;
     font-size: 1.4rem;

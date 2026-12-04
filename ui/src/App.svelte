@@ -127,7 +127,7 @@
         {/if}
         <!-- Keyed so that switching tools replays the entry animation. -->
         {#key view.tool}
-          <div class="tool-view">
+          <div class="tool-view" class:fill={view.tool === "library"}>
             {#if view.tool === "metronome"}
               <Metronome
                 view={view.metronome}

@@ -161,6 +161,12 @@ main.bare > button.menu {
   animation: rise 200ms var(--ease);
 }
 
+/* A tool that fills the window and scrolls inside, like the library. */
+.tool-view.fill {
+  max-width: none;
+  height: calc(100vh - 40px);
+}
+
 .welcome {
   display: grid;
   place-items: center;
