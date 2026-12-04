@@ -501,11 +501,12 @@
 
   /* At Whole page, the one cell is exactly the area, so that the page's
      max-width and max-height are the area's: an auto track would grow to
-     the image's own size and overflow. Nothing scrolls then. */
+     the image's own size and overflow. Nothing scrolls then, but the
+     gutter stays: the width must not change between Zooms, or the page
+     would be laid out on the old width until the new one settles. */
   .area.fit {
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     overflow: hidden;
-    scrollbar-gutter: auto;
   }
 
   .area.panning {
