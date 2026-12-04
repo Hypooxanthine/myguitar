@@ -9,8 +9,9 @@
 - Hardware: acoustic guitar, stand microphone, wired listening.
 - Done: the metronome.
 - In progress: the score library (import, tags, filter). Scores stay opaque PDFs: no conversion to an internal format (see `docs/adr/0004-library-owns-copies-of-scores.md`).
-- In progress: the score viewer inside myguitar, page by page only (issue #1, `docs/adr/0005-scores-rendered-by-pdfium-in-the-backend.md`).
-- Later: zoom and scrolling in the viewer, PDF sheet compaction, image to PDF conversion, microphone listening. Do not implement any of these yet.
+- Done: the score viewer inside myguitar, page by page (issue #1, `docs/adr/0005-scores-rendered-by-pdfium-in-the-backend.md`).
+- In progress: zoom and scrolling in the viewer (issue #7).
+- Later: PDF sheet compaction, image to PDF conversion, microphone listening. Do not implement any of these yet.
 
 ## Technical
 

@@ -50,7 +50,7 @@ The first step of an **Import**: myguitar examines the chosen files and folders 
 The file on the computer a **Score** was imported from, as it was named at **Import**.
 
 **Reimport**:
-Replacing the PDF of a **Score** with the current content of its **Source**. Its title and **Tags** are kept.
+Replacing the PDF of a **Score** with the current content of its **Source**. Its title, **Tags** and **Zoom** are kept.
 
 **Tag**:
 A label the user attaches to **Scores** to group them. A **Score** can have any number of **Tags**.
@@ -82,3 +82,15 @@ _Avoid_: reader, stand, player
 **Open score**:
 The one **Score** the **Viewer** shows, opened from the **Library**. Opening it again keeps its page; opening another **Score** starts at the first page. It stays open across restarts, until another **Score** replaces it or it leaves the **Library**.
 _Avoid_: current score, active score
+
+**Zoom**:
+How large the **Viewer** shows the pages of a **Score**: **Whole page**, **Full width**, or a percentage of **Full width**. Each **Score** keeps its own.
+_Avoid_: scale, magnification
+
+**Whole page**:
+The **Zoom** where the whole page fits in the **Viewer**. A **Score** never zoomed has it.
+_Avoid_: fit page
+
+**Full width**:
+The **Zoom** where the page fills the width of the **Viewer** and scrolls vertically.
+_Avoid_: fit width

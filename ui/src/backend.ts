@@ -26,6 +26,9 @@ export type Action =
   | { type: "previousPage" }
   | { type: "nextPage" }
   | { type: "lastPage" }
+  | { type: "setZoom"; zoom: Zoom }
+  | { type: "zoomIn" }
+  | { type: "zoomOut" }
   | LibraryAction;
 
 /** A library gesture. Score ids come from the view. */
@@ -135,6 +138,10 @@ export interface LibraryView {
   import: ImportView | null;
 }
 
+/** How large the viewer shows a page: the whole page, or a percentage of
+ * Full width (100 is Full width). */
+export type Zoom = "wholePage" | number;
+
 export interface OpenScoreView {
   id: number;
   title: string;
@@ -144,6 +151,7 @@ export interface OpenScoreView {
   pages: number | null;
   /** Why the PDF cannot be shown, if so. */
   problem: string | null;
+  zoom: Zoom;
 }
 
 export interface ViewerView {

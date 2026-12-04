@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::name::{TagName, Title};
+use crate::viewer::Zoom;
 
 /// Identifies a score for its whole life, even when its content is
 /// reimported. Never reused.
@@ -57,9 +58,26 @@ pub struct Score {
     /// UTC; `None` if never. Absent from indexes written before it existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_opened: Option<u64>,
+    /// How large the Viewer shows it. Absent from the index at Whole page;
+    /// a corrupt value reads as Whole page rather than spoil the index.
+    #[serde(
+        default,
+        skip_serializing_if = "is_whole_page",
+        deserialize_with = "zoom_or_whole_page"
+    )]
+    pub zoom: Zoom,
     /// The file it was imported from.
     pub source: PathBuf,
     pub fingerprint: Fingerprint,
+}
+
+fn is_whole_page(zoom: &Zoom) -> bool {
+    *zoom == Zoom::WholePage
+}
+
+fn zoom_or_whole_page<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Zoom, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(Zoom::deserialize(value).unwrap_or_default())
 }
 
 impl Score {
@@ -92,6 +110,7 @@ pub(crate) mod tests {
             tags: Vec::new(),
             imported: 1_700_000_000,
             last_opened: None,
+            zoom: Zoom::WholePage,
             source: PathBuf::from(format!("C:/scores/{title}.pdf")),
             fingerprint: Fingerprint::of(&id.to_le_bytes()),
         };

@@ -11,7 +11,7 @@ use myguitar_core::library::{Files, Library, Progress, ScoreId};
 use myguitar_core::metronome::{
     BeatUnit, InvalidSetting, Metronome, Player, Subdivision, Tempo, TimeSignature, Volume,
 };
-use myguitar_core::viewer::{Pdf, Viewer};
+use myguitar_core::viewer::{Pdf, Viewer, Zoom};
 use serde::{Deserialize, Serialize};
 
 use crate::library::{self, Desktop, LibraryAction, LibraryFailure, LibraryView};
@@ -110,6 +110,12 @@ pub enum Action {
     PreviousPage,
     NextPage,
     LastPage,
+    /// Shows the Open score at `zoom`, which it keeps.
+    SetZoom {
+        zoom: Zoom,
+    },
+    ZoomIn,
+    ZoomOut,
     /// Any other type: a library action.
     #[serde(untagged)]
     Library(LibraryAction),
@@ -261,6 +267,9 @@ impl<P: Player, F: Files> Backend<P, F> {
             Action::PreviousPage => self.viewer.previous(),
             Action::NextPage => self.viewer.next(),
             Action::LastPage => self.viewer.last(),
+            Action::SetZoom { zoom } => self.zoom(|viewer| viewer.set_zoom(zoom))?,
+            Action::ZoomIn => self.zoom(Viewer::zoom_in)?,
+            Action::ZoomOut => self.zoom(Viewer::zoom_out)?,
             Action::Library(action) => {
                 let reimport = action == LibraryAction::ReimportSelected;
                 let LibrarySetup {
@@ -282,10 +291,20 @@ impl<P: Player, F: Files> Backend<P, F> {
         library.path_of(id)?;
         let contents = viewer::contents(library, self.pdf.as_ref(), id);
         library.opened(id, library::unix_now())?;
-        self.viewer.open(id, contents);
+        let zoom = library.score(id)?.zoom;
+        self.viewer.open(id, contents, zoom);
         self.layout.tool = Some(ToolId::Viewer);
         self.layout.panel_open = false;
         Ok(())
+    }
+
+    /// Zooms the Open score, if any, and has its Score keep the new zoom.
+    fn zoom(&mut self, change: impl FnOnce(&mut Viewer)) -> Result<(), LibraryFailure> {
+        change(&mut self.viewer);
+        let Some(open) = self.viewer.open_score() else {
+            return Ok(());
+        };
+        Ok(self.library.library.set_zoom(open.id, open.zoom)?)
     }
 
     pub fn view(&self) -> View {

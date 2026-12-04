@@ -1,7 +1,7 @@
 //! The Viewer as the UI sees it: its view.
 
 use myguitar_core::library::{Files, Library, ScoreId};
-use myguitar_core::viewer::{Contents, Page, Pdf, Viewer};
+use myguitar_core::viewer::{Contents, Page, Pdf, Viewer, Zoom};
 use serde::Serialize;
 
 /// What the Viewer shows.
@@ -23,6 +23,8 @@ pub struct OpenScoreView {
     pub pages: Option<u16>,
     /// Why the PDF cannot be shown, if so.
     pub problem: Option<String>,
+    /// `"wholePage"`, or a percentage of Full width.
+    pub zoom: Zoom,
 }
 
 /// What the Viewer can know of a Score's PDF. A missing file or a PDF
@@ -38,8 +40,8 @@ pub fn contents<F: Files>(library: &Library<F>, pdf: &dyn Pdf, id: ScoreId) -> C
     }
 }
 
-/// Shows the saved Open score again, at its saved page, if it is still in
-/// the Library. It is not recorded as opened.
+/// Shows the saved Open score again, at its saved page and the zoom it
+/// keeps, if it is still in the Library. It is not recorded as opened.
 pub fn restore<F: Files>(
     viewer: &mut Viewer,
     library: &Library<F>,
@@ -47,8 +49,8 @@ pub fn restore<F: Files>(
     id: ScoreId,
     page: Page,
 ) {
-    if library.score(id).is_ok() {
-        viewer.restore(id, page, contents(library, pdf, id));
+    if let Ok(score) = library.score(id) {
+        viewer.restore(id, page, contents(library, pdf, id), score.zoom);
     }
 }
 
@@ -81,6 +83,7 @@ pub fn view<F: Files>(viewer: &Viewer, library: &Library<F>) -> ViewerView {
             page: open.page.number(),
             pages,
             problem,
+            zoom: open.zoom,
         }
     });
     ViewerView { score }
@@ -101,7 +104,7 @@ mod tests {
     };
     use myguitar_core::library::testing::MemoryFiles;
     use myguitar_core::library::{Library, ScoreId};
-    use myguitar_core::viewer::Page;
+    use myguitar_core::viewer::{Page, Zoom};
 
     type TestBackend = Backend<RecordingPlayer, MemoryFiles>;
 
@@ -166,7 +169,8 @@ mod tests {
         assert_eq!(
             shown(&view),
             json!({ "score": {
-                "id": 1, "title": "Layla", "page": 1, "pages": 7, "problem": null
+                "id": 1, "title": "Layla", "page": 1, "pages": 7, "problem": null,
+                "zoom": "wholePage"
             } })
         );
     }
@@ -215,7 +219,8 @@ mod tests {
         assert_eq!(
             shown(&view),
             json!({ "score": {
-                "id": 2, "title": "Blackbird", "page": 1, "pages": null, "problem": "damaged"
+                "id": 2, "title": "Blackbird", "page": 1, "pages": null, "problem": "damaged",
+                "zoom": "wholePage"
             } })
         );
     }
@@ -363,6 +368,71 @@ mod tests {
             backend.title_change().as_deref(),
             Some("myguitar — Library")
         );
+    }
+
+    /// The zoom the Viewer shows, as the UI reads it.
+    fn zoom(view: &View) -> serde_json::Value {
+        shown(view)["score"]["zoom"].clone()
+    }
+
+    #[test]
+    fn the_open_score_zooms_along_the_ladder() {
+        let (mut backend, _) = backend();
+        send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        for (action, expected) in [
+            (json!({ "type": "zoomOut" }), json!("wholePage")),
+            (json!({ "type": "zoomIn" }), json!(100)),
+            (json!({ "type": "zoomIn" }), json!(125)),
+            (json!({ "type": "setZoom", "zoom": 300 }), json!(300)),
+            (json!({ "type": "zoomIn" }), json!(300)),
+            (json!({ "type": "zoomOut" }), json!(200)),
+            (
+                json!({ "type": "setZoom", "zoom": "wholePage" }),
+                json!("wholePage"),
+            ),
+        ] {
+            let view = send(&mut backend, action.clone());
+            assert_eq!(zoom(&view), expected, "{action}");
+        }
+    }
+
+    #[test]
+    fn a_zoom_off_the_ladder_is_refused() {
+        for zoom in [json!(110), json!("fullWidth"), json!(null)] {
+            let action = json!({ "type": "setZoom", "zoom": zoom });
+            assert!(serde_json::from_value::<Action>(action).is_err(), "{zoom}");
+        }
+    }
+
+    #[test]
+    fn zooming_without_an_open_score_does_nothing() {
+        let (mut backend, _) = backend_from(saved_viewer(9, 1));
+        for action in ["zoomIn", "zoomOut"] {
+            let view = send(&mut backend, json!({ "type": action }));
+            assert_eq!(shown(&view), json!({ "score": null }), "{action}");
+        }
+    }
+
+    #[test]
+    fn each_score_keeps_its_zoom() {
+        let (mut backend, _) = backend();
+        send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        send(&mut backend, json!({ "type": "setZoom", "zoom": 150 }));
+        let view = send(&mut backend, json!({ "type": "openScore", "id": 2 }));
+        assert_eq!(zoom(&view), json!("wholePage"));
+        let view = send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        assert_eq!(zoom(&view), json!(150));
+    }
+
+    #[test]
+    fn the_saved_open_score_comes_back_at_its_zoom() {
+        let mut library = library_setup();
+        library
+            .library
+            .set_zoom(ScoreId(1), Zoom::FULL_WIDTH)
+            .unwrap();
+        let (backend, _) = backend_over(saved_viewer(1, 5), library);
+        assert_eq!(zoom(&backend.view()), json!(100));
     }
 
     #[test]

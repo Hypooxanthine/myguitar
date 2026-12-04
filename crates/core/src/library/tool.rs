@@ -14,6 +14,7 @@ use super::name::{InvalidName, TagName, Title};
 use super::order::Order;
 use super::score::{Fingerprint, Score, ScoreId, is_pdf};
 use super::selection::{SelectMode, Selection};
+use crate::viewer::Zoom;
 
 /// Why a change of the library was refused. Nothing changed.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -348,6 +349,15 @@ impl<F: Files> Library<F> {
             return self.score(id).map(|_| ());
         }
         self.change_score(id, |score| score.last_opened = Some(now))
+    }
+
+    /// Records how large the Viewer shows a score. A read-only library
+    /// zooms without recording; an unchanged zoom is not written again.
+    pub fn set_zoom(&mut self, id: ScoreId, zoom: Zoom) -> Result<()> {
+        if self.broken.is_some() || self.score(id)?.zoom == zoom {
+            return self.score(id).map(|_| ());
+        }
+        self.change_score(id, |score| score.zoom = zoom)
     }
 
     pub fn rename(&mut self, id: ScoreId, title: &str) -> Result<()> {
@@ -737,6 +747,7 @@ impl<F: Files> Library<F> {
                 tags: Vec::new(),
                 imported: now,
                 last_opened: None,
+                zoom: Zoom::WholePage,
                 source: item.source.clone(),
                 fingerprint,
             };
@@ -1072,6 +1083,55 @@ mod tests {
         library.broken = Some("damaged".into());
         assert_eq!(library.opened(layla, NOW), Ok(()));
         assert_eq!(library.score(layla).unwrap().last_opened, None);
+    }
+
+    #[test]
+    fn the_zoom_of_a_score_is_saved() {
+        let mut library = sample();
+        let layla = id_of(&library, "Layla");
+        assert_eq!(library.score(layla).unwrap().zoom, Zoom::WholePage);
+        assert!(!library.files().index.as_ref().unwrap().contains("zoom"));
+        library.set_zoom(layla, Zoom::Width(150)).unwrap();
+        let mut library = reopened(library);
+        assert_eq!(library.score(layla).unwrap().zoom, Zoom::Width(150));
+        let writes = library.files().index_writes;
+        library.set_zoom(layla, Zoom::Width(150)).unwrap();
+        assert_eq!(library.files().index_writes, writes, "unchanged");
+        assert_eq!(
+            library.set_zoom(ScoreId(99), Zoom::FULL_WIDTH),
+            Err(LibraryError::UnknownScore)
+        );
+    }
+
+    #[test]
+    fn a_missing_or_corrupt_zoom_reads_as_the_whole_page() {
+        for zoom in [
+            r#""#,
+            r#""zoom": 110,"#,
+            r#""zoom": "huge","#,
+            r#""zoom": null,"#,
+        ] {
+            let files = MemoryFiles {
+                index: Some(format!(
+                    r#"{{"version": 1, "nextId": 2, "scores": [{{"id": 1, "title": "Layla",
+                    "tags": [], "imported": 1, {zoom} "source": "C:/In/Layla.pdf",
+                    "fingerprint": "ab"}}]}}"#
+                )),
+                ..MemoryFiles::default()
+            };
+            let library = Library::open(files);
+            assert_eq!(library.broken(), None, "{zoom}");
+            assert_eq!(library.scores()[0].zoom, Zoom::WholePage, "{zoom}");
+        }
+    }
+
+    #[test]
+    fn a_read_only_library_zooms_without_recording() {
+        let mut library = sample();
+        let layla = id_of(&library, "Layla");
+        library.broken = Some("damaged".into());
+        assert_eq!(library.set_zoom(layla, Zoom::FULL_WIDTH), Ok(()));
+        assert_eq!(library.score(layla).unwrap().zoom, Zoom::WholePage);
     }
 
     #[test]
@@ -1748,6 +1808,7 @@ mod tests {
     fn reimport_replaces_the_content_and_keeps_the_rest() {
         let mut library = sample();
         let layla = id_of(&library, "Layla");
+        library.set_zoom(layla, Zoom::Width(200)).unwrap();
         library.files.add("C:/In/Layla.pdf", &pdf("layla v2"));
         reimport(&mut library, &["Layla"]).unwrap();
         assert_eq!(library.notice(), Some("“Layla” reimported"));
@@ -1755,6 +1816,7 @@ mod tests {
         let score = library.score(layla).unwrap();
         assert_eq!(score.fingerprint, Fingerprint::of(&pdf("layla v2")));
         assert_eq!(names(&score.tags), ["Blues", "Clapton"]);
+        assert_eq!(score.zoom, Zoom::Width(200));
         reimport(&mut library, &["Layla"]).unwrap();
         assert_eq!(library.notice(), Some("“Layla” is already up to date"));
         assert_eq!(selected_titles(&library), ["Layla"]);
