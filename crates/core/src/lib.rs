@@ -5,3 +5,4 @@
 
 pub mod library;
 pub mod metronome;
+pub mod viewer;
