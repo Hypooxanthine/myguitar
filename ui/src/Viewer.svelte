@@ -1,6 +1,6 @@
 <!-- The viewer: the Open score, one page at a time, at its Zoom. -->
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import { type Anchor, anchorAt, scrollToKeep } from "./anchor";
   import type { Action, ViewerView, Zoom } from "./backend";
   import {
@@ -15,6 +15,9 @@
   const SETTLE_MS = 150;
   /** The largest side the backend renders (`Size::MAX` in the core). */
   const MAX_SIDE = 4096;
+  /** The widest page a region is rendered from (`Region::MAX_PAGE_SIDE`
+   * in the core). */
+  const MAX_PAGE_SIDE = 32768;
   /** The largest Zoom, in percent of Full width (`Zoom::WIDTHS` in the
    * core). */
   const MAX_ZOOM = 300;
@@ -35,7 +38,27 @@
   /** The address of a page that failed to arrive. */
   let failed = $state<string | null>(null);
   let settling: ReturnType<typeof setTimeout> | undefined;
-  onDestroy(() => clearTimeout(settling));
+  /** Waits for the scrolling to settle before rendering the seen region. */
+  let scrolling: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => {
+    clearTimeout(settling);
+    clearTimeout(scrolling);
+  });
+
+  /** A sharp region of a page, placed over it in the area's content, in
+   * CSS pixels. `of` is the address of the whole page it refines. */
+  type Sharp = {
+    src: string;
+    of: string;
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  };
+  let sharp = $state<Sharp | null>(null);
+  let wantedSharp = $state<Sharp | null>(null);
+  /** The width in device pixels of the whole page shown. */
+  let shownPixels = 0;
 
   let area = $state<HTMLElement>();
   let pageImage = $state<HTMLImageElement>();
@@ -155,9 +178,56 @@
   });
 
   /** Shows a page that arrived; a new page shows from its top. */
-  function arrived(shot: Shot) {
+  async function arrived(shot: Shot, pixels: number) {
     if (shot.page !== shown?.page && area) area.scrollTop = 0;
     shown = shot;
+    shownPixels = pixels;
+    await tick();
+    refine();
+  }
+
+  /** Once the scrolling settles, renders the seen region sharp. */
+  function onscroll() {
+    clearTimeout(scrolling);
+    scrolling = setTimeout(refine, SETTLE_MS);
+  }
+
+  /** Asks for the part of the page in sight, rendered at the Zoom, when the
+   * whole page shown has fewer pixels than the Zoom needs. */
+  function refine() {
+    if (!area || !pageImage || !score || !wanted || pageWidth === null) return;
+    const ratio = window.devicePixelRatio;
+    const needed = Math.min(MAX_PAGE_SIDE, Math.round(pageWidth * ratio));
+    if (shownPixels >= needed) return;
+    const view = area.getBoundingClientRect();
+    const page = pageImage.getBoundingClientRect();
+    const left = Math.max(view.left, page.left);
+    const top = Math.max(view.top, page.top);
+    const right = Math.min(view.left + view.width, page.left + page.width);
+    const bottom = Math.min(view.top + view.height, page.top + page.height);
+    if (right <= left || bottom <= top) return;
+    // Device pixels of the page rendered `needed` wide, per CSS pixel.
+    const scale = needed / page.width;
+    const x = Math.floor((left - page.left) * scale);
+    const y = Math.floor((top - page.top) * scale);
+    const width = Math.min(
+      MAX_SIDE,
+      needed - x,
+      Math.ceil((right - left) * scale),
+    );
+    const height = Math.min(
+      MAX_SIDE,
+      MAX_PAGE_SIDE - y,
+      Math.ceil((bottom - top) * scale),
+    );
+    wantedSharp = {
+      src: `http://score.localhost/${score.id}/${score.page}?pageWidth=${needed}&left=${x}&top=${y}&width=${width}&height=${height}`,
+      of: wanted.src,
+      left: page.left - view.left + area.scrollLeft + x / scale,
+      top: page.top - view.top + area.scrollTop + y / scale,
+      width: width / scale,
+      height: height / scale,
+    };
   }
 
   /** Holding the middle button drags the page under the cursor; the
@@ -304,6 +374,7 @@
         class:panning={grab !== null}
         bind:this={area}
         {onmousedown}
+        {onscroll}
         {@attach measure}
         {@attach wheelZoom}
       >
@@ -317,13 +388,39 @@
             alt={shown.alt}
           />
         {/if}
+        {#if sharp && sharp.of === wanted?.src && shown?.src === wanted.src}
+          <img
+            class="region"
+            style:left="{sharp.left}px"
+            style:top="{sharp.top}px"
+            style:width="{sharp.width}px"
+            style:height="{sharp.height}px"
+            src={sharp.src}
+            alt=""
+          />
+        {/if}
+        {#if wantedSharp && wantedSharp.src !== sharp?.src}
+          <!-- Fetched out of sight; a failure keeps the page as it is. -->
+          <img
+            hidden
+            src={wantedSharp.src}
+            alt=""
+            onload={() => (sharp = wantedSharp)}
+            onerror={() => (wantedSharp = null)}
+          />
+        {/if}
         {#if wanted && wanted.src !== shown?.src}
           <!-- Fetched out of sight: the page shown stays until it arrives. -->
           <img
             hidden
             src={wanted.src}
             alt=""
-            onload={() => wanted && arrived(wanted)}
+            onload={(event) =>
+              wanted &&
+              arrived(
+                wanted,
+                (event.currentTarget as HTMLImageElement).naturalWidth,
+              )}
             onerror={() => (failed = wanted?.src ?? null)}
           />
           {#if failed === wanted.src}
@@ -411,6 +508,11 @@
     max-height: 100%;
     background: #fff;
     box-shadow: var(--shadow);
+  }
+
+  .region {
+    position: absolute;
+    pointer-events: none;
   }
 
   .page.wide {

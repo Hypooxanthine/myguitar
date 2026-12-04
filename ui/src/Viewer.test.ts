@@ -485,3 +485,101 @@ test("other buttons do not drag the page", async () => {
   await fireEvent.mouseUp(window, { button: 0 });
   expect([region.scrollLeft, region.scrollTop]).toEqual([0, 0]);
 });
+
+/** The sharp region shown over a zoomed page, if any. */
+function sharp(container: HTMLElement): HTMLImageElement | null {
+  return container.querySelector<HTMLImageElement>("img.region");
+}
+
+/** Scrolls the area to (`left`, `top`) and lets the scrolling settle. */
+async function scrollTo(region: HTMLElement, left: number, top: number) {
+  region.scrollLeft = left;
+  region.scrollTop = top;
+  await fireEvent.scroll(region);
+  vi.advanceTimersByTime(150);
+  flushSync();
+}
+
+test("a page zoomed past its render shows the seen region sharp", async () => {
+  vi.useFakeTimers();
+  const { container } = setup(openScoreView({ zoom: 300 }));
+  resize(400, 600);
+  await arrive(container);
+  const region = layOut(400, 600);
+  region.scrollLeft = 100;
+  await fireEvent.scroll(region);
+  expect(loading(container)).toBeNull();
+  await scrollTo(region, 100, 200);
+  expect(loading(container)).toHaveAttribute(
+    "src",
+    "http://score.localhost/1/3?pageWidth=1200&left=100&top=200&width=400&height=600",
+  );
+  expect(sharp(container)).toBeNull();
+  await arrive(container);
+  expect(sharp(container)).toHaveStyle({
+    left: "100px",
+    top: "200px",
+    width: "400px",
+    height: "600px",
+  });
+});
+
+test("a region is asked in device pixels, within the page", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("devicePixelRatio", 2);
+  const { container } = setup(openScoreView({ zoom: 200 }));
+  resize(400, 600);
+  await arrive(container);
+  // The page is 800 × 1200 CSS pixels: 1600 device pixels wide.
+  await scrollTo(layOut(400, 600), 400, 600);
+  expect(loading(container)).toHaveAttribute(
+    "src",
+    "http://score.localhost/1/3?pageWidth=1600&left=800&top=1200&width=800&height=1200",
+  );
+});
+
+test("the sharp region leaves with its zoom or its page", async () => {
+  vi.useFakeTimers();
+  const { container, show } = setup(openScoreView({ zoom: 300 }));
+  resize(400, 600);
+  await arrive(container);
+  await scrollTo(layOut(400, 600), 0, 0);
+  await arrive(container);
+  expect(sharp(container)).not.toBeNull();
+  await show(openScoreView({ zoom: 200 }));
+  expect(sharp(container)).toBeNull();
+  await show(openScoreView({ zoom: 300, page: 4 }));
+  expect(sharp(container)).toBeNull();
+  await show(openScoreView({ zoom: 300 }));
+  expect(sharp(container)).not.toBeNull();
+});
+
+test("a page rendered sharp enough asks for no region", async () => {
+  vi.useFakeTimers();
+  const { container } = setup(openScoreView({ zoom: 100 }));
+  resize(400, 600);
+  Object.defineProperty(loading(container)!, "naturalWidth", { value: 400 });
+  await arrive(container);
+  await scrollTo(layOut(400, 600), 0, 100);
+  expect(loading(container)).toBeNull();
+});
+
+test("the whole page asks for no region", async () => {
+  vi.useFakeTimers();
+  const { container } = setup();
+  resize(400, 600);
+  await arrive(container);
+  await scrollTo(layOut(400, 600), 0, 0);
+  expect(loading(container)).toBeNull();
+});
+
+test("a region that fails to arrive leaves the page as it is", async () => {
+  vi.useFakeTimers();
+  const { container } = setup(openScoreView({ zoom: 300 }));
+  resize(400, 600);
+  await arrive(container);
+  await scrollTo(layOut(400, 600), 0, 0);
+  await fireEvent.error(loading(container)!);
+  expect(sharp(container)).toBeNull();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});

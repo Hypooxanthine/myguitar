@@ -3,7 +3,7 @@
 use std::num::NonZeroU16;
 use std::path::Path;
 
-use super::{Page, Size};
+use super::{Page, Region, Size};
 
 /// Reads and renders PDF files.
 pub trait Pdf {
@@ -13,6 +13,11 @@ pub trait Pdf {
     /// Renders a page of `file` as large as fits in `size`, keeping its
     /// proportions.
     fn render(&self, file: &Path, page: Page, size: Size) -> Result<Image, PdfError>;
+
+    /// Renders `region` of a page of `file`, the page scaled to the region's
+    /// page width, keeping its proportions. What lies past the page is
+    /// white.
+    fn render_region(&self, file: &Path, page: Page, region: Region) -> Result<Image, PdfError>;
 }
 
 /// Why a PDF cannot be read or rendered.
@@ -48,6 +53,10 @@ impl Pdf for NullPdf {
     fn render(&self, _: &Path, _: Page, _: Size) -> Result<Image, PdfError> {
         Err(PdfError::Unreadable(self.reason.clone()))
     }
+
+    fn render_region(&self, _: &Path, _: Page, _: Region) -> Result<Image, PdfError> {
+        Err(PdfError::Unreadable(self.reason.clone()))
+    }
 }
 
 #[cfg(test)]
@@ -64,6 +73,11 @@ mod tests {
         let size = Size::new(10, 10).unwrap();
         assert_eq!(
             pdf.render(Path::new("a.pdf"), Page::FIRST, size),
+            Err(unreadable.clone())
+        );
+        let region = Region::new(10, 0, 0, size).unwrap();
+        assert_eq!(
+            pdf.render_region(Path::new("a.pdf"), Page::FIRST, region),
             Err(unreadable)
         );
     }

@@ -5,7 +5,7 @@ use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use super::{Image, Page, Pdf, PdfError, Size};
+use super::{Image, Page, Pdf, PdfError, Region, Size};
 
 /// PDFs known by their path: a page count, or why they cannot be read.
 /// Any other path is unreadable. Safe to share between threads, as the real
@@ -54,5 +54,10 @@ impl Pdf for FakePdf {
             height,
             rgba: vec![255; bytes],
         })
+    }
+
+    /// A white region of the region's size.
+    fn render_region(&self, file: &Path, page: Page, region: Region) -> Result<Image, PdfError> {
+        self.render(file, page, region.size())
     }
 }

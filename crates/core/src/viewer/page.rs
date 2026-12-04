@@ -58,6 +58,62 @@ impl Size {
     }
 }
 
+/// A part of a page rendered `page_width` pixels wide: `size` pixels from
+/// (`left`, `top`), so that a page too large to render whole can be
+/// rendered where it is seen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Region {
+    page_width: u32,
+    left: u32,
+    top: u32,
+    size: Size,
+}
+
+/// A region wider than its page, or past [`Region::MAX_PAGE_SIDE`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "a region lies within its page, at most {} pixels a side",
+    Region::MAX_PAGE_SIDE
+)]
+pub struct InvalidRegion;
+
+impl Region {
+    /// The largest page width, and how far down a region may reach, in
+    /// pixels: 300 % of Full width on an 8K screen. Only the region is
+    /// rendered, so this bounds coordinates, not memory.
+    pub const MAX_PAGE_SIDE: u32 = 32_768;
+
+    pub fn new(page_width: u32, left: u32, top: u32, size: Size) -> Result<Self, InvalidRegion> {
+        let right = left.checked_add(size.width()).ok_or(InvalidRegion)?;
+        let bottom = top.checked_add(size.height()).ok_or(InvalidRegion)?;
+        if page_width > Self::MAX_PAGE_SIDE || right > page_width || bottom > Self::MAX_PAGE_SIDE {
+            return Err(InvalidRegion);
+        }
+        Ok(Self {
+            page_width,
+            left,
+            top,
+            size,
+        })
+    }
+
+    pub fn page_width(self) -> u32 {
+        self.page_width
+    }
+
+    pub fn left(self) -> u32 {
+        self.left
+    }
+
+    pub fn top(self) -> u32 {
+        self.top
+    }
+
+    pub fn size(self) -> Size {
+        self.size
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -77,5 +133,43 @@ mod tests {
         assert_eq!(Size::new(100, Size::MAX + 1), Err(InvalidSize));
         let size = Size::new(Size::MAX, 1).unwrap();
         assert_eq!((size.width(), size.height()), (4096, 1));
+    }
+}
+
+#[cfg(test)]
+mod region_tests {
+    use super::*;
+
+    fn size(width: u32, height: u32) -> Size {
+        Size::new(width, height).unwrap()
+    }
+
+    #[test]
+    fn a_region_lies_within_its_page() {
+        let region = Region::new(9000, 5000, 20_000, size(4000, 3000)).unwrap();
+        assert_eq!(
+            (
+                region.page_width(),
+                region.left(),
+                region.top(),
+                region.size()
+            ),
+            (9000, 5000, 20_000, size(4000, 3000))
+        );
+        assert_eq!(
+            Region::new(9000, 5001, 0, size(4000, 10)),
+            Err(InvalidRegion)
+        );
+        let max = Region::MAX_PAGE_SIDE;
+        assert!(Region::new(max, max - 10, max - 10, size(10, 10)).is_ok());
+        assert_eq!(Region::new(max + 1, 0, 0, size(10, 10)), Err(InvalidRegion));
+        assert_eq!(
+            Region::new(max, 0, max - 9, size(10, 10)),
+            Err(InvalidRegion)
+        );
+        assert_eq!(
+            Region::new(max, u32::MAX, u32::MAX, size(10, 10)),
+            Err(InvalidRegion)
+        );
     }
 }

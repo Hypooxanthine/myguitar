@@ -10,7 +10,7 @@ mod zoom;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 
-pub use page::{InvalidPage, InvalidSize, Page, Size};
+pub use page::{InvalidPage, InvalidRegion, InvalidSize, Page, Region, Size};
 pub use pdf::{Image, NullPdf, Pdf, PdfError};
 pub use state::{Contents, OpenScore, Viewer};
 pub use zoom::{InvalidZoom, Zoom};
