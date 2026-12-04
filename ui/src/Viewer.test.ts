@@ -350,3 +350,138 @@ test("Ctrl+wheel does not zoom past the ends, the plain wheel never", async () =
   expect(scroll.defaultPrevented).toBe(false);
   expect(act).not.toHaveBeenCalled();
 });
+
+/** Lays the area out as a browser would, which jsdom does not: the area
+ * at the window's corner, `width` × `height`, scrollable; the page 1.5
+ * times as high as wide, at its CSS width or fit to the area, centred when
+ * narrower. Returns the area. */
+function layOut(width: number, height: number): HTMLElement {
+  const region = area();
+  for (const key of ["scrollLeft", "scrollTop"]) {
+    if (!Object.getOwnPropertyDescriptor(region, key)) {
+      Object.defineProperty(region, key, { value: 0, writable: true });
+    }
+  }
+  region.getBoundingClientRect = () =>
+    ({ left: 0, top: 0, width, height }) as DOMRect;
+  const page = screen.getByRole("img");
+  page.getBoundingClientRect = () => {
+    const shown = page.style.width
+      ? parseFloat(page.style.width)
+      : Math.min(width, height / 1.5);
+    const margin = Math.max(0, (width - shown) / 2);
+    return {
+      left: margin - region.scrollLeft,
+      top: -region.scrollTop,
+      width: shown,
+      height: shown * 1.5,
+    } as DOMRect;
+  };
+  return region;
+}
+
+test("the zoom buttons keep the centre of the view in place", async () => {
+  const { container, show, user } = setup(openScoreView({ zoom: 100 }));
+  resize(400, 600);
+  await arrive(container);
+  const region = layOut(400, 600);
+  region.scrollTop = 150;
+  await user.click(button("Zoom in"));
+  await show(openScoreView({ zoom: 200 }));
+  expect([region.scrollLeft, region.scrollTop]).toEqual([200, 600]);
+});
+
+test("Ctrl+wheel keeps the point under the cursor in place", async () => {
+  const { container, show } = setup(openScoreView({ zoom: 100 }));
+  resize(400, 600);
+  await arrive(container);
+  const region = layOut(400, 600);
+  await fireEvent.wheel(region, {
+    deltaY: -100,
+    ctrlKey: true,
+    clientX: 100,
+    clientY: 60,
+  });
+  await show(openScoreView({ zoom: 200 }));
+  expect([region.scrollLeft, region.scrollTop]).toEqual([100, 60]);
+});
+
+test("a zoom that does not come keeps the view where it is", async () => {
+  const { container, show, user } = setup(openScoreView({ zoom: 100 }));
+  resize(400, 600);
+  await arrive(container);
+  const region = layOut(400, 600);
+  await user.click(button("Zoom in"));
+  await show(openScoreView({ zoom: 100, page: 4 }));
+  expect([region.scrollLeft, region.scrollTop]).toEqual([0, 0]);
+});
+
+test("turning a page shows the top of the new one, at the same left", async () => {
+  const { container, show } = setup(openScoreView({ zoom: 200 }));
+  resize(400, 600);
+  await arrive(container);
+  const region = layOut(400, 600);
+  region.scrollLeft = 120;
+  region.scrollTop = 500;
+  await show(openScoreView({ zoom: 200, page: 4 }));
+  expect(region.scrollTop).toBe(500);
+  await arrive(container);
+  expect([region.scrollLeft, region.scrollTop]).toEqual([120, 0]);
+});
+
+test("a resize keeps the centre of the view in place", async () => {
+  vi.useFakeTimers();
+  const { container } = setup(openScoreView({ zoom: 100 }));
+  resize(400, 600);
+  await arrive(container);
+  const region = layOut(400, 600);
+  region.scrollTop = 150;
+  layOut(800, 600);
+  resize(800, 600);
+  vi.advanceTimersByTime(150);
+  flushSync();
+  expect([region.scrollLeft, region.scrollTop]).toEqual([0, 600]);
+});
+
+test("holding the middle button drags the page under the cursor", async () => {
+  const { container } = setup(openScoreView({ zoom: 200 }));
+  resize(400, 600);
+  await arrive(container);
+  const region = layOut(400, 600);
+  region.scrollLeft = 100;
+  region.scrollTop = 100;
+  const press = new MouseEvent("mousedown", {
+    button: 1,
+    clientX: 200,
+    clientY: 200,
+    cancelable: true,
+    bubbles: true,
+  });
+  region.dispatchEvent(press);
+  flushSync();
+  expect(press.defaultPrevented).toBe(true);
+  expect(region).toHaveClass("panning");
+  await fireEvent.mouseMove(window, { clientX: 150, clientY: 260 });
+  expect([region.scrollLeft, region.scrollTop]).toEqual([150, 40]);
+  await fireEvent.mouseUp(window, { button: 1 });
+  expect(region).not.toHaveClass("panning");
+  await fireEvent.mouseMove(window, { clientX: 0, clientY: 0 });
+  expect([region.scrollLeft, region.scrollTop]).toEqual([150, 40]);
+});
+
+test("other buttons do not drag the page", async () => {
+  const { container } = setup(openScoreView({ zoom: 200 }));
+  resize(400, 600);
+  await arrive(container);
+  const region = layOut(400, 600);
+  const press = new MouseEvent("mousedown", {
+    button: 0,
+    cancelable: true,
+    bubbles: true,
+  });
+  region.dispatchEvent(press);
+  expect(press.defaultPrevented).toBe(false);
+  await fireEvent.mouseMove(window, { clientX: 150, clientY: 260 });
+  await fireEvent.mouseUp(window, { button: 0 });
+  expect([region.scrollLeft, region.scrollTop]).toEqual([0, 0]);
+});

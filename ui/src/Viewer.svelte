@@ -1,6 +1,7 @@
 <!-- The viewer: the Open score, one page at a time, at its Zoom. -->
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
+  import { type Anchor, anchorAt, scrollToKeep } from "./anchor";
   import type { Action, ViewerView, Zoom } from "./backend";
   import {
     type PageCommand,
@@ -24,8 +25,9 @@
   let { view, act }: { view: ViewerView; act: (action: Action) => void } =
     $props();
 
-  /** A rendered page: where to get it and what it shows. */
-  type Shot = { src: string; alt: string };
+  /** A rendered page: where to get it and what it shows. `page` names the
+   * page whatever its size. */
+  type Shot = { src: string; alt: string; page: string };
 
   /** The area's size in CSS pixels, once known and settled. */
   let size = $state<{ width: number; height: number } | null>(null);
@@ -34,6 +36,18 @@
   let failed = $state<string | null>(null);
   let settling: ReturnType<typeof setTimeout> | undefined;
   onDestroy(() => clearTimeout(settling));
+
+  let area = $state<HTMLElement>();
+  let pageImage = $state<HTMLImageElement>();
+  /** The point of the page to keep in place once its size changes. */
+  let anchor: Anchor | null = null;
+  /** Where the middle button started dragging the page, if it is. */
+  let grab = $state<{
+    x: number;
+    y: number;
+    left: number;
+    top: number;
+  } | null>(null);
 
   let score = $derived(view.score);
   /** Null without a readable open score. */
@@ -56,6 +70,7 @@
     return {
       src: `http://score.localhost/${score.id}/${score.page}?width=${width}&height=${height}`,
       alt: `${score.title}, page ${score.page} of ${pages}`,
+      page: `${score.id}/${score.page}`,
     };
   });
 
@@ -71,9 +86,18 @@
       const { width, height } = entry.contentRect;
       if (width <= 0 || height <= 0) return;
       const next = { width, height };
+      if (size === null) {
+        size = next;
+        return;
+      }
+      // The centre of the view is kept from the start of a resize.
+      const centre = settling === undefined ? holdAt(centreOf()) : anchor;
       clearTimeout(settling);
-      if (size === null) size = next;
-      else settling = setTimeout(() => (size = next), SETTLE_MS);
+      settling = setTimeout(() => {
+        settling = undefined;
+        anchor = centre && { ...centre, ...centreOf() };
+        size = next;
+      }, SETTLE_MS);
     });
     observer.observe(area);
     return () => observer.disconnect();
@@ -92,8 +116,67 @@
     return zoom !== "wholePage";
   }
 
-  function zoomBy(command: ZoomCommand) {
-    if (zoomable(command)) act(command);
+  /** The centre of the area, in window coordinates. */
+  function centreOf(): { x: number; y: number } {
+    const box = area!.getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  }
+
+  /** The share of the page under `point`, if a page is shown. */
+  function holdAt(point: { x: number; y: number }): Anchor | null {
+    if (!pageImage) return null;
+    return anchorAt(pageImage.getBoundingClientRect(), point.x, point.y);
+  }
+
+  /** Asks for a zoom, keeping the page under `point` (by default the
+   * centre of the view) in place once it comes. */
+  function zoomTo(
+    command: ZoomCommand | { type: "setZoom"; zoom: Zoom },
+    point = area && centreOf(),
+  ) {
+    anchor = point ? holdAt(point) : null;
+    act(command);
+  }
+
+  function zoomBy(command: ZoomCommand, point?: { x: number; y: number }) {
+    if (zoomable(command)) zoomTo(command, point);
+  }
+
+  // Once the page has its new width, scroll its anchor back in place.
+  $effect(() => {
+    void pageWidth;
+    untrack(() => {
+      if (!anchor || !area || !pageImage) return;
+      const by = scrollToKeep(pageImage.getBoundingClientRect(), anchor);
+      area.scrollLeft += by.left;
+      area.scrollTop += by.top;
+      anchor = null;
+    });
+  });
+
+  /** Shows a page that arrived; a new page shows from its top. */
+  function arrived(shot: Shot) {
+    if (shot.page !== shown?.page && area) area.scrollTop = 0;
+    shown = shot;
+  }
+
+  /** Holding the middle button drags the page under the cursor; the
+   * WebView's own autoscroll never starts. */
+  function onmousedown(event: MouseEvent) {
+    if (event.button !== 1) return;
+    event.preventDefault();
+    const { scrollLeft: left, scrollTop: top } = area!;
+    grab = { x: event.clientX, y: event.clientY, left, top };
+  }
+
+  function onmousemove(event: MouseEvent) {
+    if (!grab) return;
+    area!.scrollLeft = grab.left - (event.clientX - grab.x);
+    area!.scrollTop = grab.top - (event.clientY - grab.y);
+  }
+
+  function onmouseup(event: MouseEvent) {
+    if (event.button === 1) grab = null;
   }
 
   /** A shortcut acts as a click on its button: same action, and nothing
@@ -122,7 +205,10 @@
       event.preventDefault();
       distance += event.deltaY;
       if (Math.abs(distance) < WHEEL_STEP) return;
-      zoomBy({ type: distance < 0 ? "zoomIn" : "zoomOut" });
+      zoomBy(
+        { type: distance < 0 ? "zoomIn" : "zoomOut" },
+        { x: event.clientX, y: event.clientY },
+      );
       distance = 0;
     };
     area.addEventListener("wheel", onwheel, { passive: false });
@@ -137,7 +223,7 @@
   ];
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} {onmousemove} {onmouseup} />
 
 <section class="viewer" aria-label="Viewer">
   {#if !score}
@@ -150,13 +236,13 @@
         <div class="zoom">
           <button
             aria-pressed={zoom === "wholePage"}
-            onclick={() => act({ type: "setZoom", zoom: "wholePage" })}
+            onclick={() => zoomTo({ type: "setZoom", zoom: "wholePage" })}
           >
             Whole page
           </button>
           <button
             aria-pressed={zoom === 100}
-            onclick={() => act({ type: "setZoom", zoom: 100 })}
+            onclick={() => zoomTo({ type: "setZoom", zoom: 100 })}
           >
             Full width
           </button>
@@ -164,7 +250,7 @@
             aria-label="Zoom out"
             title="Zoom out (Ctrl+minus)"
             disabled={!zoomable({ type: "zoomOut" })}
-            onclick={() => act({ type: "zoomOut" })}
+            onclick={() => zoomBy({ type: "zoomOut" })}
           >
             −
           </button>
@@ -175,7 +261,7 @@
             aria-label="Zoom in"
             title="Zoom in (Ctrl+plus)"
             disabled={!zoomable({ type: "zoomIn" })}
-            onclick={() => act({ type: "zoomIn" })}
+            onclick={() => zoomBy({ type: "zoomIn" })}
           >
             +
           </button>
@@ -207,18 +293,23 @@
         This score cannot be shown: {score.problem}
       </p>
     {:else}
-      <!-- Focusable, so that the keyboard can scroll a zoomed page. -->
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <!-- Focusable, so that the keyboard can scroll a zoomed page; the
+           middle button drag is a mouse shortcut for the same scrolling. -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
       <div
         class="area"
         role="region"
         aria-label="Page"
         tabindex="0"
+        class:panning={grab !== null}
+        bind:this={area}
+        {onmousedown}
         {@attach measure}
         {@attach wheelZoom}
       >
         {#if shown}
           <img
+            bind:this={pageImage}
             class="page"
             class:wide={pageWidth !== null}
             style:width={pageWidth === null ? null : `${pageWidth}px`}
@@ -232,7 +323,7 @@
             hidden
             src={wanted.src}
             alt=""
-            onload={() => (shown = wanted)}
+            onload={() => wanted && arrived(wanted)}
             onerror={() => (failed = wanted?.src ?? null)}
           />
           {#if failed === wanted.src}
@@ -308,6 +399,10 @@
     display: grid;
     overflow: auto;
     scrollbar-gutter: stable;
+  }
+
+  .area.panning {
+    cursor: grabbing;
   }
 
   .page {
