@@ -8,8 +8,9 @@
 - Single user, local data, no synchronization.
 - Hardware: acoustic guitar, stand microphone, wired listening.
 - Done: the metronome.
-- In progress: the score library (import, tags, filter; scores open in the default PDF application for now). Scores stay opaque PDFs: no conversion to an internal format (see `docs/adr/0004-library-owns-copies-of-scores.md`).
-- Later: the score viewer inside myguitar, PDF sheet compaction, image to PDF conversion, microphone listening. Do not implement any of these yet.
+- In progress: the score library (import, tags, filter). Scores stay opaque PDFs: no conversion to an internal format (see `docs/adr/0004-library-owns-copies-of-scores.md`).
+- In progress: the score viewer inside myguitar, page by page only (issue #1, `docs/adr/0005-scores-rendered-by-pdfium-in-the-backend.md`).
+- Later: zoom and scrolling in the viewer, PDF sheet compaction, image to PDF conversion, microphone listening. Do not implement any of these yet.
 
 ## Technical
 
@@ -18,6 +19,7 @@
 - Cargo workspace, one executable, plus the web UI:
   - `crates/core`: pure domain logic, one module per tool. Side effects go through traits defined here.
   - `crates/audio`: sound output.
+  - `crates/pdf`: PDF reading and page rendering with PDFium.
   - `crates/app`: Tauri backend: one `dispatch` command (UI `Action` in, `View` out) and persistence, no domain rules.
   - `ui/`: Svelte UI, built by Vite (`package.json` and configs at the root). It only sends actions and shows views.
 
@@ -32,7 +34,7 @@
 ## Quality
 
 - Work test-first (TDD) whenever possible.
-- Line coverage: 95% minimum. Only startup and hardware glue is excluded (`app/src/main.rs`, `audio/src/output.rs`, `ui/src/main.ts`, `ui/src/platform.ts`): keep it thin.
+- Line coverage: 95% minimum. Only startup and hardware glue is excluded (`app/src/main.rs`, `audio/src/output.rs`, `pdf/src/binding.rs`, `ui/src/main.ts`, `ui/src/platform.ts`): keep it thin.
 - Rust unit tests sit next to the code (`#[cfg(test)]`). UI tests (`ui/src/*.test.ts`) use Vitest and Testing Library: drive components by accessible role and name, with a fake `send`.
 - Never sacrifice input validation, error handling, security or accessibility.
 

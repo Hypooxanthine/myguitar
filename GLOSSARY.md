@@ -74,3 +74,11 @@ _Avoid_: last used, recent
 **Order**:
 How the **Library** sorts the **Shown scores**: by title from A to Z, or by **Last opened**, most recent first, then the never opened ones by title. Unlike the **Filter**, it never hides a **Score**.
 _Avoid_: sort, filter
+
+**Viewer**:
+The **Tool** that shows a **Score** inside myguitar, one page at a time.
+_Avoid_: reader, stand, player
+
+**Open score**:
+The one **Score** the **Viewer** shows, opened from the **Library**. Opening it again keeps its page; opening another **Score** starts at the first page. It stays open across restarts, until another **Score** replaces it or it leaves the **Library**.
+_Avoid_: current score, active score
