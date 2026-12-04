@@ -1,0 +1,15 @@
+[package]
+name = "myguitar-pdf"
+description = "Reads and renders the PDF of Scores with PDFium."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+myguitar-core.workspace = true
+# The PDFium API feature must match the release in scripts/fetch-pdfium.ps1.
+pdfium-render = { version = "0.9.6", default-features = false, features = ["pdfium_8125", "thread_safe"] }
+
+[lints]
+workspace = true

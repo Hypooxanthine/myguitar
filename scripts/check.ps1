@@ -5,8 +5,12 @@
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
 
-# Hardware glue, not unit-testable: window startup and audio device setup.
-$excluded = 'crates[\\/](app[\\/]src[\\/]main\.rs|audio[\\/]src[\\/]output\.rs)$'
+# Hardware glue, not unit-testable: window startup, audio device setup and
+# loading the PDFium DLL.
+$excluded = 'crates[\\/](app[\\/]src[\\/]main\.rs|audio[\\/]src[\\/]output\.rs|pdf[\\/]src[\\/]binding\.rs)$'
+
+# The PDF tests render with the real PDFium.
+& (Join-Path $PSScriptRoot "fetch-pdfium.ps1")
 
 $steps = @(
     @("cargo", "fmt", "--all", "--check"),

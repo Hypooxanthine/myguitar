@@ -5,3 +5,4 @@ node_modules/
 /ui/dist
 /coverage
 /crates/app/gen
+/pdfium
