@@ -564,6 +564,14 @@ test("a page rendered sharp enough asks for no region", async () => {
   expect(loading(container)).toBeNull();
 });
 
+test("only a zoomed page can scroll", async () => {
+  const { show } = setup();
+  expect(area()).toHaveClass("fit");
+  resize(400, 600);
+  await show(openScoreView({ zoom: 100 }));
+  expect(area()).not.toHaveClass("fit");
+});
+
 test("the whole page asks for no region", async () => {
   vi.useFakeTimers();
   const { container } = setup();
