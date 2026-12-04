@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use myguitar_core::library::{
-    Files, Library, LibraryError, Match, Problem, Progress, ScoreId, SelectMode, Status, TagName,
+    Files, Library, LibraryError, Match, Order, Problem, Progress, ScoreId, SelectMode, Status,
+    TagName,
 };
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +35,9 @@ pub enum LibraryAction {
         mode: Match,
     },
     ClearTags,
+    SetOrder {
+        order: Order,
+    },
     /// A click on a score, with or without Ctrl and Shift.
     Select {
         id: u64,
@@ -113,12 +117,14 @@ pub fn apply<F: Files>(
         A::ToggleTag { tag } => library.toggle_tag(&tag)?,
         A::SetMatch { mode } => library.set_match(mode),
         A::ClearTags => library.clear_tags(),
+        A::SetOrder { order } => library.set_order(order),
         A::Select { id, mode } => library.select(ScoreId(id), mode)?,
         A::SelectAll => library.select_all(),
         A::ClearSelection => library.clear_selection(),
         A::OpenScore { id } => {
             let path = library.path_of(ScoreId(id))?;
             desktop.open(&path).map_err(LibraryFailure::Desktop)?;
+            library.opened(ScoreId(id), unix_now())?;
         }
         A::RevealSource { id } => {
             let source = library.source_of(ScoreId(id))?;
@@ -171,11 +177,12 @@ pub struct LibraryView {
     pub broken: Option<String>,
     pub search: String,
     pub mode: Match,
+    pub order: Order,
     /// Every tag, sorted.
     pub tags: Vec<TagView>,
     /// How many scores the library holds.
     pub total: usize,
-    /// The scores the filter lets through, sorted by title.
+    /// The scores the filter lets through, sorted by the order.
     pub scores: Vec<ScoreView>,
     /// The outcome of the last import or reimport.
     pub notice: Option<String>,
@@ -268,6 +275,7 @@ pub fn view<F: Files>(library: &Library<F>, location: &str) -> LibraryView {
         broken: library.broken().map(str::to_owned),
         search: filter.search.clone(),
         mode: filter.mode,
+        order: library.order(),
         tags: library
             .tag_counts()
             .into_iter()
@@ -413,6 +421,7 @@ pub(crate) mod tests {
                 "broken": null,
                 "search": "lay",
                 "mode": "any",
+                "order": "title",
                 "tags": [
                     { "name": "Blues", "count": 1, "selected": false },
                     { "name": "Clapton", "count": 1, "selected": true },
@@ -672,6 +681,36 @@ pub(crate) mod tests {
             ),
             Err(LibraryError::UnknownScore.into())
         );
+    }
+
+    #[test]
+    fn a_score_opened_comes_first_in_the_last_opened_order() {
+        let mut library = sample();
+        let ids = |library: &Library<MemoryFiles>| -> Vec<u64> {
+            view(library, "").scores.iter().map(|s| s.id).collect()
+        };
+        act(
+            &mut library,
+            json!({ "type": "setOrder", "order": "lastOpened" }),
+        )
+        .unwrap();
+        assert_eq!(view(&library, "").order, Order::LastOpened);
+        assert_eq!(ids(&library), [2, 1], "never opened: by title");
+        let refusing = RecordingDesktop {
+            refuse: true,
+            ..RecordingDesktop::default()
+        };
+        let open = |id| LibraryAction::OpenScore { id };
+        assert!(apply(&mut library, &refusing, open(1), &mut |_| {}).is_err());
+        assert_eq!(ids(&library), [2, 1], "a failed opening does not count");
+        act(&mut library, json!({ "type": "openScore", "id": 1 })).unwrap();
+        assert_eq!(ids(&library), [1, 2]);
+        act(
+            &mut library,
+            json!({ "type": "setOrder", "order": "title" }),
+        )
+        .unwrap();
+        assert_eq!(ids(&library), [2, 1]);
     }
 
     #[test]

@@ -53,6 +53,10 @@ pub struct Score {
     pub tags: Vec<TagName>,
     /// When it was imported, in seconds since 1970-01-01 UTC.
     pub imported: u64,
+    /// When it was last opened from myguitar, in seconds since 1970-01-01
+    /// UTC; `None` if never. Absent from indexes written before it existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_opened: Option<u64>,
     /// The file it was imported from.
     pub source: PathBuf,
     pub fingerprint: Fingerprint,
@@ -87,6 +91,7 @@ pub(crate) mod tests {
             title: Title::new(title).unwrap(),
             tags: Vec::new(),
             imported: 1_700_000_000,
+            last_opened: None,
             source: PathBuf::from(format!("C:/scores/{title}.pdf")),
             fingerprint: Fingerprint::of(&id.to_le_bytes()),
         };

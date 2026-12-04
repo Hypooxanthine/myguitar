@@ -1,11 +1,12 @@
 <!-- The library: import, filter by search and tags, select scores and act
      on them. -->
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import type {
     LibraryAction,
     LibraryView,
     Match,
+    Order,
     ScoreView,
     SelectMode,
     TagView,
@@ -146,7 +147,7 @@
         label: "Open",
         shortcut: "Enter",
         ...one,
-        onselect: () => act({ type: "openScore", id: score.id }),
+        onselect: () => openScore(score),
       },
       {
         label: "Rename",
@@ -243,6 +244,14 @@
     list?.querySelector<HTMLElement>(`[data-id="${score.id}"]`)?.focus();
   }
 
+  /** Opens a score. In the last opened order it moves to the top: the
+   * focus follows it, as the page may drop the focus of a moved element. */
+  async function openScore(score: ScoreView) {
+    await act({ type: "openScore", id: score.id });
+    await tick();
+    focusScore(score);
+  }
+
   /** The keys of a multiple-selection list, as in the file explorer. */
   function onListKey(event: KeyboardEvent) {
     const scores = view.scores;
@@ -267,7 +276,7 @@
     } else if (event.key === "Escape" && selectedCount > 0) {
       act({ type: "clearSelection" });
     } else if (event.key === "Enter" && single) {
-      act({ type: "openScore", id: current.id });
+      openScore(current);
     } else if (event.key === "F2" && single && !readOnly) {
       openRename(current);
     } else if (event.key === "Delete" && selectedCount > 0 && !readOnly) {
@@ -420,6 +429,20 @@
       <div class="toolbar">
         {#if view.total > 0}
           <p class="summary">{view.scores.length} of {view.total} scores</p>
+          <label class="order">
+            Order
+            <select
+              value={view.order}
+              onchange={(event) =>
+                act({
+                  type: "setOrder",
+                  order: event.currentTarget.value as Order,
+                })}
+            >
+              <option value="title">Title</option>
+              <option value="lastOpened">Last opened</option>
+            </select>
+          </label>
         {/if}
         <button
           class="primary"
@@ -464,7 +487,7 @@
               data-id={score.id}
               onfocus={() => (focused = score.id)}
               onclick={(event) => onScoreClick(event, score)}
-              ondblclick={() => act({ type: "openScore", id: score.id })}
+              ondblclick={() => openScore(score)}
               oncontextmenu={(event) => onScoreMenu(event, score)}
             >
               <span class="title" id="score-{score.id}">
@@ -782,6 +805,13 @@
 
   .summary {
     margin: 0 auto 0 0;
+    font-size: 0.85rem;
+  }
+
+  .order {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     font-size: 0.85rem;
   }
 

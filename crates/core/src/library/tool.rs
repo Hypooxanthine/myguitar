@@ -11,6 +11,7 @@ use super::files::Files;
 use super::filter::{Filter, Match, TagCount};
 use super::import::{Candidate, Plan, Problem, Progress, Status};
 use super::name::{InvalidName, TagName, Title};
+use super::order::Order;
 use super::score::{Fingerprint, Score, ScoreId, is_pdf};
 use super::selection::{SelectMode, Selection};
 
@@ -79,6 +80,7 @@ pub struct Library<F> {
     broken: Option<String>,
     missing: HashSet<ScoreId>,
     filter: Filter,
+    order: Order,
     selection: Selection,
     plan: Option<Plan>,
     merge: Option<Merge>,
@@ -96,6 +98,7 @@ impl<F: Files> Library<F> {
             broken: None,
             missing: HashSet::new(),
             filter: Filter::default(),
+            order: Order::default(),
             selection: Selection::default(),
             plan: None,
             merge: None,
@@ -148,9 +151,15 @@ impl<F: Files> Library<F> {
         &self.filter
     }
 
-    /// The scores the filter lets through, sorted by title.
+    pub fn order(&self) -> Order {
+        self.order
+    }
+
+    /// The scores the filter lets through, sorted by the order.
     pub fn shown(&self) -> Vec<&Score> {
-        self.filter.apply(&self.scores)
+        let mut shown = self.filter.apply(&self.scores);
+        self.order.sort(&mut shown);
+        shown
     }
 
     fn shown_ids(&self) -> Vec<ScoreId> {
@@ -287,6 +296,13 @@ impl<F: Files> Library<F> {
         self.keep_shown();
     }
 
+    // Order.
+
+    /// Never hides a score: the selection stays as it is.
+    pub fn set_order(&mut self, order: Order) {
+        self.order = order;
+    }
+
     // Selection.
 
     /// A hidden score is never selected: the user acts only on what they see.
@@ -323,6 +339,15 @@ impl<F: Files> Library<F> {
             change(score);
         }
         self.save(scores, self.next_id)
+    }
+
+    /// Records that a score was just opened from myguitar, at `now`. A
+    /// read-only library still opens scores, without recording them.
+    pub fn opened(&mut self, id: ScoreId, now: u64) -> Result<()> {
+        if self.broken.is_some() {
+            return self.score(id).map(|_| ());
+        }
+        self.change_score(id, |score| score.last_opened = Some(now))
     }
 
     pub fn rename(&mut self, id: ScoreId, title: &str) -> Result<()> {
@@ -711,6 +736,7 @@ impl<F: Files> Library<F> {
                 title: item.title.clone(),
                 tags: Vec::new(),
                 imported: now,
+                last_opened: None,
                 source: item.source.clone(),
                 fingerprint,
             };
@@ -1006,6 +1032,67 @@ mod tests {
             library.path_of(ScoreId(99)),
             Err(LibraryError::UnknownScore)
         );
+    }
+
+    #[test]
+    fn opening_a_score_is_saved_as_its_last_opened() {
+        let mut library = sample();
+        let layla = id_of(&library, "Layla");
+        assert_eq!(library.score(layla).unwrap().last_opened, None);
+        library.opened(layla, NOW + 5).unwrap();
+        let library = reopened(library);
+        assert_eq!(library.score(layla).unwrap().last_opened, Some(NOW + 5));
+        let mut library = library;
+        assert_eq!(
+            library.opened(ScoreId(99), NOW),
+            Err(LibraryError::UnknownScore)
+        );
+    }
+
+    #[test]
+    fn an_index_without_last_opened_still_loads() {
+        let files = MemoryFiles {
+            index: Some(
+                r#"{"version": 1, "nextId": 2, "scores": [{"id": 1, "title": "Layla",
+                "tags": [], "imported": 1, "source": "C:/In/Layla.pdf",
+                "fingerprint": "ab"}]}"#
+                    .into(),
+            ),
+            ..MemoryFiles::default()
+        };
+        let library = Library::open(files);
+        assert_eq!(library.broken(), None);
+        assert_eq!(library.scores()[0].last_opened, None);
+    }
+
+    #[test]
+    fn a_read_only_library_opens_scores_without_recording_them() {
+        let mut library = sample();
+        let layla = id_of(&library, "Layla");
+        library.broken = Some("damaged".into());
+        assert_eq!(library.opened(layla, NOW), Ok(()));
+        assert_eq!(library.score(layla).unwrap().last_opened, None);
+    }
+
+    #[test]
+    fn the_order_sorts_the_shown_scores() {
+        let mut library = sample();
+        assert_eq!(library.order(), Order::Title);
+        library.opened(id_of(&library, "Tears"), NOW + 1).unwrap();
+        library.opened(id_of(&library, "Layla"), NOW + 2).unwrap();
+        library.set_order(Order::LastOpened);
+        assert_eq!(titles(&library), ["Layla", "Tears", "Blackbird"]);
+        library.opened(id_of(&library, "Tears"), NOW + 3).unwrap();
+        assert_eq!(titles(&library), ["Tears", "Layla", "Blackbird"]);
+        library.toggle_tag("Folk").unwrap();
+        assert_eq!(titles(&library), ["Tears", "Blackbird"]);
+        select(&mut library, &["Blackbird", "Tears"]);
+        assert_eq!(
+            library.selected(),
+            [id_of(&library, "Tears"), id_of(&library, "Blackbird")]
+        );
+        library.set_order(Order::Title);
+        assert_eq!(titles(&library), ["Blackbird", "Tears"]);
     }
 
     #[test]

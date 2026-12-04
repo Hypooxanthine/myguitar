@@ -66,3 +66,11 @@ The title search and the selected **Tags** that decide which **Scores** the **Li
 **Shown score**:
 A **Score** that matches the **Filter**.
 _Avoid_: visible score, filtered score
+
+**Last opened**:
+The last moment a **Score** was opened from myguitar. Opening it outside myguitar does not count, nor does renaming, tagging or **Reimport**. A **Score** never opened from myguitar has none.
+_Avoid_: last used, recent
+
+**Order**:
+How the **Library** sorts the **Shown scores**: by title from A to Z, or by **Last opened**, most recent first, then the never opened ones by title. Unlike the **Filter**, it never hides a **Score**.
+_Avoid_: sort, filter

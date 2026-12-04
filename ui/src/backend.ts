@@ -5,6 +5,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 export type ToolId = "metronome" | "library";
 /** How the selected tags combine: every one, or at least one. */
 export type Match = "all" | "any";
+export type Order = "title" | "lastOpened";
 export type Subdivision = "Off" | "Two" | "Three" | "Four";
 /** How a click changes the selection: alone, with Ctrl, Shift, or both. */
 export type SelectMode = "replace" | "toggle" | "range" | "addRange";
@@ -29,6 +30,7 @@ export type LibraryAction =
   | { type: "toggleTag"; tag: string }
   | { type: "setMatch"; mode: Match }
   | { type: "clearTags" }
+  | { type: "setOrder"; order: Order }
   | { type: "select"; id: number; mode: SelectMode }
   | { type: "selectAll" }
   | { type: "clearSelection" }
@@ -117,9 +119,10 @@ export interface LibraryView {
   broken: string | null;
   search: string;
   mode: Match;
+  order: Order;
   tags: TagView[];
   total: number;
-  /** The scores the filter lets through, sorted by title. */
+  /** The scores the filter lets through, sorted by the order. */
   scores: ScoreView[];
   notice: string | null;
   merge: { from: string; into: string } | null;

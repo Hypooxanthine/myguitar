@@ -210,6 +210,37 @@ test("the outcome of an import is shown until dismissed", async () => {
   expect(act).toHaveBeenCalledWith({ type: "dismissNotice" });
 });
 
+test("the order sorts the list by title or by last opened", async () => {
+  const { act, user, show } = setup();
+  const order = screen.getByRole("combobox", { name: "Order" });
+  expect(order).toHaveValue("title");
+  await user.selectOptions(order, "Last opened");
+  expect(act).toHaveBeenLastCalledWith({
+    type: "setOrder",
+    order: "lastOpened",
+  });
+  show(libraryView({ order: "lastOpened" }));
+  expect(order).toHaveValue("lastOpened");
+});
+
+test("an opened score keeps the focus when it moves to the top", async () => {
+  const { act, user, show } = setup(libraryView({ order: "lastOpened" }));
+  const layla = score();
+  const tears = score({ id: 2, title: "Tears in Heaven" });
+  act.mockImplementation(async () => {
+    show(libraryView({ order: "lastOpened", scores: [tears, layla] }));
+    // A browser may blur a focused element moved in the page; jsdom does not.
+    (document.activeElement as HTMLElement).blur();
+  });
+  title("Tears in Heaven").focus();
+  await user.keyboard("{Enter}");
+  expect(act).toHaveBeenCalledWith({ type: "openScore", id: 2 });
+  expect(within(list()).getAllByRole("option")[0]).toBe(
+    title("Tears in Heaven"),
+  );
+  expect(title("Tears in Heaven")).toHaveFocus();
+});
+
 test("a score opens on double-click or Enter, not on a single click", async () => {
   const { act, user } = setup();
   await user.click(title("Layla"));
