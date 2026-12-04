@@ -114,8 +114,6 @@ pub enum Action {
     SetZoom {
         zoom: Zoom,
     },
-    ZoomIn,
-    ZoomOut,
     /// Any other type: a library action.
     #[serde(untagged)]
     Library(LibraryAction),
@@ -267,9 +265,7 @@ impl<P: Player, F: Files> Backend<P, F> {
             Action::PreviousPage => self.viewer.previous(),
             Action::NextPage => self.viewer.next(),
             Action::LastPage => self.viewer.last(),
-            Action::SetZoom { zoom } => self.zoom(|viewer| viewer.set_zoom(zoom))?,
-            Action::ZoomIn => self.zoom(Viewer::zoom_in)?,
-            Action::ZoomOut => self.zoom(Viewer::zoom_out)?,
+            Action::SetZoom { zoom } => self.set_zoom(zoom)?,
             Action::Library(action) => {
                 let reimport = action == LibraryAction::ReimportSelected;
                 let LibrarySetup {
@@ -298,13 +294,13 @@ impl<P: Player, F: Files> Backend<P, F> {
         Ok(())
     }
 
-    /// Zooms the Open score, if any, and has its Score keep the new zoom.
-    fn zoom(&mut self, change: impl FnOnce(&mut Viewer)) -> Result<(), LibraryFailure> {
-        change(&mut self.viewer);
-        let Some(open) = self.viewer.open_score() else {
+    /// Zooms the Open score, if any, and has its Score keep the zoom.
+    fn set_zoom(&mut self, zoom: Zoom) -> Result<(), LibraryFailure> {
+        let Some(id) = self.viewer.open_score().map(|open| open.id) else {
             return Ok(());
         };
-        Ok(self.library.library.set_zoom(open.id, open.zoom)?)
+        self.viewer.set_zoom(zoom);
+        Ok(self.library.library.set_zoom(id, zoom)?)
     }
 
     pub fn view(&self) -> View {

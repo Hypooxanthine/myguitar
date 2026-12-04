@@ -1091,14 +1091,14 @@ mod tests {
         let layla = id_of(&library, "Layla");
         assert_eq!(library.score(layla).unwrap().zoom, Zoom::WholePage);
         assert!(!library.files().index.as_ref().unwrap().contains("zoom"));
-        library.set_zoom(layla, Zoom::Width(150)).unwrap();
+        library.set_zoom(layla, Zoom::Percent(150)).unwrap();
         let mut library = reopened(library);
-        assert_eq!(library.score(layla).unwrap().zoom, Zoom::Width(150));
+        assert_eq!(library.score(layla).unwrap().zoom, Zoom::Percent(150));
         let writes = library.files().index_writes;
-        library.set_zoom(layla, Zoom::Width(150)).unwrap();
+        library.set_zoom(layla, Zoom::Percent(150)).unwrap();
         assert_eq!(library.files().index_writes, writes, "unchanged");
         assert_eq!(
-            library.set_zoom(ScoreId(99), Zoom::FULL_WIDTH),
+            library.set_zoom(ScoreId(99), Zoom::FullWidth),
             Err(LibraryError::UnknownScore)
         );
     }
@@ -1107,6 +1107,7 @@ mod tests {
     fn a_missing_or_corrupt_zoom_reads_as_the_whole_page() {
         for zoom in [
             r#""#,
+            r#""zoom": 100,"#,
             r#""zoom": 110,"#,
             r#""zoom": "huge","#,
             r#""zoom": null,"#,
@@ -1130,7 +1131,7 @@ mod tests {
         let mut library = sample();
         let layla = id_of(&library, "Layla");
         library.broken = Some("damaged".into());
-        assert_eq!(library.set_zoom(layla, Zoom::FULL_WIDTH), Ok(()));
+        assert_eq!(library.set_zoom(layla, Zoom::FullWidth), Ok(()));
         assert_eq!(library.score(layla).unwrap().zoom, Zoom::WholePage);
     }
 
@@ -1808,7 +1809,7 @@ mod tests {
     fn reimport_replaces_the_content_and_keeps_the_rest() {
         let mut library = sample();
         let layla = id_of(&library, "Layla");
-        library.set_zoom(layla, Zoom::Width(200)).unwrap();
+        library.set_zoom(layla, Zoom::Percent(200)).unwrap();
         library.files.add("C:/In/Layla.pdf", &pdf("layla v2"));
         reimport(&mut library, &["Layla"]).unwrap();
         assert_eq!(library.notice(), Some("“Layla” reimported"));
@@ -1816,7 +1817,7 @@ mod tests {
         let score = library.score(layla).unwrap();
         assert_eq!(score.fingerprint, Fingerprint::of(&pdf("layla v2")));
         assert_eq!(names(&score.tags), ["Blues", "Clapton"]);
-        assert_eq!(score.zoom, Zoom::Width(200));
+        assert_eq!(score.zoom, Zoom::Percent(200));
         reimport(&mut library, &["Layla"]).unwrap();
         assert_eq!(library.notice(), Some("“Layla” is already up to date"));
         assert_eq!(selected_titles(&library), ["Layla"]);

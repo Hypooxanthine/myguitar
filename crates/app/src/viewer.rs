@@ -23,7 +23,7 @@ pub struct OpenScoreView {
     pub pages: Option<u16>,
     /// Why the PDF cannot be shown, if so.
     pub problem: Option<String>,
-    /// `"wholePage"`, or a percentage of Full width.
+    /// `"wholePage"`, `"fullWidth"`, or a percentage of Whole page.
     pub zoom: Zoom,
 }
 
@@ -371,34 +371,23 @@ mod tests {
     }
 
     /// The zoom the Viewer shows, as the UI reads it.
-    fn zoom(view: &View) -> serde_json::Value {
+    fn view_zoom(view: &View) -> serde_json::Value {
         shown(view)["score"]["zoom"].clone()
     }
 
     #[test]
-    fn the_open_score_zooms_along_the_ladder() {
+    fn the_open_score_zooms_to_any_step_of_the_ladder() {
         let (mut backend, _) = backend();
         send(&mut backend, json!({ "type": "openScore", "id": 1 }));
-        for (action, expected) in [
-            (json!({ "type": "zoomOut" }), json!("wholePage")),
-            (json!({ "type": "zoomIn" }), json!(100)),
-            (json!({ "type": "zoomIn" }), json!(125)),
-            (json!({ "type": "setZoom", "zoom": 300 }), json!(300)),
-            (json!({ "type": "zoomIn" }), json!(300)),
-            (json!({ "type": "zoomOut" }), json!(200)),
-            (
-                json!({ "type": "setZoom", "zoom": "wholePage" }),
-                json!("wholePage"),
-            ),
-        ] {
-            let view = send(&mut backend, action.clone());
-            assert_eq!(zoom(&view), expected, "{action}");
+        for zoom in [json!("fullWidth"), json!(800), json!("wholePage")] {
+            let view = send(&mut backend, json!({ "type": "setZoom", "zoom": zoom }));
+            assert_eq!(view_zoom(&view), zoom);
         }
     }
 
     #[test]
     fn a_zoom_off_the_ladder_is_refused() {
-        for zoom in [json!(110), json!("fullWidth"), json!(null)] {
+        for zoom in [json!(100), json!(110), json!("huge"), json!(null)] {
             let action = json!({ "type": "setZoom", "zoom": zoom });
             assert!(serde_json::from_value::<Action>(action).is_err(), "{zoom}");
         }
@@ -407,10 +396,8 @@ mod tests {
     #[test]
     fn zooming_without_an_open_score_does_nothing() {
         let (mut backend, _) = backend_from(saved_viewer(9, 1));
-        for action in ["zoomIn", "zoomOut"] {
-            let view = send(&mut backend, json!({ "type": action }));
-            assert_eq!(shown(&view), json!({ "score": null }), "{action}");
-        }
+        let view = send(&mut backend, json!({ "type": "setZoom", "zoom": 150 }));
+        assert_eq!(shown(&view), json!({ "score": null }));
     }
 
     #[test]
@@ -419,9 +406,9 @@ mod tests {
         send(&mut backend, json!({ "type": "openScore", "id": 1 }));
         send(&mut backend, json!({ "type": "setZoom", "zoom": 150 }));
         let view = send(&mut backend, json!({ "type": "openScore", "id": 2 }));
-        assert_eq!(zoom(&view), json!("wholePage"));
+        assert_eq!(view_zoom(&view), json!("wholePage"));
         let view = send(&mut backend, json!({ "type": "openScore", "id": 1 }));
-        assert_eq!(zoom(&view), json!(150));
+        assert_eq!(view_zoom(&view), json!(150));
     }
 
     #[test]
@@ -429,10 +416,10 @@ mod tests {
         let mut library = library_setup();
         library
             .library
-            .set_zoom(ScoreId(1), Zoom::FULL_WIDTH)
+            .set_zoom(ScoreId(1), Zoom::FullWidth)
             .unwrap();
         let (backend, _) = backend_over(saved_viewer(1, 5), library);
-        assert_eq!(zoom(&backend.view()), json!(100));
+        assert_eq!(view_zoom(&backend.view()), json!("fullWidth"));
     }
 
     #[test]

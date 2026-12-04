@@ -27,8 +27,6 @@ export type Action =
   | { type: "nextPage" }
   | { type: "lastPage" }
   | { type: "setZoom"; zoom: Zoom }
-  | { type: "zoomIn" }
-  | { type: "zoomOut" }
   | LibraryAction;
 
 /** A library gesture. Score ids come from the view. */
@@ -138,9 +136,9 @@ export interface LibraryView {
   import: ImportView | null;
 }
 
-/** How large the viewer shows a page: the whole page, or a percentage of
- * Full width (100 is Full width). */
-export type Zoom = "wholePage" | number;
+/** How large the viewer shows a page: Whole page (100 %), Full width, or
+ * a larger percentage of Whole page. */
+export type Zoom = "wholePage" | "fullWidth" | number;
 
 export interface OpenScoreView {
   id: number;

@@ -18,9 +18,10 @@
   /** The widest page a region is rendered from (`Region::MAX_PAGE_SIDE`
    * in the core). */
   const MAX_PAGE_SIDE = 32768;
-  /** The largest Zoom, in percent of Full width (`Zoom::WIDTHS` in the
-   * core). */
-  const MAX_ZOOM = 300;
+  /** The Zoom ladder, in percent of Whole page: 100 is Whole page, the
+   * others are `Zoom::PERCENTS` in the core. Full width falls in between,
+   * wherever the page's proportions and the area put it. */
+  const LADDER = [100, 125, 150, 200, 300, 400, 600, 800];
   /** The Ctrl+wheel distance of one zoom step: a mouse notch is 100 or
    * more, a touchpad pinch sends many small steps. */
   const WHEEL_STEP = 50;
@@ -59,6 +60,8 @@
   let wantedSharp = $state<Sharp | null>(null);
   /** The width in device pixels of the whole page shown. */
   let shownPixels = 0;
+  /** The width of the page shown over its height, once one arrived. */
+  let aspect = $state(0);
 
   let area = $state<HTMLElement>();
   let pageImage = $state<HTMLImageElement>();
@@ -78,18 +81,37 @@
 
   let zoom = $derived<Zoom>(score?.zoom ?? "wholePage");
 
-  /** The page's width in CSS pixels at a width Zoom; null at Whole page,
-   * where it fits the area. */
-  let pageWidth = $derived(
-    size && zoom !== "wholePage" ? (size.width * zoom) / 100 : null,
+  /** The page's width at Whole page in CSS pixels, once its proportions
+   * are known. */
+  let wholeWidth = $derived(
+    size && aspect > 0 ? Math.min(size.width, size.height * aspect) : null,
   );
 
-  /** The page to show, rendered at its Zoom: within the area at Whole page,
-   * at its width otherwise, as large as the backend renders. */
+  /** The Zoom in percent of Whole page; Full width counts as 100 until the
+   * page's proportions are known. */
+  let percent = $derived.by((): number => {
+    if (zoom === "wholePage") return 100;
+    if (zoom !== "fullWidth") return zoom;
+    return size && wholeWidth ? (size.width / wholeWidth) * 100 : 100;
+  });
+
+  /** The page's width in CSS pixels; null at Whole page, where it fits the
+   * area, and until the page's proportions are known. */
+  let pageWidth = $derived.by((): number | null => {
+    if (!size || zoom === "wholePage") return null;
+    if (zoom === "fullWidth") return size.width;
+    return wholeWidth && (wholeWidth * zoom) / 100;
+  });
+
+  /** The page to show, rendered as large as the backend renders: fit in
+   * the area times the percentage, so the Whole page times it, or at the
+   * area's width at Full width. */
   let wanted = $derived.by((): Shot | null => {
     if (!score || pages === null || !size) return null;
-    const width = devicePixels(pageWidth ?? size.width);
-    const height = pageWidth === null ? devicePixels(size.height) : MAX_SIDE;
+    const scale = typeof zoom === "number" ? zoom / 100 : 1;
+    const width = devicePixels(size.width * scale);
+    const height =
+      zoom === "fullWidth" ? MAX_SIDE : devicePixels(size.height * scale);
     return {
       src: `http://score.localhost/${score.id}/${score.page}?width=${width}&height=${height}`,
       alt: `${score.title}, page ${score.page} of ${pages}`,
@@ -133,10 +155,19 @@
     return back ? score.page > 1 : score.page < pages;
   }
 
-  function zoomable(command: ZoomCommand): boolean {
-    if (!score || pages === null) return false;
-    if (command.type === "zoomIn") return zoom !== MAX_ZOOM;
-    return zoom !== "wholePage";
+  /** The Zoom a command leads to, or null if it changes nothing. */
+  function target(command: ZoomCommand): Zoom | null {
+    if (!score || pages === null) return null;
+    // Half a percent of slack: Full width can fall on a step.
+    const step =
+      command.type === "setZoom"
+        ? 100
+        : command.type === "zoomIn"
+          ? LADDER.find((step) => step > percent + 0.5)
+          : [...LADDER].reverse().find((step) => step < percent - 0.5);
+    if (step === undefined) return null;
+    const next = step === 100 ? "wholePage" : step;
+    return next === zoom ? null : next;
   }
 
   /** The centre of the area, in window coordinates. */
@@ -153,16 +184,14 @@
 
   /** Asks for a zoom, keeping the page under `point` (by default the
    * centre of the view) in place once it comes. */
-  function zoomTo(
-    command: ZoomCommand | { type: "setZoom"; zoom: Zoom },
-    point = area && centreOf(),
-  ) {
+  function zoomTo(zoom: Zoom, point = area && centreOf()) {
     anchor = point ? holdAt(point) : null;
-    act(command);
+    act({ type: "setZoom", zoom });
   }
 
   function zoomBy(command: ZoomCommand, point?: { x: number; y: number }) {
-    if (zoomable(command)) zoomTo(command, point);
+    const next = target(command);
+    if (next !== null) zoomTo(next, point);
   }
 
   // Once the page has its new width, scroll its anchor back in place.
@@ -178,10 +207,13 @@
   });
 
   /** Shows a page that arrived; a new page shows from its top. */
-  async function arrived(shot: Shot, pixels: number) {
+  async function arrived(shot: Shot, image: HTMLImageElement) {
     if (shot.page !== shown?.page && area) area.scrollTop = 0;
     shown = shot;
-    shownPixels = pixels;
+    shownPixels = image.naturalWidth;
+    if (image.naturalHeight > 0) {
+      aspect = image.naturalWidth / image.naturalHeight;
+    }
     await tick();
     refine();
   }
@@ -306,31 +338,31 @@
         <div class="zoom">
           <button
             aria-pressed={zoom === "wholePage"}
-            onclick={() => zoomTo({ type: "setZoom", zoom: "wholePage" })}
+            onclick={() => zoomTo("wholePage")}
           >
             Whole page
           </button>
           <button
-            aria-pressed={zoom === 100}
-            onclick={() => zoomTo({ type: "setZoom", zoom: 100 })}
+            aria-pressed={zoom === "fullWidth"}
+            onclick={() => zoomTo("fullWidth")}
           >
             Full width
           </button>
           <button
             aria-label="Zoom out"
             title="Zoom out (Ctrl+minus)"
-            disabled={!zoomable({ type: "zoomOut" })}
+            disabled={target({ type: "zoomOut" }) === null}
             onclick={() => zoomBy({ type: "zoomOut" })}
           >
             −
           </button>
           <span class="level">
-            {zoom === "wholePage" ? "Whole page" : `${zoom} %`}
+            {Math.round(percent)} %
           </span>
           <button
             aria-label="Zoom in"
             title="Zoom in (Ctrl+plus)"
-            disabled={!zoomable({ type: "zoomIn" })}
+            disabled={target({ type: "zoomIn" }) === null}
             onclick={() => zoomBy({ type: "zoomIn" })}
           >
             +
@@ -418,10 +450,7 @@
             alt=""
             onload={(event) =>
               wanted &&
-              arrived(
-                wanted,
-                (event.currentTarget as HTMLImageElement).naturalWidth,
-              )}
+              arrived(wanted, event.currentTarget as HTMLImageElement)}
             onerror={() => (failed = wanted?.src ?? null)}
           />
           {#if failed === wanted.src}

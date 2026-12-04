@@ -88,21 +88,9 @@ impl Viewer {
         self.turn(|_, last| last);
     }
 
-    pub fn zoom_in(&mut self) {
-        self.set_zoom_with(Zoom::larger);
-    }
-
-    pub fn zoom_out(&mut self) {
-        self.set_zoom_with(Zoom::smaller);
-    }
-
     pub fn set_zoom(&mut self, zoom: Zoom) {
-        self.set_zoom_with(|_| zoom);
-    }
-
-    fn set_zoom_with(&mut self, to: impl FnOnce(Zoom) -> Zoom) {
         if let Some(open) = &mut self.open {
-            open.zoom = to(open.zoom);
+            open.zoom = zoom;
         }
     }
 
@@ -263,10 +251,10 @@ mod tests {
     #[test]
     fn a_score_opens_at_its_own_zoom() {
         let mut viewer = Viewer::default();
-        viewer.open(LAYLA, pages(7), Zoom::Width(150));
-        assert_eq!(viewer.open_score().unwrap().zoom, Zoom::Width(150));
-        viewer.restore(TEARS, page(2), pages(3), Zoom::FULL_WIDTH);
-        assert_eq!(viewer.open_score().unwrap().zoom, Zoom::FULL_WIDTH);
+        viewer.open(LAYLA, pages(7), Zoom::Percent(150));
+        assert_eq!(viewer.open_score().unwrap().zoom, Zoom::Percent(150));
+        viewer.restore(TEARS, page(2), pages(3), Zoom::FullWidth);
+        assert_eq!(viewer.open_score().unwrap().zoom, Zoom::FullWidth);
     }
 
     /// The zoom of the Open score.
@@ -275,27 +263,19 @@ mod tests {
     }
 
     #[test]
-    fn the_open_score_zooms_along_the_ladder() {
+    fn the_open_score_keeps_its_zoom_across_pages() {
         let mut viewer = Viewer::default();
         viewer.open(LAYLA, pages(7), Zoom::WholePage);
-        viewer.zoom_in();
-        assert_eq!(zoom(&viewer), Some(Zoom::FULL_WIDTH));
-        viewer.zoom_in();
-        assert_eq!(zoom(&viewer), Some(Zoom::Width(125)));
-        viewer.zoom_out();
-        assert_eq!(zoom(&viewer), Some(Zoom::FULL_WIDTH));
-        viewer.set_zoom(Zoom::Width(300));
-        assert_eq!(zoom(&viewer), Some(Zoom::Width(300)));
+        viewer.set_zoom(Zoom::Percent(300));
+        assert_eq!(zoom(&viewer), Some(Zoom::Percent(300)));
         viewer.next();
-        assert_eq!(zoom(&viewer), Some(Zoom::Width(300)), "turning keeps it");
+        assert_eq!(zoom(&viewer), Some(Zoom::Percent(300)));
     }
 
     #[test]
     fn zooming_does_nothing_without_an_open_score() {
         let mut viewer = Viewer::default();
-        viewer.zoom_in();
-        viewer.zoom_out();
-        viewer.set_zoom(Zoom::FULL_WIDTH);
+        viewer.set_zoom(Zoom::FullWidth);
         assert_eq!(viewer.open_score(), None);
     }
 }

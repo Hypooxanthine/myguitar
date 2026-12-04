@@ -79,7 +79,7 @@ pub struct InvalidRegion;
 
 impl Region {
     /// The largest page width, and how far down a region may reach, in
-    /// pixels: 300 % of Full width on an 8K screen. Only the region is
+    /// pixels: 800 % of Whole page on an 8K screen. Only the region is
     /// rendered, so this bounds coordinates, not memory.
     pub const MAX_PAGE_SIDE: u32 = 32_768;
 

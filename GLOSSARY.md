@@ -84,11 +84,11 @@ The one **Score** the **Viewer** shows, opened from the **Library**. Opening it 
 _Avoid_: current score, active score
 
 **Zoom**:
-How large the **Viewer** shows the pages of a **Score**: **Whole page**, **Full width**, or a percentage of **Full width**. Each **Score** keeps its own.
+How large the **Viewer** shows the pages of a **Score**: **Whole page**, **Full width**, or a percentage of **Whole page**. Each **Score** keeps its own.
 _Avoid_: scale, magnification
 
 **Whole page**:
-The **Zoom** where the whole page fits in the **Viewer**. A **Score** never zoomed has it.
+The **Zoom** where the whole page fits in the **Viewer**: 100 %. A **Score** never zoomed has it.
 _Avoid_: fit page
 
 **Full width**:
