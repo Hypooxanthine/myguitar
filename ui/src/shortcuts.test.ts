@@ -1,5 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { commandKey, ownsKey, pageShortcut, shortcut } from "./shortcuts";
+import {
+  commandKey,
+  ownsKey,
+  pageShortcut,
+  shortcut,
+  zoomShortcut,
+} from "./shortcuts";
 
 function keys(key: string, modifiers: Partial<KeyboardEvent> = {}) {
   return {
@@ -119,5 +125,35 @@ describe("ownsKey", () => {
     expect(ownsKey(document.body, "ArrowUp")).toBe(false);
     expect(ownsKey(null, " ")).toBe(false);
     expect(ownsKey(window, " ")).toBe(false);
+  });
+});
+
+describe("zoomShortcut", () => {
+  const ctrl = (key: string, code = "", more: Partial<KeyboardEvent> = {}) =>
+    zoomShortcut({ ...keys(key, { ctrlKey: true, ...more }), code });
+
+  test.each([
+    ["+", "Equal", "zoomIn"],
+    ["=", "Equal", "zoomIn"],
+    ["+", "NumpadAdd", "zoomIn"],
+    ["-", "Minus", "zoomOut"],
+    ["-", "NumpadSubtract", "zoomOut"],
+  ])("Ctrl+%s (%s) gives %s", (key, code, type) => {
+    expect(ctrl(key, code)).toEqual({ type });
+    expect(ctrl(key, code, { shiftKey: true })).toEqual({ type });
+  });
+
+  test("Ctrl+0 goes back to the whole page, whatever the layout", () => {
+    const whole = { type: "setZoom", zoom: "wholePage" };
+    expect(ctrl("0", "Digit0")).toEqual(whole);
+    expect(ctrl("à", "Digit0")).toEqual(whole);
+    expect(ctrl("0", "Numpad0")).toEqual(whole);
+  });
+
+  test("other keys and combinations do not zoom", () => {
+    expect(zoomShortcut({ ...keys("+"), code: "Equal" })).toBeNull();
+    expect(ctrl("+", "Equal", { altKey: true })).toBeNull();
+    expect(ctrl("-", "Minus", { metaKey: true })).toBeNull();
+    expect(ctrl("1", "Digit1")).toBeNull();
   });
 });

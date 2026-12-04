@@ -58,6 +58,27 @@ export function pageShortcut(event: Keys): PageCommand | null {
   return type ? { type } : null;
 }
 
+/** What a viewer zoom shortcut does: the same action as its button. */
+export type ZoomCommand =
+  | { type: "zoomIn" }
+  | { type: "zoomOut" }
+  | { type: "setZoom"; zoom: "wholePage" };
+
+/** The viewer zoom command of a key press with Ctrl, if it is a shortcut.
+ * Shift is allowed: "+" needs it on many layouts. Ctrl+0 is read from the
+ * key's place, as "0" needs Shift on a French layout. */
+export function zoomShortcut(
+  event: Keys & Pick<KeyboardEvent, "code">,
+): ZoomCommand | null {
+  if (!event.ctrlKey || event.altKey || event.metaKey) return null;
+  if (event.key === "+" || event.key === "=") return { type: "zoomIn" };
+  if (event.key === "-") return { type: "zoomOut" };
+  if (event.code === "Digit0" || event.code === "Numpad0") {
+    return { type: "setZoom", zoom: "wholePage" };
+  }
+  return null;
+}
+
 /** A stable name for a command, to find its button. */
 export function commandKey(command: Command): string {
   return command.type === "nudge" ? `nudge${command.delta}` : command.type;

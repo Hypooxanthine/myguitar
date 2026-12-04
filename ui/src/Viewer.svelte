@@ -1,13 +1,25 @@
-<!-- The viewer: the Open score, one page at a time, fit to its area. -->
+<!-- The viewer: the Open score, one page at a time, at its Zoom. -->
 <script lang="ts">
   import { onDestroy } from "svelte";
-  import type { Action, ViewerView } from "./backend";
-  import { type PageCommand, ownsKey, pageShortcut } from "./shortcuts";
+  import type { Action, ViewerView, Zoom } from "./backend";
+  import {
+    type PageCommand,
+    type ZoomCommand,
+    ownsKey,
+    pageShortcut,
+    zoomShortcut,
+  } from "./shortcuts";
 
   /** How long the area keeps a new size before its page is asked again. */
   const SETTLE_MS = 150;
   /** The largest side the backend renders (`Size::MAX` in the core). */
   const MAX_SIDE = 4096;
+  /** The largest Zoom, in percent of Full width (`Zoom::WIDTHS` in the
+   * core). */
+  const MAX_ZOOM = 300;
+  /** The Ctrl+wheel distance of one zoom step: a mouse notch is 100 or
+   * more, a touchpad pinch sends many small steps. */
+  const WHEEL_STEP = 50;
 
   let { view, act }: { view: ViewerView; act: (action: Action) => void } =
     $props();
@@ -15,7 +27,7 @@
   /** A rendered page: where to get it and what it shows. */
   type Shot = { src: string; alt: string };
 
-  /** The area's size in device pixels, once known and settled. */
+  /** The area's size in CSS pixels, once known and settled. */
   let size = $state<{ width: number; height: number } | null>(null);
   let shown = $state<Shot | null>(null);
   /** The address of a page that failed to arrive. */
@@ -27,10 +39,20 @@
   /** Null without a readable open score. */
   let pages = $derived(score?.pages ?? null);
 
-  /** The page to show, rendered at the size of the area. */
+  let zoom = $derived<Zoom>(score?.zoom ?? "wholePage");
+
+  /** The page's width in CSS pixels at a width Zoom; null at Whole page,
+   * where it fits the area. */
+  let pageWidth = $derived(
+    size && zoom !== "wholePage" ? (size.width * zoom) / 100 : null,
+  );
+
+  /** The page to show, rendered at its Zoom: within the area at Whole page,
+   * at its width otherwise, as large as the backend renders. */
   let wanted = $derived.by((): Shot | null => {
     if (!score || pages === null || !size) return null;
-    const { width, height } = size;
+    const width = devicePixels(pageWidth ?? size.width);
+    const height = pageWidth === null ? devicePixels(size.height) : MAX_SIDE;
     return {
       src: `http://score.localhost/${score.id}/${score.page}?width=${width}&height=${height}`,
       alt: `${score.title}, page ${score.page} of ${pages}`,
@@ -48,7 +70,7 @@
     const observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
       if (width <= 0 || height <= 0) return;
-      const next = { width: devicePixels(width), height: devicePixels(height) };
+      const next = { width, height };
       clearTimeout(settling);
       if (size === null) size = next;
       else settling = setTimeout(() => (size = next), SETTLE_MS);
@@ -64,14 +86,47 @@
     return back ? score.page > 1 : score.page < pages;
   }
 
+  function zoomable(command: ZoomCommand): boolean {
+    if (!score || pages === null) return false;
+    if (command.type === "zoomIn") return zoom !== MAX_ZOOM;
+    return zoom !== "wholePage";
+  }
+
+  function zoomBy(command: ZoomCommand) {
+    if (zoomable(command)) act(command);
+  }
+
   /** A shortcut acts as a click on its button: same action, and nothing
-   * when the button is disabled. */
+   * when the button is disabled. A zoom key never reaches the WebView. */
   function onkeydown(event: KeyboardEvent) {
-    if (event.defaultPrevented || ownsKey(event.target, event.key)) return;
+    if (event.defaultPrevented) return;
+    const zooming = zoomShortcut(event);
+    if (zooming) {
+      event.preventDefault();
+      zoomBy(zooming);
+      return;
+    }
+    if (ownsKey(event.target, event.key)) return;
     const command = pageShortcut(event);
     if (!command) return;
     event.preventDefault();
     if (enabled(command)) act(command);
+  }
+
+  /** Ctrl+wheel zooms a step each time the wheel adds up to `WHEEL_STEP`.
+   * The listener is not passive, to keep the gesture from the WebView. */
+  function wheelZoom(area: HTMLElement) {
+    let distance = 0;
+    const onwheel = (event: WheelEvent) => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      distance += event.deltaY;
+      if (Math.abs(distance) < WHEEL_STEP) return;
+      zoomBy({ type: distance < 0 ? "zoomIn" : "zoomOut" });
+      distance = 0;
+    };
+    area.addEventListener("wheel", onwheel, { passive: false });
+    return () => area.removeEventListener("wheel", onwheel);
   }
 
   const BUTTONS: [PageCommand["type"], string, string][] = [
@@ -92,6 +147,39 @@
     <header class="bar">
       <h1>{score.title}</h1>
       {#if pages !== null}
+        <div class="zoom">
+          <button
+            aria-pressed={zoom === "wholePage"}
+            onclick={() => act({ type: "setZoom", zoom: "wholePage" })}
+          >
+            Whole page
+          </button>
+          <button
+            aria-pressed={zoom === 100}
+            onclick={() => act({ type: "setZoom", zoom: 100 })}
+          >
+            Full width
+          </button>
+          <button
+            aria-label="Zoom out"
+            title="Zoom out (Ctrl+minus)"
+            disabled={!zoomable({ type: "zoomOut" })}
+            onclick={() => act({ type: "zoomOut" })}
+          >
+            −
+          </button>
+          <span class="level">
+            {zoom === "wholePage" ? "Whole page" : `${zoom} %`}
+          </span>
+          <button
+            aria-label="Zoom in"
+            title="Zoom in (Ctrl+plus)"
+            disabled={!zoomable({ type: "zoomIn" })}
+            onclick={() => act({ type: "zoomIn" })}
+          >
+            +
+          </button>
+        </div>
         <div class="turns">
           {#each BUTTONS as [type, label, glyph] (type)}
             {#if type === "nextPage"}
@@ -119,9 +207,24 @@
         This score cannot be shown: {score.problem}
       </p>
     {:else}
-      <div class="area" {@attach measure}>
+      <!-- Focusable, so that the keyboard can scroll a zoomed page. -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <div
+        class="area"
+        role="region"
+        aria-label="Page"
+        tabindex="0"
+        {@attach measure}
+        {@attach wheelZoom}
+      >
         {#if shown}
-          <img class="page" src={shown.src} alt={shown.alt} />
+          <img
+            class="page"
+            class:wide={pageWidth !== null}
+            style:width={pageWidth === null ? null : `${pageWidth}px`}
+            src={shown.src}
+            alt={shown.alt}
+          />
         {/if}
         {#if wanted && wanted.src !== shown?.src}
           <!-- Fetched out of sight: the page shown stays until it arrives. -->
@@ -168,6 +271,7 @@
     gap: 16px;
   }
 
+  .zoom,
   .turns {
     display: flex;
     align-items: center;
@@ -180,6 +284,12 @@
     font-size: 1.1rem;
   }
 
+  .level {
+    min-width: 6em;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
   .position {
     margin: 0 8px;
     min-width: 4.5em;
@@ -187,19 +297,31 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* Auto margins centre a page smaller than the area, and never push a
+     larger one out of reach of the scrollbars, unlike centring. The gutter
+     stays, so that a scrollbar coming and going does not change the width
+     and render again. */
   .area {
     position: relative;
     flex: 1;
     min-height: 0;
     display: grid;
-    place-items: center;
+    overflow: auto;
+    scrollbar-gutter: stable;
   }
 
   .page {
+    margin: auto;
     max-width: 100%;
     max-height: 100%;
     background: #fff;
     box-shadow: var(--shadow);
+  }
+
+  .page.wide {
+    max-width: none;
+    max-height: none;
+    height: auto;
   }
 
   .failure {

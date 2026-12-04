@@ -227,3 +227,126 @@ test("a score that cannot be read says why, with nothing to turn", () => {
   expect(screen.queryByRole("button")).not.toBeInTheDocument();
   expect(loading(container)).toBeNull();
 });
+
+/** The scrolling area that holds the page. */
+const area = () => screen.getByRole("region", { name: "Page" });
+
+test("at a width zoom, the page is that share of the area's width", async () => {
+  vi.stubGlobal("devicePixelRatio", 1.5);
+  const { container } = setup(openScoreView({ zoom: 150 }));
+  resize(400, 600);
+  expect(loading(container)).toHaveAttribute(
+    "src",
+    "http://score.localhost/1/3?width=900&height=4096",
+  );
+  await arrive(container);
+  const page = screen.getByRole("img", { name: "Layla, page 3 of 7" });
+  expect(page).toHaveStyle({ width: "600px" });
+});
+
+test("a zoom beyond what the backend renders is scaled up", async () => {
+  vi.stubGlobal("devicePixelRatio", 2);
+  const { container } = setup(openScoreView({ zoom: 300 }));
+  resize(1000, 600);
+  expect(loading(container)).toHaveAttribute(
+    "src",
+    "http://score.localhost/1/3?width=4096&height=4096",
+  );
+  await arrive(container);
+  expect(screen.getByRole("img")).toHaveStyle({ width: "3000px" });
+});
+
+test("a new zoom scales the page shown until the sharp one arrives", async () => {
+  const { container, show } = setup();
+  resize(400, 600);
+  await arrive(container);
+  const page = screen.getByRole("img", { name: "Layla, page 3 of 7" });
+  expect(page.style.width).toBe("");
+  await show(openScoreView({ zoom: 200 }));
+  expect(page).toHaveStyle({ width: "800px" });
+  expect(loading(container)).toHaveAttribute(
+    "src",
+    "http://score.localhost/1/3?width=800&height=4096",
+  );
+});
+
+test("the zoom buttons tell the zoom and change it", async () => {
+  const { act, user, show } = setup();
+  expect(button("Whole page")).toHaveAttribute("aria-pressed", "true");
+  expect(button("Full width")).toHaveAttribute("aria-pressed", "false");
+  expect(button("Zoom out")).toBeDisabled();
+  expect(screen.getByText("Whole page", { selector: "span" })).toBeVisible();
+  await user.click(button("Full width"));
+  expect(act).toHaveBeenLastCalledWith({ type: "setZoom", zoom: 100 });
+  await user.click(button("Zoom in"));
+  expect(act).toHaveBeenLastCalledWith({ type: "zoomIn" });
+  await show(openScoreView({ zoom: 100 }));
+  expect(button("Full width")).toHaveAttribute("aria-pressed", "true");
+  expect(button("Whole page")).toHaveAttribute("aria-pressed", "false");
+  await user.click(button("Whole page"));
+  expect(act).toHaveBeenLastCalledWith({ type: "setZoom", zoom: "wholePage" });
+  await show(openScoreView({ zoom: 300 }));
+  expect(screen.getByText("300 %")).toBeVisible();
+  expect(button("Zoom in")).toBeDisabled();
+  await user.click(button("Zoom out"));
+  expect(act).toHaveBeenLastCalledWith({ type: "zoomOut" });
+});
+
+test("Ctrl with plus, minus and 0 zooms like the buttons", async () => {
+  const { act, user, show } = setup();
+  await user.keyboard("{Control>}-{/Control}");
+  expect(act).not.toHaveBeenCalled();
+  await user.keyboard("{Control>}={/Control}");
+  expect(act).toHaveBeenLastCalledWith({ type: "zoomIn" });
+  await show(openScoreView({ zoom: 150 }));
+  await user.keyboard("{Control>}-{/Control}");
+  expect(act).toHaveBeenLastCalledWith({ type: "zoomOut" });
+  await user.keyboard("{Control>}0{/Control}");
+  expect(act).toHaveBeenLastCalledWith({ type: "setZoom", zoom: "wholePage" });
+});
+
+test("a zoom key is kept from the WebView even when it does nothing", () => {
+  setup(openScoreView({ zoom: 300 }));
+  const event = new KeyboardEvent("keydown", {
+    key: "+",
+    code: "Equal",
+    ctrlKey: true,
+    cancelable: true,
+  });
+  window.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(true);
+});
+
+test("Ctrl+wheel zooms one step per notch", async () => {
+  const { act } = setup(openScoreView({ zoom: 150 }));
+  await fireEvent.wheel(area(), { deltaY: -100, ctrlKey: true });
+  expect(act).toHaveBeenLastCalledWith({ type: "zoomIn" });
+  await fireEvent.wheel(area(), { deltaY: 120, ctrlKey: true });
+  expect(act).toHaveBeenLastCalledWith({ type: "zoomOut" });
+  expect(act).toHaveBeenCalledTimes(2);
+});
+
+test("a pinch zooms once its small steps add up to a notch", async () => {
+  const { act } = setup(openScoreView({ zoom: 150 }));
+  await fireEvent.wheel(area(), { deltaY: -30, ctrlKey: true });
+  expect(act).not.toHaveBeenCalled();
+  await fireEvent.wheel(area(), { deltaY: -30, ctrlKey: true });
+  expect(act).toHaveBeenLastCalledWith({ type: "zoomIn" });
+  await fireEvent.wheel(area(), { deltaY: -30, ctrlKey: true });
+  expect(act).toHaveBeenCalledTimes(1);
+});
+
+test("Ctrl+wheel does not zoom past the ends, the plain wheel never", async () => {
+  const { act } = setup();
+  const zoomOut = new WheelEvent("wheel", {
+    deltaY: 100,
+    ctrlKey: true,
+    cancelable: true,
+  });
+  area().dispatchEvent(zoomOut);
+  expect(zoomOut.defaultPrevented).toBe(true);
+  const scroll = new WheelEvent("wheel", { deltaY: -100, cancelable: true });
+  area().dispatchEvent(scroll);
+  expect(scroll.defaultPrevented).toBe(false);
+  expect(act).not.toHaveBeenCalled();
+});
