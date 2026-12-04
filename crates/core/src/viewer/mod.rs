@@ -6,6 +6,9 @@ mod page;
 mod pdf;
 mod state;
 
+#[cfg(any(test, feature = "test-support"))]
+pub mod testing;
+
 pub use page::{InvalidPage, InvalidSize, Page, Size};
-pub use pdf::{Image, Pdf, PdfError};
+pub use pdf::{Image, NullPdf, Pdf, PdfError};
 pub use state::{Contents, OpenScore, Viewer};

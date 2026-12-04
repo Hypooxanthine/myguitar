@@ -1,0 +1,367 @@
+//! The Viewer as the UI sees it: its view.
+
+use myguitar_core::library::{Files, Library, ScoreId};
+use myguitar_core::viewer::{Contents, Page, Pdf, Viewer};
+use serde::Serialize;
+
+/// What the Viewer shows.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ViewerView {
+    /// The Open score, if any.
+    pub score: Option<OpenScoreView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenScoreView {
+    pub id: u64,
+    pub title: String,
+    /// From 1.
+    pub page: u16,
+    /// `None` when the PDF cannot be read.
+    pub pages: Option<u16>,
+    /// Why the PDF cannot be shown, if so.
+    pub problem: Option<String>,
+}
+
+/// What the Viewer can know of a Score's PDF. A missing file or a PDF
+/// that cannot be read leaves it unreadable, with the reason.
+pub fn contents<F: Files>(library: &Library<F>, pdf: &dyn Pdf, id: ScoreId) -> Contents {
+    let pages = library
+        .path_of(id)
+        .map_err(|error| error.to_string())
+        .and_then(|path| pdf.page_count(&path).map_err(|error| error.to_string()));
+    match pages {
+        Ok(pages) => Contents::Pages(pages),
+        Err(reason) => Contents::Unreadable(reason),
+    }
+}
+
+/// Shows the saved Open score again, at its saved page, if it is still in
+/// the Library. It is not recorded as opened.
+pub fn restore<F: Files>(
+    viewer: &mut Viewer,
+    library: &Library<F>,
+    pdf: &dyn Pdf,
+    id: ScoreId,
+    page: Page,
+) {
+    if library.score(id).is_ok() {
+        viewer.restore(id, page, contents(library, pdf, id));
+    }
+}
+
+/// Keeps the Viewer in step with the Library after a Library action: the
+/// Open score leaves the Viewer with the Library, and is read again after a
+/// Reimport.
+pub fn follow<F: Files>(viewer: &mut Viewer, library: &Library<F>, pdf: &dyn Pdf, reimport: bool) {
+    let Some(id) = viewer.open_score().map(|open| open.id) else {
+        return;
+    };
+    if library.score(id).is_err() {
+        viewer.close();
+    } else if reimport {
+        viewer.refresh(contents(library, pdf, id));
+    }
+}
+
+pub fn view<F: Files>(viewer: &Viewer, library: &Library<F>) -> ViewerView {
+    let score = viewer.open_score().map(|open| {
+        let (pages, problem) = match &open.contents {
+            Contents::Pages(pages) => (Some(pages.get()), None),
+            Contents::Unreadable(reason) => (None, Some(reason.clone())),
+        };
+        OpenScoreView {
+            id: open.id.0,
+            title: library
+                .score(open.id)
+                .map(|score| score.title.to_string())
+                .unwrap_or_default(),
+            page: open.page.number(),
+            pages,
+            problem,
+        }
+    });
+    ViewerView { score }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Instant;
+
+    use myguitar_core::metronome::testing::RecordingPlayer;
+    use myguitar_core::viewer::testing::FakePdf;
+    use serde_json::json;
+
+    use crate::backend::tests::library_setup;
+    use crate::{
+        Action, ActionError, Backend, Layout, LibrarySetup, Saved, ToolId, View, window_title,
+    };
+    use myguitar_core::library::testing::MemoryFiles;
+    use myguitar_core::library::{Library, ScoreId};
+    use myguitar_core::viewer::Page;
+
+    type TestBackend = Backend<RecordingPlayer, MemoryFiles>;
+
+    /// Layla (id 1) has 7 pages, Blackbird (id 2) is damaged. The library
+    /// is open.
+    fn backend_from(saved: Saved) -> (TestBackend, Arc<FakePdf>) {
+        backend_over(saved, library_setup())
+    }
+
+    fn backend_over(
+        saved: Saved,
+        library: LibrarySetup<MemoryFiles>,
+    ) -> (TestBackend, Arc<FakePdf>) {
+        let pdf = Arc::new(FakePdf::default());
+        pdf.set_pages("Library/1.pdf", 7);
+        pdf.set_unreadable("Library/2.pdf", "damaged");
+        let backend = Backend::new(
+            saved,
+            RecordingPlayer::default(),
+            None,
+            library,
+            pdf.clone(),
+        );
+        (backend, pdf)
+    }
+
+    /// Saved with the library open.
+    fn in_library() -> Saved {
+        Saved {
+            layout: Layout {
+                tool: Some(ToolId::Library),
+                panel_open: true,
+            },
+            ..Saved::default()
+        }
+    }
+
+    fn backend() -> (TestBackend, Arc<FakePdf>) {
+        backend_from(in_library())
+    }
+
+    fn act(backend: &mut TestBackend, value: serde_json::Value) -> Result<View, ActionError> {
+        let action: Action = serde_json::from_value(value).unwrap();
+        backend.dispatch(action, Instant::now(), &mut |_| {})
+    }
+
+    fn send(backend: &mut TestBackend, value: serde_json::Value) -> View {
+        act(backend, value).unwrap()
+    }
+
+    /// The Viewer's part of the view, as the UI reads it.
+    fn shown(view: &View) -> serde_json::Value {
+        serde_json::to_value(&view.viewer).unwrap()
+    }
+
+    #[test]
+    fn opening_a_score_shows_its_first_page_in_the_viewer() {
+        let (mut backend, _) = backend();
+        let view = send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        assert_eq!(view.tool, Some(ToolId::Viewer));
+        assert!(!view.panel_shown);
+        assert_eq!(
+            shown(&view),
+            json!({ "score": {
+                "id": 1, "title": "Layla", "page": 1, "pages": 7, "problem": null
+            } })
+        );
+    }
+
+    /// The titles the library shows, in order.
+    fn titles(view: &View) -> Vec<String> {
+        let scores = &view.library.as_ref().unwrap().scores;
+        scores.iter().map(|score| score.title.clone()).collect()
+    }
+
+    #[test]
+    fn opening_a_score_records_it_as_last_opened() {
+        let (mut backend, _) = backend();
+        send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        send(
+            &mut backend,
+            json!({ "type": "chooseTool", "tool": "library" }),
+        );
+        let view = send(
+            &mut backend,
+            json!({ "type": "setOrder", "order": "lastOpened" }),
+        );
+        assert_eq!(titles(&view), ["Layla", "Blackbird"]);
+    }
+
+    #[test]
+    fn a_score_without_its_pdf_does_not_open() {
+        let mut library = library_setup();
+        let mut files = library.library.files().clone();
+        files.scores.remove(&ScoreId(1));
+        library.library = Library::open(files);
+        let (mut backend, _) = backend_over(in_library(), library);
+        for id in [1, 9] {
+            let error = act(&mut backend, json!({ "type": "openScore", "id": id }));
+            assert!(error.is_err(), "{id}");
+        }
+        let view = send(&mut backend, json!({ "type": "refresh" }));
+        assert_eq!(view.tool, Some(ToolId::Library));
+        assert_eq!(backend.saved().layout.tool, Some(ToolId::Library));
+    }
+
+    #[test]
+    fn an_unreadable_score_opens_with_its_problem() {
+        let (mut backend, _) = backend();
+        let view = send(&mut backend, json!({ "type": "openScore", "id": 2 }));
+        assert_eq!(
+            shown(&view),
+            json!({ "score": {
+                "id": 2, "title": "Blackbird", "page": 1, "pages": null, "problem": "damaged"
+            } })
+        );
+    }
+
+    /// The page the Viewer shows.
+    fn page(view: &View) -> u16 {
+        view.viewer.as_ref().unwrap().score.as_ref().unwrap().page
+    }
+
+    #[test]
+    fn pages_turn_within_the_score() {
+        let (mut backend, _) = backend();
+        send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        for (action, expected) in [
+            ("previousPage", 1),
+            ("nextPage", 2),
+            ("lastPage", 7),
+            ("nextPage", 7),
+            ("previousPage", 6),
+            ("firstPage", 1),
+        ] {
+            let view = send(&mut backend, json!({ "type": action }));
+            assert_eq!(page(&view), expected, "{action}");
+        }
+    }
+
+    #[test]
+    fn pages_turn_in_vain_without_an_open_score() {
+        let (mut backend, _) = backend();
+        let view = send(&mut backend, json!({ "type": "nextPage" }));
+        assert_eq!(view.viewer, None);
+        send(
+            &mut backend,
+            json!({ "type": "chooseTool", "tool": "viewer" }),
+        );
+        let view = send(&mut backend, json!({ "type": "lastPage" }));
+        assert_eq!(shown(&view), json!({ "score": null }));
+    }
+
+    /// Opens Layla at its last page, then goes back to the library and
+    /// selects it.
+    fn layla_selected_at_its_last_page(backend: &mut TestBackend) {
+        send(backend, json!({ "type": "openScore", "id": 1 }));
+        send(backend, json!({ "type": "lastPage" }));
+        send(backend, json!({ "type": "chooseTool", "tool": "library" }));
+        send(
+            backend,
+            json!({ "type": "select", "id": 1, "mode": "replace" }),
+        );
+    }
+
+    #[test]
+    fn deleting_the_open_score_empties_the_viewer() {
+        let (mut backend, _) = backend();
+        layla_selected_at_its_last_page(&mut backend);
+        send(&mut backend, json!({ "type": "deleteSelected" }));
+        let view = send(
+            &mut backend,
+            json!({ "type": "chooseTool", "tool": "viewer" }),
+        );
+        assert_eq!(shown(&view), json!({ "score": null }));
+    }
+
+    #[test]
+    fn reimporting_the_open_score_reads_its_pages_again() {
+        let (mut backend, pdf) = backend();
+        layla_selected_at_its_last_page(&mut backend);
+        pdf.set_pages("Library/1.pdf", 4);
+        send(&mut backend, json!({ "type": "reimportSelected" }));
+        let view = send(
+            &mut backend,
+            json!({ "type": "chooseTool", "tool": "viewer" }),
+        );
+        let score = view.viewer.unwrap().score.unwrap();
+        assert_eq!((score.page, score.pages), (4, Some(4)));
+    }
+
+    fn saved_viewer(id: u64, page: u16) -> Saved {
+        Saved {
+            layout: Layout {
+                tool: Some(ToolId::Viewer),
+                panel_open: false,
+            },
+            open_score: Some((ScoreId(id), Page::new(page).unwrap())),
+            ..Saved::default()
+        }
+    }
+
+    #[test]
+    fn the_open_score_and_its_page_are_saved() {
+        let (mut backend, _) = backend();
+        assert_eq!(backend.saved().open_score, None);
+        send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        send(&mut backend, json!({ "type": "nextPage" }));
+        assert_eq!(
+            backend.saved().open_score,
+            Some((ScoreId(1), Page::new(2).unwrap()))
+        );
+    }
+
+    #[test]
+    fn the_saved_open_score_comes_back_without_being_recorded_as_opened() {
+        let (mut backend, _) = backend_from(saved_viewer(1, 5));
+        assert_eq!(page(&backend.view()), 5);
+        send(
+            &mut backend,
+            json!({ "type": "chooseTool", "tool": "library" }),
+        );
+        let view = send(
+            &mut backend,
+            json!({ "type": "setOrder", "order": "lastOpened" }),
+        );
+        assert_eq!(titles(&view), ["Blackbird", "Layla"]);
+    }
+
+    #[test]
+    fn a_saved_open_score_gone_from_the_library_leaves_the_viewer_empty() {
+        let (backend, _) = backend_from(saved_viewer(9, 2));
+        assert_eq!(shown(&backend.view()), json!({ "score": null }));
+        assert_eq!(backend.saved().open_score, None);
+    }
+
+    #[test]
+    fn the_window_title_names_the_open_score_in_the_viewer() {
+        assert_eq!(
+            window_title(Some(ToolId::Viewer), Some("Layla")),
+            "myguitar — Viewer — Layla"
+        );
+        assert_eq!(
+            window_title(Some(ToolId::Viewer), None),
+            "myguitar — Viewer"
+        );
+        let (mut backend, _) = backend();
+        backend.title_change();
+        send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        assert_eq!(
+            backend.title_change().as_deref(),
+            Some("myguitar — Viewer — Layla")
+        );
+        send(
+            &mut backend,
+            json!({ "type": "chooseTool", "tool": "library" }),
+        );
+        assert_eq!(
+            backend.title_change().as_deref(),
+            Some("myguitar — Library")
+        );
+    }
+}

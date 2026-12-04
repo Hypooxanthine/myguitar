@@ -196,7 +196,7 @@ impl<F: Files> Library<F> {
         self.notice = None;
     }
 
-    fn score(&self, id: ScoreId) -> Result<&Score> {
+    pub fn score(&self, id: ScoreId) -> Result<&Score> {
         self.scores
             .iter()
             .find(|score| score.id == id)

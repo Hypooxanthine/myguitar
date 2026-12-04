@@ -247,7 +247,7 @@
   /** Opens a score. In the last opened order it moves to the top: the
    * focus follows it, as the page may drop the focus of a moved element. */
   async function openScore(score: ScoreView) {
-    await act({ type: "openScore", id: score.id });
+    await act({ type: "openInDefaultApp", id: score.id });
     await tick();
     focusScore(score);
   }

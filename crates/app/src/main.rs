@@ -5,12 +5,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use myguitar::{Action, Backend, Desktop, DiskFiles, LibrarySetup, Saved, View};
 use myguitar_core::library::{Library, Progress};
 use myguitar_core::metronome::{NullPlayer, Player};
+use myguitar_core::viewer::NullPdf;
 use tauri::ipc::Channel;
 use tauri::{Manager, RunEvent, State, WebviewWindow};
 
@@ -92,7 +93,11 @@ fn main() {
                 library: Library::open(DiskFiles::new(folder)),
                 desktop: Box::new(WindowsDesktop),
             };
-            let backend = Backend::new(saved.settings, saved.layout, player, error, library);
+            // The PDFium reader comes with issue #3.
+            let pdf = Arc::new(NullPdf {
+                reason: "no PDF reader yet".to_owned(),
+            });
+            let backend = Backend::new(saved, player, error, library, pdf);
             app.manage::<Shared>(Mutex::new(backend));
             Ok(())
         })
@@ -103,10 +108,7 @@ fn main() {
         if let RunEvent::Exit = event {
             let state = app.state::<Shared>();
             let backend = lock(&state);
-            let saved = Saved {
-                settings: *backend.metronome().settings(),
-                layout: backend.layout(),
-            };
+            let saved = backend.saved();
             if let Err(error) = state_file(app).and_then(|path| Ok(saved.save(&path)?)) {
                 eprintln!("could not save the settings: {error}");
             }

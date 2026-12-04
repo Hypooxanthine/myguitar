@@ -7,6 +7,7 @@ mod backend;
 mod disk;
 mod library;
 mod storage;
+mod viewer;
 
 pub use backend::{
     APP_NAME, Action, ActionError, Backend, Layout, LibrarySetup, MetronomeView, ToolId, View,

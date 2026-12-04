@@ -3,16 +3,19 @@
 //! The web UI sends one action per user gesture and renders the view it
 //! gets back. Every value coming from the UI is validated here.
 
+use std::sync::Arc;
 use std::time::Instant;
 
-use myguitar_core::library::{Files, Library, Progress};
+use myguitar_core::library::{Files, Library, Progress, ScoreId};
 use myguitar_core::metronome::{
-    BeatUnit, InvalidSetting, Metronome, Player, Settings, Subdivision, Tempo, TimeSignature,
-    Volume,
+    BeatUnit, InvalidSetting, Metronome, Player, Subdivision, Tempo, TimeSignature, Volume,
 };
+use myguitar_core::viewer::{Pdf, Viewer};
 use serde::{Deserialize, Serialize};
 
 use crate::library::{self, Desktop, LibraryAction, LibraryFailure, LibraryView};
+use crate::storage::Saved;
+use crate::viewer::{self, ViewerView};
 
 pub const APP_NAME: &str = "myguitar";
 
@@ -22,6 +25,7 @@ pub const APP_NAME: &str = "myguitar";
 pub enum ToolId {
     Metronome,
     Library,
+    Viewer,
 }
 
 impl ToolId {
@@ -30,6 +34,7 @@ impl ToolId {
         match self {
             Self::Metronome => "Metronome",
             Self::Library => "Library",
+            Self::Viewer => "Viewer",
         }
     }
 }
@@ -52,12 +57,14 @@ impl Default for Layout {
     }
 }
 
-/// The window title: the application name, then the open tool if any.
-pub fn window_title(tool: Option<ToolId>) -> String {
-    match tool {
-        Some(tool) => format!("{APP_NAME} — {}", tool.name()),
-        None => APP_NAME.to_owned(),
-    }
+/// The window title: the application name, then the open tool and the
+/// Score it shows, if any.
+pub fn window_title(tool: Option<ToolId>, score: Option<&str>) -> String {
+    [Some(APP_NAME), tool.map(ToolId::name), score]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" — ")
 }
 
 /// A request from the UI, one per user gesture.
@@ -94,6 +101,14 @@ pub enum Action {
     SetVolume {
         percent: u8,
     },
+    /// Opens a Score of the Library in the Viewer.
+    OpenScore {
+        id: u64,
+    },
+    FirstPage,
+    PreviousPage,
+    NextPage,
+    LastPage,
     /// Any other type: a library action.
     #[serde(untagged)]
     Library(LibraryAction),
@@ -120,6 +135,8 @@ pub struct View {
     pub metronome: MetronomeView,
     /// Only while the library is open: it can be large.
     pub library: Option<LibraryView>,
+    /// Only while the Viewer is open.
+    pub viewer: Option<ViewerView>,
 }
 
 /// The metronome's state, with the bounds of each control.
@@ -154,6 +171,9 @@ pub struct LibrarySetup<F> {
 pub struct Backend<P, F> {
     metronome: Metronome<P>,
     library: LibrarySetup<F>,
+    viewer: Viewer,
+    /// Shared with the page renderer, which runs outside the backend.
+    pdf: Arc<dyn Pdf + Send + Sync>,
     layout: Layout,
     audio_error: Option<String>,
     /// The title last given to the window, to change it only when needed.
@@ -161,18 +181,25 @@ pub struct Backend<P, F> {
 }
 
 impl<P: Player, F: Files> Backend<P, F> {
-    /// `audio_error` explains why there is no sound, if so.
+    /// Starts from what was `saved`; `audio_error` explains why there is
+    /// no sound, if so.
     pub fn new(
-        settings: Settings,
-        layout: Layout,
+        saved: Saved,
         player: P,
         audio_error: Option<String>,
         library: LibrarySetup<F>,
+        pdf: Arc<dyn Pdf + Send + Sync>,
     ) -> Self {
+        let mut viewer = Viewer::default();
+        if let Some((id, page)) = saved.open_score {
+            viewer::restore(&mut viewer, &library.library, pdf.as_ref(), id, page);
+        }
         Self {
-            metronome: Metronome::new(settings, player),
+            metronome: Metronome::new(saved.settings, player),
             library,
-            layout,
+            viewer,
+            pdf,
+            layout: saved.layout,
             audio_error,
             shown_title: None,
         }
@@ -184,6 +211,15 @@ impl<P: Player, F: Files> Backend<P, F> {
 
     pub fn layout(&self) -> Layout {
         self.layout
+    }
+
+    /// What to keep for the next run.
+    pub fn saved(&self) -> Saved {
+        Saved {
+            settings: *self.metronome.settings(),
+            layout: self.layout,
+            open_score: self.viewer.open_score().map(|open| (open.id, open.page)),
+        }
     }
 
     /// Applies `action`, which happened at `now`, and returns the new view.
@@ -214,14 +250,36 @@ impl<P: Player, F: Files> Backend<P, F> {
             }
             Action::SetSubdivision { subdivision } => metronome.set_subdivision(subdivision),
             Action::SetVolume { percent } => metronome.set_volume(Volume::new(percent)?),
+            Action::OpenScore { id } => self.open_score(ScoreId(id))?,
+            Action::FirstPage => self.viewer.first(),
+            Action::PreviousPage => self.viewer.previous(),
+            Action::NextPage => self.viewer.next(),
+            Action::LastPage => self.viewer.last(),
             Action::Library(action) => {
+                let reimport = action == LibraryAction::ReimportSelected;
                 let LibrarySetup {
                     library, desktop, ..
                 } = &mut self.library;
-                library::apply(library, desktop.as_ref(), action, progress)?;
+                let applied = library::apply(library, desktop.as_ref(), action, progress);
+                // Even a failed action may have changed some scores.
+                viewer::follow(&mut self.viewer, library, self.pdf.as_ref(), reimport);
+                applied?;
             }
         }
         Ok(self.view())
+    }
+
+    /// Shows a Score in the Viewer, and records it as opened. A missing
+    /// PDF changes nothing.
+    fn open_score(&mut self, id: ScoreId) -> Result<(), LibraryFailure> {
+        let library = &mut self.library.library;
+        library.path_of(id)?;
+        let contents = viewer::contents(library, self.pdf.as_ref(), id);
+        library.opened(id, library::unix_now())?;
+        self.viewer.open(id, contents);
+        self.layout.tool = Some(ToolId::Viewer);
+        self.layout.panel_open = false;
+        Ok(())
     }
 
     pub fn view(&self) -> View {
@@ -248,12 +306,25 @@ impl<P: Player, F: Files> Backend<P, F> {
             },
             library: (self.layout.tool == Some(ToolId::Library))
                 .then(|| library::view(&self.library.library, &self.library.location)),
+            viewer: (self.layout.tool == Some(ToolId::Viewer))
+                .then(|| viewer::view(&self.viewer, &self.library.library)),
         }
+    }
+
+    /// The title of the Viewer's Open score, if any.
+    fn open_title(&self) -> Option<String> {
+        let id = self.viewer.open_score()?.id;
+        let score = self.library.library.score(id).ok()?;
+        Some(score.title.to_string())
     }
 
     /// The window title, if it changed since the last call.
     pub fn title_change(&mut self) -> Option<String> {
-        let title = window_title(self.layout.tool);
+        let score = match self.layout.tool {
+            Some(ToolId::Viewer) => self.open_title(),
+            _ => None,
+        };
+        let title = window_title(self.layout.tool, score.as_deref());
         if self.shown_title.as_ref() == Some(&title) {
             return None;
         }
@@ -263,11 +334,13 @@ impl<P: Player, F: Files> Backend<P, F> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::time::Duration;
 
     use myguitar_core::library::testing::MemoryFiles;
+    use myguitar_core::metronome::Settings;
     use myguitar_core::metronome::testing::{PlayerCall, RecordingPlayer};
+    use myguitar_core::viewer::testing::FakePdf;
     use serde_json::json;
 
     use super::*;
@@ -275,7 +348,7 @@ mod tests {
 
     type TestBackend = Backend<RecordingPlayer, MemoryFiles>;
 
-    fn library_setup() -> LibrarySetup<MemoryFiles> {
+    pub(crate) fn library_setup() -> LibrarySetup<MemoryFiles> {
         LibrarySetup {
             library: crate::library::tests::sample(),
             location: "D:/Library".to_owned(),
@@ -285,11 +358,14 @@ mod tests {
 
     fn backend_with(layout: Layout) -> TestBackend {
         Backend::new(
-            Settings::default(),
-            layout,
+            Saved {
+                layout,
+                ..Saved::default()
+            },
             RecordingPlayer::default(),
             None,
             library_setup(),
+            Arc::new(FakePdf::default()),
         )
     }
 
@@ -360,6 +436,8 @@ mod tests {
             json!({ "type": "setTempo", "bpm": -3 }),
             json!({ "type": "setVolume", "percent": 1000 }),
             json!({ "type": "nudge" }),
+            json!({ "type": "openScore" }),
+            json!({ "type": "openScore", "id": -1 }),
             json!("toggle"),
         ] {
             assert!(
@@ -384,7 +462,8 @@ mod tests {
                     "subdivision": "Off", "volume": 50, "maxVolume": 100,
                     "running": false, "canTap": true, "currentBeat": null
                 },
-                "library": null
+                "library": null,
+                "viewer": null
             })
         );
     }
@@ -504,11 +583,11 @@ mod tests {
     #[test]
     fn reports_a_missing_audio_output() {
         let backend = Backend::new(
-            Settings::default(),
-            Layout::default(),
+            Saved::default(),
             RecordingPlayer::default(),
             Some("no audio output device found".to_owned()),
             library_setup(),
+            Arc::new(FakePdf::default()),
         );
         assert_eq!(
             backend.view().audio_error.as_deref(),
@@ -552,9 +631,9 @@ mod tests {
 
     #[test]
     fn the_window_title_names_the_open_tool() {
-        assert_eq!(window_title(None), "myguitar");
+        assert_eq!(window_title(None, None), "myguitar");
         assert_eq!(
-            window_title(Some(ToolId::Metronome)),
+            window_title(Some(ToolId::Metronome), None),
             "myguitar — Metronome"
         );
     }
@@ -613,7 +692,10 @@ mod tests {
         let library = view.library.unwrap();
         assert_eq!(library.location, "D:/Library");
         assert_eq!(library.total, 2);
-        assert_eq!(window_title(Some(ToolId::Library)), "myguitar — Library");
+        assert_eq!(
+            window_title(Some(ToolId::Library), None),
+            "myguitar — Library"
+        );
     }
 
     #[test]

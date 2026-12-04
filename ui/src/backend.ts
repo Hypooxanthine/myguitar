@@ -2,7 +2,7 @@
 // Mirrors `Action` and `View` in crates/app/src/backend.rs.
 import { Channel, invoke } from "@tauri-apps/api/core";
 
-export type ToolId = "metronome" | "library";
+export type ToolId = "metronome" | "library" | "viewer";
 /** How the selected tags combine: every one, or at least one. */
 export type Match = "all" | "any";
 export type Order = "title" | "lastOpened";
@@ -22,6 +22,11 @@ export type Action =
   | { type: "setSignature"; beats: number; unit: number }
   | { type: "setSubdivision"; subdivision: Subdivision }
   | { type: "setVolume"; percent: number }
+  | { type: "openScore"; id: number }
+  | { type: "firstPage" }
+  | { type: "previousPage" }
+  | { type: "nextPage" }
+  | { type: "lastPage" }
   | LibraryAction;
 
 /** A library gesture. Score ids come from the view. */
@@ -34,7 +39,7 @@ export type LibraryAction =
   | { type: "select"; id: number; mode: SelectMode }
   | { type: "selectAll" }
   | { type: "clearSelection" }
-  | { type: "openScore"; id: number }
+  | { type: "openInDefaultApp"; id: number }
   | { type: "revealSource"; id: number }
   | { type: "renameScore"; id: number; title: string }
   | { type: "setScoreTags"; id: number; tags: string[] }
@@ -129,6 +134,21 @@ export interface LibraryView {
   import: ImportView | null;
 }
 
+export interface OpenScoreView {
+  id: number;
+  title: string;
+  /** From 1. */
+  page: number;
+  /** Null when the PDF cannot be read. */
+  pages: number | null;
+  /** Why the PDF cannot be shown, if so. */
+  problem: string | null;
+}
+
+export interface ViewerView {
+  score: OpenScoreView | null;
+}
+
 export interface View {
   tool: ToolId | null;
   panelShown: boolean;
@@ -137,6 +157,8 @@ export interface View {
   metronome: MetronomeView;
   /** Only while the library is open. */
   library: LibraryView | null;
+  /** Only while the viewer is open. */
+  viewer: ViewerView | null;
 }
 
 /** How far a long step of an import or a reimport has gone. */

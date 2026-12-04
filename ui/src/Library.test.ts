@@ -234,7 +234,7 @@ test("an opened score keeps the focus when it moves to the top", async () => {
   });
   title("Tears in Heaven").focus();
   await user.keyboard("{Enter}");
-  expect(act).toHaveBeenCalledWith({ type: "openScore", id: 2 });
+  expect(act).toHaveBeenCalledWith({ type: "openInDefaultApp", id: 2 });
   expect(within(list()).getAllByRole("option")[0]).toBe(
     title("Tears in Heaven"),
   );
@@ -244,13 +244,13 @@ test("an opened score keeps the focus when it moves to the top", async () => {
 test("a score opens on double-click or Enter, not on a single click", async () => {
   const { act, user } = setup();
   await user.click(title("Layla"));
-  expect(act).not.toHaveBeenCalledWith({ type: "openScore", id: 1 });
+  expect(act).not.toHaveBeenCalledWith({ type: "openInDefaultApp", id: 1 });
   await user.dblClick(title("Layla"));
-  expect(act).toHaveBeenCalledWith({ type: "openScore", id: 1 });
+  expect(act).toHaveBeenCalledWith({ type: "openInDefaultApp", id: 1 });
   act.mockClear();
   title("Tears in Heaven").focus();
   await user.keyboard("{Enter}");
-  expect(act).toHaveBeenCalledWith({ type: "openScore", id: 2 });
+  expect(act).toHaveBeenCalledWith({ type: "openInDefaultApp", id: 2 });
 });
 
 test("F2 renames a score", async () => {
@@ -608,7 +608,7 @@ async function chooseFromMenu(
 test("the menu of a score offers every action", async () => {
   const { act, user } = setup();
   await chooseFromMenu(user, "Open");
-  expect(act).toHaveBeenLastCalledWith({ type: "openScore", id: 1 });
+  expect(act).toHaveBeenLastCalledWith({ type: "openInDefaultApp", id: 1 });
   await chooseFromMenu(user, "Show source in Explorer");
   expect(act).toHaveBeenLastCalledWith({ type: "revealSource", id: 1 });
   await chooseFromMenu(user, "Reimport");

@@ -45,7 +45,8 @@ pub enum LibraryAction {
     },
     SelectAll,
     ClearSelection,
-    OpenScore {
+    /// Opens the stored PDF of a score with its default application.
+    OpenInDefaultApp {
         id: u64,
     },
     RevealSource {
@@ -121,7 +122,7 @@ pub fn apply<F: Files>(
         A::Select { id, mode } => library.select(ScoreId(id), mode)?,
         A::SelectAll => library.select_all(),
         A::ClearSelection => library.clear_selection(),
-        A::OpenScore { id } => {
+        A::OpenInDefaultApp { id } => {
             let path = library.path_of(ScoreId(id))?;
             desktop.open(&path).map_err(LibraryFailure::Desktop)?;
             library.opened(ScoreId(id), unix_now())?;
@@ -161,7 +162,7 @@ pub fn apply<F: Files>(
 }
 
 /// Seconds since 1970-01-01 UTC; 0 if the clock is set before.
-fn unix_now() -> u64 {
+pub(crate) fn unix_now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs())
@@ -652,7 +653,7 @@ pub(crate) mod tests {
         apply(
             &mut library,
             &desktop,
-            LibraryAction::OpenScore { id: 1 },
+            LibraryAction::OpenInDefaultApp { id: 1 },
             &mut |_| {},
         )
         .unwrap();
@@ -665,7 +666,7 @@ pub(crate) mod tests {
             apply(
                 &mut library,
                 &refusing,
-                LibraryAction::OpenScore { id: 1 },
+                LibraryAction::OpenInDefaultApp { id: 1 },
                 &mut |_| {}
             ),
             Err(LibraryFailure::Desktop(
@@ -676,7 +677,7 @@ pub(crate) mod tests {
             apply(
                 &mut library,
                 &desktop,
-                LibraryAction::OpenScore { id: 9 },
+                LibraryAction::OpenInDefaultApp { id: 9 },
                 &mut |_| {}
             ),
             Err(LibraryError::UnknownScore.into())
@@ -700,10 +701,10 @@ pub(crate) mod tests {
             refuse: true,
             ..RecordingDesktop::default()
         };
-        let open = |id| LibraryAction::OpenScore { id };
+        let open = |id| LibraryAction::OpenInDefaultApp { id };
         assert!(apply(&mut library, &refusing, open(1), &mut |_| {}).is_err());
         assert_eq!(ids(&library), [2, 1], "a failed opening does not count");
-        act(&mut library, json!({ "type": "openScore", "id": 1 })).unwrap();
+        act(&mut library, json!({ "type": "openInDefaultApp", "id": 1 })).unwrap();
         assert_eq!(ids(&library), [1, 2]);
         act(
             &mut library,

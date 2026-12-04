@@ -7,7 +7,10 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+use myguitar_core::library::ScoreId;
 use myguitar_core::metronome::Settings;
+use myguitar_core::viewer::Page;
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
@@ -16,12 +19,22 @@ use crate::backend::{Layout, ToolId};
 const METRONOME_KEY: &str = "metronome";
 const TOOL_KEY: &str = "tool";
 const PANEL_OPEN_KEY: &str = "toolsPanelOpen";
+const OPEN_SCORE_KEY: &str = "openScore";
 
 /// What is kept between runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Saved {
     pub settings: Settings,
     pub layout: Layout,
+    /// The Viewer's Open score and its page.
+    pub open_score: Option<(ScoreId, Page)>,
+}
+
+/// The Open score as stored.
+#[derive(Deserialize)]
+struct StoredScore {
+    id: u64,
+    page: u16,
 }
 
 impl Saved {
@@ -35,6 +48,10 @@ impl Saved {
                 tool: field::<ToolId>(&root, TOOL_KEY),
                 panel_open: field(&root, PANEL_OPEN_KEY).unwrap_or(true),
             },
+            open_score: field::<StoredScore>(&root, OPEN_SCORE_KEY).and_then(|stored| {
+                let page = Page::new(stored.page).ok()?;
+                Some((ScoreId(stored.id), page))
+            }),
         }
     }
 
@@ -43,6 +60,10 @@ impl Saved {
             METRONOME_KEY: self.settings,
             TOOL_KEY: self.layout.tool,
             PANEL_OPEN_KEY: self.layout.panel_open,
+            OPEN_SCORE_KEY: self.open_score.map(|(id, page)| json!({
+                "id": id.0,
+                "page": page.number(),
+            })),
         })
         .to_string()
     }
@@ -77,7 +98,9 @@ fn field<T: DeserializeOwned>(root: &Value, key: &str) -> Option<T> {
 mod tests {
     use std::path::PathBuf;
 
+    use myguitar_core::library::ScoreId;
     use myguitar_core::metronome::{Subdivision, Tempo};
+    use myguitar_core::viewer::Page;
 
     use super::*;
 
@@ -92,6 +115,7 @@ mod tests {
                 tool: Some(ToolId::Metronome),
                 panel_open: false,
             },
+            open_score: Some((ScoreId(3), Page::new(5).unwrap())),
         }
     }
 
@@ -143,6 +167,21 @@ mod tests {
         for tool in [r#""tuner""#, "42", "null"] {
             let text = format!(r#"{{"tool": {tool}}}"#);
             assert_eq!(Saved::from_json(&text).layout.tool, None, "{tool}");
+        }
+    }
+
+    #[test]
+    fn a_corrupt_open_score_opens_none() {
+        for value in [
+            r#"{"id": 3, "page": 0}"#,
+            r#"{"id": -1, "page": 2}"#,
+            r#"{"id": 3}"#,
+            r#""Layla""#,
+        ] {
+            let text = format!(r#"{{"openScore": {value}, "tool": "viewer"}}"#);
+            let saved = Saved::from_json(&text);
+            assert_eq!(saved.open_score, None, "{value}");
+            assert_eq!(saved.layout.tool, Some(ToolId::Viewer));
         }
     }
 

@@ -126,6 +126,7 @@ export function view(changes: Partial<View> = {}): View {
     audioError: null,
     metronome: metronomeView(),
     library: null,
+    viewer: null,
     ...changes,
   };
 }
