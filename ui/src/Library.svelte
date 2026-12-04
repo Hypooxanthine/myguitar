@@ -752,11 +752,15 @@
     padding: 5px 10px;
     text-align: left;
     font-size: 0.9rem;
+  }
+
+  /* Scoped styles outweigh the global pressed look: leave selected tags to it. */
+  .tag:not([aria-pressed="true"]) {
     border-color: transparent;
     background: transparent;
   }
 
-  .tag:hover:not(:disabled) {
+  .tag:not([aria-pressed="true"]):hover:not(:disabled) {
     background: var(--button-hover);
   }
 
