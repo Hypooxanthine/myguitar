@@ -3,6 +3,7 @@
   import Library from "./Library.svelte";
   import Metronome from "./Metronome.svelte";
   import ProgressDialog from "./ProgressDialog.svelte";
+  import Viewer from "./Viewer.svelte";
   import type { Action, Progress, Send, ToolId, View } from "./backend";
   import type { Platform } from "./platform";
 
@@ -14,6 +15,7 @@
   const TOOLS: [ToolId, string][] = [
     ["metronome", "Metronome"],
     ["library", "Library"],
+    ["viewer", "Viewer"],
   ];
 
   let { send, platform }: { send: Send; platform: Platform } = $props();
@@ -85,6 +87,10 @@
       <path d="M9.5 3h5l4.5 18H5z" />
       <path d="M12 16 17 6" />
       <path d="M8 16h8" />
+    {:else if tool === "viewer"}
+      <path d="M6 3h9l4 4v14H6z" />
+      <path d="M9 10h7M9 13h7M9 16h7" />
+      <circle cx="10.5" cy="16" r="1.2" />
     {:else}
       <path d="M4 5a2 2 0 0 1 2-2h4v18H6a2 2 0 0 1-2-2z" />
       <path d="M10 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-8" />
@@ -127,15 +133,17 @@
         {/if}
         <!-- Keyed so that switching tools replays the entry animation. -->
         {#key view.tool}
-          <div class="tool-view" class:fill={view.tool === "library"}>
+          <div class="tool-view" class:fill={view.tool !== "metronome"}>
             {#if view.tool === "metronome"}
               <Metronome
                 view={view.metronome}
                 audioError={view.audioError}
                 {act}
               />
-            {:else if view.library}
+            {:else if view.tool === "library" && view.library}
               <Library view={view.library} {act} {platform} />
+            {:else if view.viewer}
+              <Viewer view={view.viewer} {act} />
             {/if}
           </div>
         {/key}

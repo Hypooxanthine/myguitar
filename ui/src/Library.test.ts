@@ -234,23 +234,23 @@ test("an opened score keeps the focus when it moves to the top", async () => {
   });
   title("Tears in Heaven").focus();
   await user.keyboard("{Enter}");
-  expect(act).toHaveBeenCalledWith({ type: "openInDefaultApp", id: 2 });
+  expect(act).toHaveBeenCalledWith({ type: "openScore", id: 2 });
   expect(within(list()).getAllByRole("option")[0]).toBe(
     title("Tears in Heaven"),
   );
   expect(title("Tears in Heaven")).toHaveFocus();
 });
 
-test("a score opens on double-click or Enter, not on a single click", async () => {
+test("a score opens in the viewer on double-click or Enter, not on a single click", async () => {
   const { act, user } = setup();
   await user.click(title("Layla"));
-  expect(act).not.toHaveBeenCalledWith({ type: "openInDefaultApp", id: 1 });
+  expect(act).not.toHaveBeenCalledWith({ type: "openScore", id: 1 });
   await user.dblClick(title("Layla"));
-  expect(act).toHaveBeenCalledWith({ type: "openInDefaultApp", id: 1 });
+  expect(act).toHaveBeenCalledWith({ type: "openScore", id: 1 });
   act.mockClear();
   title("Tears in Heaven").focus();
   await user.keyboard("{Enter}");
-  expect(act).toHaveBeenCalledWith({ type: "openInDefaultApp", id: 2 });
+  expect(act).toHaveBeenCalledWith({ type: "openScore", id: 2 });
 });
 
 test("F2 renames a score", async () => {
@@ -486,7 +486,13 @@ test("on several selected scores, the menu disables what acts on one", async () 
   );
   await fireEvent.contextMenu(title("Layla"));
   const menu = screen.getByRole("menu", { name: "2 scores" });
-  for (const name of ["Open", "Rename", "Edit tags", "Show source"]) {
+  for (const name of [
+    "^Open Enter$",
+    "Open in default app",
+    "Rename",
+    "Edit tags",
+    "Show source",
+  ]) {
     expect(
       within(menu).getByRole("menuitem", { name: new RegExp(name) }),
     ).toHaveAttribute("aria-disabled", "true");
@@ -607,7 +613,9 @@ async function chooseFromMenu(
 
 test("the menu of a score offers every action", async () => {
   const { act, user } = setup();
-  await chooseFromMenu(user, "Open");
+  await chooseFromMenu(user, "^Open Enter$");
+  expect(act).toHaveBeenLastCalledWith({ type: "openScore", id: 1 });
+  await chooseFromMenu(user, "Open in default app");
   expect(act).toHaveBeenLastCalledWith({ type: "openInDefaultApp", id: 1 });
   await chooseFromMenu(user, "Show source in Explorer");
   expect(act).toHaveBeenLastCalledWith({ type: "revealSource", id: 1 });
@@ -641,11 +649,11 @@ test("the menu moves with the arrow keys and closes with Escape", async () => {
   await user.keyboard("{ArrowUp}");
   expect(item(/Delete/)).toHaveFocus();
   await user.keyboard("{ArrowDown}");
-  expect(item(/Open/)).toHaveFocus();
+  expect(item(/^Open Enter$/)).toHaveFocus();
   await user.keyboard("{End}");
   expect(item(/Delete/)).toHaveFocus();
   await user.keyboard("{Home}{ArrowDown}");
-  expect(item(/Rename/)).toHaveFocus();
+  expect(item(/Open in default app/)).toHaveFocus();
   await user.keyboard("x");
   expect(screen.getByRole("menu")).toBeInTheDocument();
   await user.keyboard("{Escape}");

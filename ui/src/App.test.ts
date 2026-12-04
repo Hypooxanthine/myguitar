@@ -9,6 +9,7 @@ import {
   fakePlatform,
   libraryView,
   metronomeView,
+  openScoreView,
   view,
 } from "./testing";
 
@@ -21,7 +22,10 @@ async function setup(initial: View) {
 
 const tools = () => screen.queryByRole("navigation", { name: "Tools" });
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 test("asks the backend for the view on start", async () => {
   const { backend } = await setup(view());
@@ -120,6 +124,30 @@ test("the library is a tool of its own", async () => {
   expect(
     await screen.findByRole("region", { name: "Library" }),
   ).toBeInTheDocument();
+  expect(screen.queryByText("120 BPM")).not.toBeInTheDocument();
+});
+
+test("the viewer is a tool of its own", async () => {
+  // jsdom measures nothing: the page area never gets a size.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const { backend, user } = await setup(view());
+  backend.reply = view({
+    tool: "viewer",
+    viewer: { score: openScoreView() },
+  });
+  await user.click(screen.getByRole("button", { name: "Viewer" }));
+  expect(backend.actions()).toContainEqual({
+    type: "chooseTool",
+    tool: "viewer",
+  });
+  const viewer = await screen.findByRole("region", { name: "Viewer" });
+  expect(viewer).toHaveTextContent("Layla");
   expect(screen.queryByText("120 BPM")).not.toBeInTheDocument();
 });
 

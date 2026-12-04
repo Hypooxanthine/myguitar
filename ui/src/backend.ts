@@ -22,7 +22,6 @@ export type Action =
   | { type: "setSignature"; beats: number; unit: number }
   | { type: "setSubdivision"; subdivision: Subdivision }
   | { type: "setVolume"; percent: number }
-  | { type: "openScore"; id: number }
   | { type: "firstPage" }
   | { type: "previousPage" }
   | { type: "nextPage" }
@@ -39,6 +38,8 @@ export type LibraryAction =
   | { type: "select"; id: number; mode: SelectMode }
   | { type: "selectAll" }
   | { type: "clearSelection" }
+  /** Opens a score in the viewer. */
+  | { type: "openScore"; id: number }
   | { type: "openInDefaultApp"; id: number }
   | { type: "revealSource"; id: number }
   | { type: "renameScore"; id: number; title: string }

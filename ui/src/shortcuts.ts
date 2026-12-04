@@ -1,4 +1,4 @@
-// The metronome's keyboard shortcuts.
+// The keyboard shortcuts of the metronome and the viewer.
 
 /** What a shortcut does: the same action as its button. */
 export type Command =
@@ -16,9 +16,15 @@ type Keys = Pick<
   "key" | "shiftKey" | "ctrlKey" | "altKey" | "metaKey" | "repeat"
 >;
 
-/** The command of a key press, if it is a shortcut. */
+/** Whether Ctrl, Alt or the Windows key is held: such combinations
+ * belong to the system and the WebView, never to a shortcut. */
+function combined(event: Keys): boolean {
+  return event.ctrlKey || event.altKey || event.metaKey;
+}
+
+/** The metronome command of a key press, if it is a shortcut. */
 export function shortcut(event: Keys): Command | null {
-  if (event.ctrlKey || event.altKey || event.metaKey) return null;
+  if (combined(event)) return null;
   const sign = ARROWS.get(event.key);
   if (sign !== undefined) {
     return { type: "nudge", delta: sign * (event.shiftKey ? 5 : 1) };
@@ -28,6 +34,28 @@ export function shortcut(event: Keys): Command | null {
   if (event.key === " ") return { type: "toggle" };
   if (event.key.toLowerCase() === "t") return { type: "tap" };
   return null;
+}
+
+/** What a viewer shortcut does: the same action as its button. */
+export type PageCommand = {
+  type: "firstPage" | "previousPage" | "nextPage" | "lastPage";
+};
+
+const PAGE_KEYS = new Map<string, PageCommand["type"]>([
+  ["ArrowLeft", "previousPage"],
+  ["PageUp", "previousPage"],
+  ["ArrowRight", "nextPage"],
+  ["PageDown", "nextPage"],
+  ["Home", "firstPage"],
+  ["End", "lastPage"],
+]);
+
+/** The viewer command of a key press, if it is a shortcut. Held keys turn
+ * page after page. */
+export function pageShortcut(event: Keys): PageCommand | null {
+  if (combined(event) || event.shiftKey) return null;
+  const type = PAGE_KEYS.get(event.key);
+  return type ? { type } : null;
 }
 
 /** A stable name for a command, to find its button. */

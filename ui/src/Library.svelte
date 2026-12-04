@@ -150,6 +150,11 @@
         onselect: () => openScore(score),
       },
       {
+        label: "Open in default app",
+        ...one,
+        onselect: () => openScore(score, "openInDefaultApp"),
+      },
+      {
         label: "Rename",
         shortcut: "F2",
         ...one,
@@ -244,10 +249,14 @@
     list?.querySelector<HTMLElement>(`[data-id="${score.id}"]`)?.focus();
   }
 
-  /** Opens a score. In the last opened order it moves to the top: the
-   * focus follows it, as the page may drop the focus of a moved element. */
-  async function openScore(score: ScoreView) {
-    await act({ type: "openInDefaultApp", id: score.id });
+  /** Opens a score, in the viewer unless said otherwise. In the last opened
+   * order it moves to the top: the focus follows it, as the page may drop
+   * the focus of a moved element. */
+  async function openScore(
+    score: ScoreView,
+    type: "openScore" | "openInDefaultApp" = "openScore",
+  ) {
+    await act({ type, id: score.id });
     await tick();
     focusScore(score);
   }

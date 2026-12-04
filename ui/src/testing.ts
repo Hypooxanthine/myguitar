@@ -5,6 +5,7 @@ import type {
   ImportView,
   LibraryView,
   MetronomeView,
+  OpenScoreView,
   Progress,
   ScoreView,
   View,
@@ -117,6 +118,20 @@ export function fakePlatform() {
     }),
   };
   return Object.assign(fake, { platform });
+}
+
+/** Layla, page 3 of 7. */
+export function openScoreView(
+  changes: Partial<OpenScoreView> = {},
+): OpenScoreView {
+  return {
+    id: 1,
+    title: "Layla",
+    page: 3,
+    pages: 7,
+    problem: null,
+    ...changes,
+  };
 }
 
 export function view(changes: Partial<View> = {}): View {

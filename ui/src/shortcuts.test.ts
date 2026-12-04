@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { commandKey, ownsKey, shortcut } from "./shortcuts";
+import { commandKey, ownsKey, pageShortcut, shortcut } from "./shortcuts";
 
-function press(key: string, modifiers: Partial<KeyboardEvent> = {}) {
-  return shortcut({
+function keys(key: string, modifiers: Partial<KeyboardEvent> = {}) {
+  return {
     key,
     shiftKey: false,
     ctrlKey: false,
@@ -10,7 +10,11 @@ function press(key: string, modifiers: Partial<KeyboardEvent> = {}) {
     metaKey: false,
     repeat: false,
     ...modifiers,
-  });
+  };
+}
+
+function press(key: string, modifiers: Partial<KeyboardEvent> = {}) {
+  return shortcut(keys(key, modifiers));
 }
 
 describe("shortcut", () => {
@@ -49,6 +53,29 @@ describe("shortcut", () => {
     expect(press("ArrowUp", { ctrlKey: true })).toBeNull();
     expect(press(" ", { altKey: true })).toBeNull();
     expect(press("t", { metaKey: true })).toBeNull();
+  });
+});
+
+describe("pageShortcut", () => {
+  test.each([
+    ["ArrowLeft", "previousPage"],
+    ["PageUp", "previousPage"],
+    ["ArrowRight", "nextPage"],
+    ["PageDown", "nextPage"],
+    ["Home", "firstPage"],
+    ["End", "lastPage"],
+  ])("%s turns to the %s", (key, type) => {
+    expect(pageShortcut(keys(key))).toEqual({ type });
+    expect(pageShortcut(keys(key, { repeat: true }))).toEqual({ type });
+  });
+
+  test("other keys and combinations do not turn pages", () => {
+    expect(pageShortcut(keys("ArrowUp"))).toBeNull();
+    expect(pageShortcut(keys(" "))).toBeNull();
+    expect(pageShortcut(keys("ArrowRight", { ctrlKey: true }))).toBeNull();
+    expect(pageShortcut(keys("Home", { altKey: true }))).toBeNull();
+    expect(pageShortcut(keys("End", { metaKey: true }))).toBeNull();
+    expect(pageShortcut(keys("PageDown", { shiftKey: true }))).toBeNull();
   });
 });
 
