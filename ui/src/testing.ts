@@ -134,6 +134,7 @@ export function openScoreView(
     problem: null,
     zoom: "wholePage",
     pagesShown: { count: "one", left: "odd" },
+    scrolling: "pageByPage",
     place: null,
     ...changes,
   };

@@ -17,7 +17,7 @@ pub mod testing;
 pub use page::{InvalidPage, InvalidRegion, InvalidSize, Page, Region, Size};
 pub use pdf::{Image, NullPdf, Pdf, PdfError};
 pub use place::{InvalidPlace, Place};
-pub use settings::Settings;
+pub use settings::{Scrolling, Settings};
 pub use size::{InvalidPageCount, InvalidPageSize, PageSize, PageSizes};
 pub use spread::{LeftPages, PageCount, PagesShown};
 pub use state::{Contents, OpenScore, Viewer};

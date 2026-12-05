@@ -2,8 +2,11 @@
 
 use std::num::NonZeroU16;
 
+use serde::Deserialize;
+
 /// A page of a Score, numbered from 1 as printed in "3 / 7".
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[serde(try_from = "u16")]
 pub struct Page(NonZeroU16);
 
 /// A page number of 0: pages are numbered from 1.
@@ -20,6 +23,14 @@ impl Page {
 
     pub fn number(self) -> u16 {
         self.0.get()
+    }
+}
+
+impl TryFrom<u16> for Page {
+    type Error = InvalidPage;
+
+    fn try_from(number: u16) -> Result<Self, InvalidPage> {
+        Self::new(number)
     }
 }
 
@@ -123,6 +134,18 @@ mod tests {
         assert_eq!(Page::new(0), Err(InvalidPage));
         assert_eq!(Page::new(3).map(Page::number), Ok(3));
         assert_eq!(Page::FIRST.number(), 1);
+        let read: Page = serde_json::from_value(serde_json::json!(4)).unwrap();
+        assert_eq!(read.number(), 4);
+        for value in [
+            serde_json::json!(0),
+            serde_json::json!(-1),
+            serde_json::json!("1"),
+        ] {
+            assert!(
+                serde_json::from_value::<Page>(value.clone()).is_err(),
+                "{value}"
+            );
+        }
     }
 
     #[test]

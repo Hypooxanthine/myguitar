@@ -30,7 +30,8 @@ export type Action =
   | { type: "lastPage" }
   | { type: "setZoom"; zoom: Zoom }
   | { type: "setPagesShown"; pagesShown: PagesShown }
-  | { type: "setPlace"; place: Place }
+  | { type: "setScrolling"; scrolling: Scrolling }
+  | { type: "setPlace"; page: number; place: Place }
   | LibraryAction;
 
 /** A library gesture. Score ids come from the view. */
@@ -144,6 +145,9 @@ export interface LibraryView {
  * a larger percentage of Whole page. */
 export type Zoom = "wholePage" | "fullWidth" | number;
 
+/** How the viewer moves from one page to the next. */
+export type Scrolling = "pageByPage" | "vertical" | "horizontal";
+
 /** One page or two side by side, and which pages sit on the left. */
 export interface PagesShown {
   count: "one" | "two";
@@ -164,6 +168,7 @@ export interface OpenScoreView {
   problem: string | null;
   zoom: Zoom;
   pagesShown: PagesShown;
+  scrolling: Scrolling;
   /** Where on the page to show, as shares of it; null is its top. */
   place: Place | null;
 }

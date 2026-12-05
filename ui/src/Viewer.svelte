@@ -334,8 +334,11 @@
     const share = (value: number) =>
       Math.round(Math.min(1, Math.max(0, value)) * 10000) / 10000;
     const place: Place = { x: share(held.fx), y: share(held.fy) };
-    if (place.x === score?.place?.x && place.y === score.place.y) return;
-    act({ type: "setPlace", place });
+    const same = held.first === score?.page;
+    if (same && place.x === score?.place?.x && place.y === score.place.y) {
+      return;
+    }
+    act({ type: "setPlace", page: held.first, place });
   }
 
   /** Asks for the part of each page in sight, rendered at the Zoom, when

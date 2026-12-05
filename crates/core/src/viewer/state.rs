@@ -1,6 +1,6 @@
 //! The Viewer's state: the Open score and the page shown.
 
-use super::{Page, PageSizes, PagesShown, Place, Settings, Zoom};
+use super::{Page, PageSizes, PagesShown, Place, Scrolling, Settings, Zoom};
 use crate::library::ScoreId;
 
 /// What the Viewer knows of a Score's PDF.
@@ -62,10 +62,20 @@ impl Viewer {
         self.turn(|page, _| page.into());
     }
 
-    /// Records where on the page the Viewer is looking, if a Score is open.
-    pub fn set_place(&mut self, place: Place) {
+    /// Records where the Viewer is looking, if a Score is open: the page
+    /// or Spread of `page`, within the pages, at `place`. Scrolling through
+    /// the pages moves the Open score's page so.
+    pub fn set_place(&mut self, page: Page, place: Place) {
+        self.turn(|_, _| page.number().into());
         if let Some(open) = &mut self.open {
             open.place = Some(place);
+        }
+    }
+
+    /// Moves through the pages in another way, from the same place.
+    pub fn set_scrolling(&mut self, scrolling: Scrolling) {
+        if let Some(open) = &mut self.open {
+            open.settings.scrolling = scrolling;
         }
     }
 
@@ -145,6 +155,11 @@ mod tests {
     use crate::viewer::{LeftPages, PageCount};
 
     const LAYLA: ScoreId = ScoreId(1);
+
+    /// The page the Viewer shows, or the first.
+    fn here(viewer: &Viewer) -> Page {
+        viewer.open_score().map_or(Page::FIRST, |open| open.page)
+    }
 
     /// The settings of a Score shown at `zoom`.
     fn zoomed(zoom: Zoom) -> Settings {
@@ -324,12 +339,12 @@ mod tests {
     #[test]
     fn the_place_is_kept_until_the_page_changes() {
         let mut viewer = Viewer::default();
-        viewer.set_place(Place::new(0.5, 0.5).unwrap());
+        viewer.set_place(here(&viewer), Place::new(0.5, 0.5).unwrap());
         assert_eq!(viewer.open_score(), None);
         viewer.open(LAYLA, pages(7), zoomed(Zoom::Percent(200)));
         assert_eq!(place(&viewer), None, "from the top");
         let middle = Place::new(0.5, 0.5).unwrap();
-        viewer.set_place(middle);
+        viewer.set_place(here(&viewer), middle);
         viewer.set_zoom(Zoom::Percent(300));
         viewer.previous();
         assert_eq!(place(&viewer), Some(middle), "still on page 1");
@@ -341,10 +356,10 @@ mod tests {
     fn opening_or_restoring_shows_the_top_of_the_page() {
         let mut viewer = Viewer::default();
         viewer.open(LAYLA, pages(7), Settings::default());
-        viewer.set_place(Place::new(0.5, 0.5).unwrap());
+        viewer.set_place(here(&viewer), Place::new(0.5, 0.5).unwrap());
         viewer.open(LAYLA, pages(7), Settings::default());
         assert_eq!(place(&viewer), None);
-        viewer.set_place(Place::new(0.5, 0.5).unwrap());
+        viewer.set_place(here(&viewer), Place::new(0.5, 0.5).unwrap());
         viewer.restore(LAYLA, page(1), pages(7), Settings::default());
         assert_eq!(place(&viewer), None);
     }
@@ -414,19 +429,48 @@ mod tests {
         viewer.open(LAYLA, pages(7), Settings::default());
         viewer.last();
         viewer.previous();
-        viewer.set_place(Place::new(0.5, 0.5).unwrap());
+        viewer.set_place(here(&viewer), Place::new(0.5, 0.5).unwrap());
         viewer.set_pages_shown(two(LeftPages::Even).pages_shown);
         assert_eq!(shown(&viewer), Some((LAYLA, 6)));
         assert_eq!(place(&viewer), None, "from the top of the Spread");
         viewer.set_pages_shown(two(LeftPages::Odd).pages_shown);
         assert_eq!(shown(&viewer), Some((LAYLA, 5)));
-        viewer.set_place(Place::new(0.5, 0.5).unwrap());
+        viewer.set_place(here(&viewer), Place::new(0.5, 0.5).unwrap());
         viewer.set_pages_shown(two(LeftPages::Odd).pages_shown);
         assert!(place(&viewer).is_some(), "unchanged");
         viewer.set_pages_shown(PagesShown::default());
         assert_eq!(shown(&viewer), Some((LAYLA, 5)));
         let open = viewer.open_score().unwrap();
         assert_eq!(open.settings.pages_shown, PagesShown::default());
+    }
+
+    #[test]
+    fn scrolling_through_the_pages_moves_the_page() {
+        let mut viewer = Viewer::default();
+        let middle = Place::new(0.5, 0.5).unwrap();
+        viewer.set_place(page(4), middle);
+        assert_eq!(viewer.open_score(), None);
+        viewer.open(LAYLA, pages(7), two(LeftPages::Odd));
+        viewer.set_place(page(4), middle);
+        assert_eq!(shown(&viewer), Some((LAYLA, 3)), "the first of its Spread");
+        assert_eq!(place(&viewer), Some(middle));
+        viewer.set_place(page(70), middle);
+        assert_eq!(shown(&viewer), Some((LAYLA, 7)), "within the pages");
+        assert_eq!(place(&viewer), Some(middle));
+    }
+
+    #[test]
+    fn another_scrolling_keeps_the_page_and_the_place() {
+        let mut viewer = Viewer::default();
+        viewer.set_scrolling(Scrolling::Vertical);
+        assert_eq!(viewer.open_score(), None);
+        viewer.open(LAYLA, pages(7), Settings::default());
+        let middle = Place::new(0.5, 0.5).unwrap();
+        viewer.set_place(page(5), middle);
+        viewer.set_scrolling(Scrolling::Horizontal);
+        let open = viewer.open_score().unwrap();
+        assert_eq!(open.settings.scrolling, Scrolling::Horizontal);
+        assert_eq!((open.page, open.place), (page(5), Some(middle)));
     }
 
     #[test]

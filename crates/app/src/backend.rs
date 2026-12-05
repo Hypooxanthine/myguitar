@@ -12,7 +12,7 @@ use myguitar_core::library::{Files, Library, Progress, ScoreId};
 use myguitar_core::metronome::{
     BeatUnit, InvalidSetting, Metronome, Player, Subdivision, Tempo, TimeSignature, Volume,
 };
-use myguitar_core::viewer::{Page, PagesShown, Pdf, Place, Viewer, Zoom};
+use myguitar_core::viewer::{Page, PagesShown, Pdf, Place, Scrolling, Viewer, Zoom};
 use serde::{Deserialize, Serialize};
 
 use crate::library::{self, Desktop, LibraryAction, LibraryFailure, LibraryView};
@@ -131,8 +131,15 @@ pub enum Action {
     SetPagesShown {
         pages_shown: PagesShown,
     },
-    /// Tells where on the page the Viewer is looking, once scrolling settles.
+    /// Shows the Open score's pages in another Scrolling, which it keeps.
+    SetScrolling {
+        scrolling: Scrolling,
+    },
+    /// Tells where the Viewer is looking once scrolling settles: the page
+    /// at the centre of the view, which becomes the Open score's page, and
+    /// the point of its page or Spread there.
     SetPlace {
+        page: Page,
         place: Place,
     },
     /// Any other type: a library action.
@@ -300,7 +307,10 @@ impl<P: Player, F: Files> Backend<P, F> {
             Action::SetPagesShown { pages_shown } => {
                 self.change_settings(|viewer| viewer.set_pages_shown(pages_shown))?;
             }
-            Action::SetPlace { place } => self.viewer.set_place(place),
+            Action::SetScrolling { scrolling } => {
+                self.change_settings(|viewer| viewer.set_scrolling(scrolling))?;
+            }
+            Action::SetPlace { page, place } => self.viewer.set_place(page, place),
             Action::Library(action) => {
                 let reimport = action == LibraryAction::ReimportSelected;
                 let LibrarySetup {
@@ -396,7 +406,7 @@ impl<P: Player, F: Files> Backend<P, F> {
         let settings = library.score(id)?.settings;
         self.viewer.restore(id, page, contents, settings);
         if let Some(place) = place {
-            self.viewer.set_place(place);
+            self.viewer.set_place(page, place);
         }
         Ok(())
     }

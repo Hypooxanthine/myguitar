@@ -863,7 +863,7 @@ fn summary(plan: &Plan, imported: usize, changed: usize) -> String {
 mod tests {
     use super::super::testing::MemoryFiles;
     use super::*;
-    use crate::viewer::{LeftPages, PageCount, PagesShown, Zoom};
+    use crate::viewer::{LeftPages, PageCount, PagesShown, Scrolling, Zoom};
 
     const PDF: &[u8] = b"%PDF-1.7 layla";
     const NOW: u64 = 1_750_000_000;
@@ -1095,6 +1095,7 @@ mod tests {
                 count: PageCount::Two,
                 left: LeftPages::Even,
             },
+            scrolling: Scrolling::Vertical,
         }
     }
 
@@ -1133,6 +1134,7 @@ mod tests {
             r#""zoom": "huge","#,
             r#""zoom": null,"#,
             r#""pagesShown": "two","#,
+            r#""scrolling": "diagonal","#,
             r#""pagesShown": {"count": "three", "left": "odd"},"#,
         ] {
             let files = MemoryFiles {

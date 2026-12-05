@@ -642,6 +642,7 @@ test("once scrolling settles, the backend learns where the view is", async () =>
   await scrollTo(region, 200, 300);
   expect(act).toHaveBeenLastCalledWith({
     type: "setPlace",
+    page: 3,
     place: { x: 0.5, y: 0.5 },
   });
 });
@@ -660,6 +661,7 @@ test("a place the backend already has is not sent again", async () => {
   await scrollTo(region, 200, 2000);
   expect(act).toHaveBeenLastCalledWith({
     type: "setPlace",
+    page: 3,
     place: { x: 0.5, y: 1 },
   });
 });

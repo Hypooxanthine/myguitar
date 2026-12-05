@@ -1,7 +1,9 @@
 //! The Viewer as the UI sees it: its view.
 
 use myguitar_core::library::{Files, Library, ScoreId};
-use myguitar_core::viewer::{Contents, Page, PageSize, PagesShown, Pdf, Place, Viewer, Zoom};
+use myguitar_core::viewer::{
+    Contents, Page, PageSize, PagesShown, Pdf, Place, Scrolling, Viewer, Zoom,
+};
 use serde::Serialize;
 
 /// What the Viewer shows.
@@ -30,6 +32,8 @@ pub struct OpenScoreView {
     pub zoom: Zoom,
     /// One page or Two pages, and which pages sit on the left.
     pub pages_shown: PagesShown,
+    /// `"pageByPage"`, `"vertical"` or `"horizontal"`.
+    pub scrolling: Scrolling,
     /// Where on the page to show, as shares of it; `null` is its top.
     pub place: Option<Place>,
 }
@@ -93,6 +97,7 @@ pub fn view<F: Files>(viewer: &Viewer, library: &Library<F>) -> ViewerView {
             problem,
             zoom: open.settings.zoom,
             pages_shown: open.settings.pages_shown,
+            scrolling: open.settings.scrolling,
             place: open.place,
         }
     });
@@ -183,7 +188,7 @@ mod tests {
                 "id": 1, "title": "Layla", "page": 1, "pages": 7, "sizes": vec![a4; 7],
                 "problem": null,
                 "zoom": "wholePage", "pagesShown": { "count": "one", "left": "odd" },
-                "place": null
+                "scrolling": "pageByPage", "place": null
             } })
         );
     }
@@ -235,7 +240,7 @@ mod tests {
                 "id": 2, "title": "Blackbird", "page": 1, "pages": null, "sizes": [],
                 "problem": "damaged",
                 "zoom": "wholePage", "pagesShown": { "count": "one", "left": "odd" },
-                "place": null
+                "scrolling": "pageByPage", "place": null
             } })
         );
     }
@@ -581,7 +586,7 @@ mod tests {
         send(&mut backend, json!({ "type": "openScore", "id": 1 }));
         let view = send(
             &mut backend,
-            json!({ "type": "setPlace", "place": { "x": 0.5, "y": 0.25 } }),
+            json!({ "type": "setPlace", "page": 1, "place": { "x": 0.5, "y": 0.25 } }),
         );
         assert_eq!(place(&view), json!({ "x": 0.5, "y": 0.25 }));
         let view = send(&mut backend, json!({ "type": "nextPage" }));
@@ -590,7 +595,44 @@ mod tests {
 
     #[test]
     fn a_place_off_the_page_is_refused() {
-        let action = json!({ "type": "setPlace", "place": { "x": 1.5, "y": 0 } });
+        let action = json!({ "type": "setPlace", "page": 1, "place": { "x": 1.5, "y": 0 } });
+        assert!(serde_json::from_value::<Action>(action).is_err());
+    }
+
+    #[test]
+    fn the_page_at_the_centre_of_the_view_becomes_the_page() {
+        let (mut backend, _) = backend();
+        send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        let view = send(
+            &mut backend,
+            json!({ "type": "setPlace", "page": 5, "place": { "x": 0.5, "y": 0.25 } }),
+        );
+        assert_eq!(page(&view), 5);
+        assert_eq!(place(&view), json!({ "x": 0.5, "y": 0.25 }));
+        assert_eq!(
+            backend.saved().open_score,
+            Some((ScoreId(1), Page::new(5).unwrap()))
+        );
+        for page in [json!(0), json!(-2), json!("5"), json!(null)] {
+            let action = json!({ "type": "setPlace", "page": page, "place": { "x": 0, "y": 0 } });
+            assert!(serde_json::from_value::<Action>(action).is_err(), "{page}");
+        }
+    }
+
+    #[test]
+    fn each_score_keeps_its_scrolling() {
+        let (mut backend, _) = backend();
+        send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        let view = send(
+            &mut backend,
+            json!({ "type": "setScrolling", "scrolling": "vertical" }),
+        );
+        assert_eq!(shown(&view)["score"]["scrolling"], json!("vertical"));
+        let view = send(&mut backend, json!({ "type": "openScore", "id": 2 }));
+        assert_eq!(shown(&view)["score"]["scrolling"], json!("pageByPage"));
+        let view = send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        assert_eq!(shown(&view)["score"]["scrolling"], json!("vertical"));
+        let action = json!({ "type": "setScrolling", "scrolling": "diagonal" });
         assert!(serde_json::from_value::<Action>(action).is_err());
     }
 
@@ -599,7 +641,10 @@ mod tests {
         let (mut backend, _) = backend();
         send(&mut backend, json!({ "type": "openScore", "id": 1 }));
         let middle = json!({ "x": 0.5, "y": 0.5 });
-        send(&mut backend, json!({ "type": "setPlace", "place": middle }));
+        send(
+            &mut backend,
+            json!({ "type": "setPlace", "page": 1, "place": middle }),
+        );
         send(
             &mut backend,
             json!({ "type": "chooseTool", "tool": "library" }),
@@ -607,7 +652,10 @@ mod tests {
         let view = send(&mut backend, json!({ "type": "openScore", "id": 1 }));
         assert_eq!(place(&view), json!(null), "opened from the top");
         let low = json!({ "x": 0.5, "y": 0.9 });
-        send(&mut backend, json!({ "type": "setPlace", "place": low }));
+        send(
+            &mut backend,
+            json!({ "type": "setPlace", "page": 1, "place": low }),
+        );
         let walked: Vec<_> = ["back", "back", "forward", "forward"]
             .into_iter()
             .map(|action| {
