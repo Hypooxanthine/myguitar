@@ -64,6 +64,8 @@
   /** The address of a page that failed to arrive. */
   let failed = $state<string | null>(null);
   let settling: ReturnType<typeof setTimeout> | undefined;
+  /** Whether the area's size changed a moment ago, and may still. */
+  let resizing = $state(false);
   /** Waits for the scrolling to settle before rendering the seen region. */
   let settlingScroll: ReturnType<typeof setTimeout> | undefined;
   onDestroy(() => {
@@ -199,24 +201,12 @@
     return `${score!.id}/${page}`;
   }
 
-  /** Follows the size of the page area. A size after a quiet moment counts
-   * at once, so that showing or hiding the tools moves the page in one
-   * go; the steps that follow it wait until the size settles, so as not to
-   * render every step of a window being resized. */
+  /** Follows the size of the page area. Every step of a resize lays the
+   * pages out at once, those shown stretched to their new size, so that
+   * the tools shown or hidden and full screen move them in one go; the
+   * pages are asked again once the size settles, so as not to render every
+   * step of a window being resized. */
   function measure(area: HTMLElement) {
-    /** The last size of a resize going on, and the centre of the view
-     * from its start: the content is still laid out for the size before. */
-    let later: {
-      next: { width: number; height: number };
-      centre: ReturnType<typeof holdAt>;
-    } | null = null;
-    const resizeTo = (
-      next: { width: number; height: number },
-      centre: ReturnType<typeof holdAt>,
-    ) => {
-      size = next;
-      anchor = centre && { ...centre, ...centreOf() };
-    };
     const observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
       if (width <= 0 || height <= 0) return;
@@ -225,14 +215,13 @@
         size = next;
         return;
       }
-      if (settling === undefined) resizeTo(next, holdAt(centreOf()));
-      else later = { next, centre: later?.centre ?? holdAt(centreOf()) };
+      // The content is still laid out for the size before.
+      const centre = holdAt(centreOf());
+      size = next;
+      anchor = centre && { ...centre, ...centreOf() };
+      resizing = true;
       clearTimeout(settling);
-      settling = setTimeout(() => {
-        settling = undefined;
-        if (later) resizeTo(later.next, later.centre);
-        later = null;
-      }, SETTLE_MS);
+      settling = setTimeout(() => (resizing = false), SETTLE_MS);
     });
     observer.observe(area);
     return () => observer.disconnect();
@@ -968,7 +957,7 @@
             />
           {/if}
         {/each}
-        {#each wanted as shot (shot.src)}
+        {#each resizing ? [] : wanted as shot (shot.src)}
           {#if arrivedSrc.get(keyOf(shot.page)) !== shot.src}
             <!-- Fetched out of sight: the page shown stays until it arrives. -->
             <img

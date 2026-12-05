@@ -168,12 +168,28 @@ test("a lone resize, such as the tools shown, centres the page at once", async (
   expect(loading(container)).toBeNull();
 });
 
+test("a resize in steps, such as full screen, places the page at each step", async () => {
+  vi.useFakeTimers();
+  const { container } = setup();
+  resize(800, 600);
+  await arrive(container);
+  const page = screen.getByRole("img", { name: "Layla, page 3 of 7" });
+  resize(700, 600);
+  resize(600, 700);
+  flushSync();
+  expect(page.style.left).toBe("66.6667px");
+  expect(page.style.width).toBe("466.667px");
+  expect(page.style.height).toBe("700px");
+});
+
 test("during a resize, the page is asked again once the size settles", async () => {
   vi.useFakeTimers();
   const { container } = setup();
   resize(400, 600);
   await arrive(container);
   resize(450, 650);
+  expect(loading(container)).toBeNull();
+  vi.advanceTimersByTime(150);
   flushSync();
   await arrive(container, 433, 650);
   resize(500, 700);
