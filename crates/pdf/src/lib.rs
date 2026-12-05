@@ -6,9 +6,12 @@ mod binding;
 
 use std::path::Path;
 
-use myguitar_core::viewer::{Image, Page, PageSize, PageSizes, Pdf, PdfError, Region, Size};
+use myguitar_core::viewer::{
+    Area, Destination, Image, Link, Page, PageSize, PageSizes, Pdf, PdfError, Region, Size,
+};
 use pdfium_render::prelude::{
-    PdfBitmap, PdfBitmapFormat, PdfDocument, PdfPage, PdfRenderConfig, Pdfium, PdfiumError,
+    PdfActionType, PdfBitmap, PdfBitmapFormat, PdfDestinationViewSettings, PdfDocument, PdfLink,
+    PdfPage, PdfPoints, PdfRenderConfig, Pdfium, PdfiumError,
 };
 
 /// Reads PDFs with PDFium. PDFium is not thread-safe: `pdfium-render`
@@ -43,6 +46,61 @@ fn page_of<'a>(document: &PdfDocument<'a>, page: Page) -> Result<PdfPage<'a>, Pd
     document.pages().get(index).map_err(unreadable)
 }
 
+/// The side of the square a page is mapped onto to read shares of it:
+/// finer than the shares are used.
+const SHARES: i32 = 10_000;
+
+/// The point (`x`, `y`) of `page`, in points, as shares of the page from
+/// its top left corner, as it is shown: rotation and crop box included.
+fn shares_of(page: &PdfPage, x: PdfPoints, y: PdfPoints) -> Option<(f32, f32)> {
+    let config = PdfRenderConfig::new().set_fixed_size(SHARES, SHARES);
+    let (x, y) = page.points_to_pixels(x, y, &config).ok()?;
+    let share = |pixels: i32| pixels as f32 / SHARES as f32;
+    Some((share(x), share(y)))
+}
+
+/// `link` of `page`, if it leads to a page of `document`.
+fn link_of(document: &PdfDocument, pdf_page: &PdfPage, page: Page, link: &PdfLink) -> Option<Link> {
+    // PDFium falls back on the action's destination, even in another file.
+    if let Some(action) = link.action()
+        && action.action_type() != PdfActionType::GoToDestinationInSameDocument
+    {
+        return None;
+    }
+    let destination = link.destination()?;
+    let index = destination.page_index().ok()?;
+    let to = Page::new(u16::try_from(index).ok()?.checked_add(1)?).ok()?;
+    let (x, y) = match destination.view_settings().ok()? {
+        PdfDestinationViewSettings::SpecificCoordinatesAndZoom(x, y, _) => (x, y),
+        PdfDestinationViewSettings::FitPageHorizontallyToWindow(y)
+        | PdfDestinationViewSettings::FitBoundsHorizontallyToWindow(y) => (None, y),
+        PdfDestinationViewSettings::FitPageVerticallyToWindow(x)
+        | PdfDestinationViewSettings::FitBoundsVerticallyToWindow(x) => (x, None),
+        PdfDestinationViewSettings::FitPageToRectangle(rect) => {
+            (Some(rect.left()), Some(rect.top()))
+        }
+        // The whole page: from its top.
+        _ => (None, None),
+    };
+    let target = document.pages().get(index).ok()?;
+    let point = shares_of(
+        &target,
+        x.unwrap_or(PdfPoints::ZERO),
+        y.unwrap_or(PdfPoints::ZERO),
+    )?;
+    let y = match y {
+        Some(_) => Some(point.1),
+        None if x.is_none() => Some(0.0),
+        None => None,
+    };
+    let to = Destination::new(to, x.map(|_| point.0), y);
+    let rect = link.rect().ok()?;
+    let corner = shares_of(pdf_page, rect.left(), rect.top())?;
+    let other = shares_of(pdf_page, rect.right(), rect.bottom())?;
+    let area = Area::new(corner.0, corner.1, other.0, other.1).ok()?;
+    Some(Link { page, area, to })
+}
+
 impl Pdf for PdfiumReader {
     /// Reads the sizes from the page dictionaries, without loading the
     /// pages. Pages past the last that can be numbered are left out.
@@ -61,6 +119,28 @@ impl Pdf for PdfiumReader {
             })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(PageSizes::new(sizes).expect("from 1 to u16::MAX pages"))
+    }
+
+    /// Reads every page's links. A link is kept only if it leads to a page
+    /// of this file: a `GoTo` action or a destination of its own.
+    fn links(&self, file: &Path) -> Result<Vec<Link>, PdfError> {
+        let document = self.open(file)?;
+        let mut links = Vec::new();
+        for (index, pdf_page) in document.pages().iter().enumerate() {
+            let Some(page) = u16::try_from(index + 1)
+                .ok()
+                .and_then(|n| Page::new(n).ok())
+            else {
+                break;
+            };
+            links.extend(
+                pdf_page
+                    .links()
+                    .iter()
+                    .filter_map(|link| link_of(&document, &pdf_page, page, &link)),
+            );
+        }
+        Ok(links)
     }
 
     fn render(&self, file: &Path, page: Page, size: Size) -> Result<Image, PdfError> {
@@ -138,6 +218,94 @@ mod tests {
         }
         document.save_to_file(&file).unwrap();
         file
+    }
+
+    /// A PDF of three 600 × 800 point pages, written by hand: PDFium only
+    /// creates links to web pages. Page 1 has a Link to page 2 at its
+    /// three quarters, one to page 3 at a point, one to the top of page 2,
+    /// then a web link, a link to another file and one that leads nowhere.
+    fn linked(test: &str) -> PathBuf {
+        let link =
+            |rect: &str, to: &str| format!("<< /Type /Annot /Subtype /Link /Rect [{rect}] {to} >>");
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>".to_owned(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Annots [6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 11 0 R] >>".to_owned(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] >>".to_owned(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] >>".to_owned(),
+            link("60 700 300 720", "/Dest [4 0 R /FitH 200]"),
+            link("300 620 60 600", "/A << /S /GoTo /D [5 0 R /XYZ 150 400 2] >>"),
+            link("60 500 300 520", "/Dest [4 0 R /Fit]"),
+            link("60 400 300 420", "/A << /S /URI /URI (https://example.com) >>"),
+            link("60 300 300 320", "/A << /S /GoToR /F (other.pdf) /D [0 /Fit] >>"),
+            link("60 200 300 220", "/Dest (nowhere)"),
+        ];
+        let mut pdf = b"%PDF-1.7\n".to_vec();
+        let mut offsets = Vec::new();
+        for (index, object) in objects.iter().enumerate() {
+            offsets.push(pdf.len());
+            pdf.extend(format!("{} 0 obj\n{object}\nendobj\n", index + 1).bytes());
+        }
+        let xref = pdf.len();
+        pdf.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).bytes());
+        for offset in offsets {
+            pdf.extend(format!("{offset:010} 00000 n \n").bytes());
+        }
+        pdf.extend(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                objects.len() + 1
+            )
+            .bytes(),
+        );
+        let folder = std::env::temp_dir().join(format!("myguitar-pdf-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join(format!("{test}.pdf"));
+        std::fs::write(&file, pdf).unwrap();
+        file
+    }
+
+    fn page(number: u16) -> Page {
+        Page::new(number).unwrap()
+    }
+
+    #[test]
+    fn links_to_pages_of_the_same_pdf_are_read() {
+        let reader = reader();
+        let links = reader.links(&linked("links")).unwrap();
+        let area = |left, top, right, bottom| Area::new(left, top, right, bottom).unwrap();
+        assert_eq!(
+            links,
+            [
+                Link {
+                    page: page(1),
+                    area: area(0.1, 0.1, 0.5, 0.125),
+                    to: Destination::new(page(2), None, Some(0.75)),
+                },
+                Link {
+                    page: page(1),
+                    area: area(0.1, 0.225, 0.5, 0.25),
+                    to: Destination::new(page(3), Some(0.25), Some(0.5)),
+                },
+                Link {
+                    page: page(1),
+                    area: area(0.1, 0.35, 0.5, 0.375),
+                    to: Destination::new(page(2), None, Some(0.0)),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_pdf_without_links_has_none() {
+        let reader = reader();
+        assert_eq!(
+            reader.links(&sample(&reader, "no-links", 2)),
+            Ok(Vec::new())
+        );
+        let folder = sample(&reader, "links-unreadable", 1).with_file_name("");
+        let error = reader.links(&folder.join("gone.pdf")).unwrap_err();
+        assert!(matches!(error, PdfError::Unreadable(_)), "{error:?}");
     }
 
     /// A one page A4 PDF with a black rectangle near its top left, in a

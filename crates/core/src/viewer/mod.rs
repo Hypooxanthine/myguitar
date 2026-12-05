@@ -2,6 +2,7 @@
 //!
 //! Its PDF is read through the [`Pdf`] port, implemented outside `core`.
 
+mod link;
 mod page;
 mod pdf;
 mod place;
@@ -14,6 +15,7 @@ mod zoom;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 
+pub use link::{Area, Destination, EmptyArea, Link};
 pub use page::{InvalidPage, InvalidRegion, InvalidSize, Page, Region, Size};
 pub use pdf::{Image, NullPdf, Pdf, PdfError};
 pub use place::{InvalidPlace, Place};

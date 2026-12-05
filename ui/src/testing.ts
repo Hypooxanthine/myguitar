@@ -136,6 +136,7 @@ export function openScoreView(
     pagesShown: { count: "one", left: "odd" },
     scrolling: "pageByPage",
     place: null,
+    links: [],
     ...changes,
   };
 }

@@ -142,6 +142,13 @@ pub enum Action {
         page: Page,
         place: Place,
     },
+    /// Follows a Link of the Open score: shows `page` with `place` at the
+    /// centre of the view, the Link's destination at its top as far as it
+    /// scrolls, as a new step of the History.
+    FollowLink {
+        page: Page,
+        place: Place,
+    },
     /// Any other type: a library action.
     #[serde(untagged)]
     Library(LibraryAction),
@@ -311,6 +318,11 @@ impl<P: Player, F: Files> Backend<P, F> {
                 self.change_settings(|viewer| viewer.set_scrolling(scrolling))?;
             }
             Action::SetPlace { page, place } => self.viewer.set_place(page, place),
+            Action::FollowLink { page, place } => {
+                let now = self.step();
+                self.viewer.set_place(page, place);
+                self.visited(now);
+            }
             Action::Library(action) => {
                 let reimport = action == LibraryAction::ReimportSelected;
                 let LibrarySetup {

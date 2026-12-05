@@ -1000,3 +1000,120 @@ test("back to Page by page, the page shows afresh at its place", async () => {
   await arrive(container);
   expect([region.scrollLeft, region.scrollTop]).toEqual([200, 300]);
 });
+
+/** A Link of `page`, at the second quarter of its width and an eighth of
+ * its height from its middle, to the point (`x`, `y`) of page `to`. */
+function link(page: number, to: number, x: number | null, y: number | null) {
+  return {
+    page,
+    area: { left: 0.25, top: 0.5, right: 0.75, bottom: 0.625 },
+    to: { page: to, x, y },
+  };
+}
+
+test("a Link is a button over its area of the page", async () => {
+  const { container } = setup(
+    openScoreView({ links: [link(3, 5, null, 0), link(4, 1, null, 0)] }),
+  );
+  resize(400, 600);
+  await arrive(container);
+  const follow = button("Go to page 5");
+  expect(follow).toHaveStyle({
+    left: "100px",
+    top: "300px",
+    width: "200px",
+    height: "75px",
+  });
+  expect(
+    screen.queryByRole("button", { name: "Go to page 1" }),
+  ).not.toBeInTheDocument();
+});
+
+test("following a Link shows its destination at the top of the view", async () => {
+  const { act, container, user } = setup(
+    openScoreView({ zoom: 200, links: [link(3, 5, null, 0.5)] }),
+  );
+  resize(400, 600);
+  await arrive(container);
+  layOut(400, 600);
+  await user.click(button("Go to page 5"));
+  // Page 5, 800 × 1200, scrolls at most to 600 down: its centre is then
+  // at 900, and stays at the left.
+  expect(act).toHaveBeenLastCalledWith({
+    type: "followLink",
+    page: 5,
+    place: { x: 0.25, y: 0.75 },
+  });
+});
+
+test("a Link is followed from the keyboard", async () => {
+  const { act, container, user } = setup(
+    openScoreView({ links: [link(3, 2, 0, 0)] }),
+  );
+  resize(400, 600);
+  await arrive(container);
+  layOut(400, 600);
+  button("Go to page 2").focus();
+  await user.keyboard("{Enter}");
+  expect(act).toHaveBeenLastCalledWith({
+    type: "followLink",
+    page: 2,
+    place: { x: 0.5, y: 0.5 },
+  });
+});
+
+test("continuously, a Link leads to the page whose point is at the centre", async () => {
+  const { act, user } = vertical({ links: [link(1, 3, null, 0.25)] });
+  await user.click(button("Go to page 3"));
+  // Page 3 starts at 1232: its quarter at the top puts its three quarters
+  // at the centre.
+  expect(act).toHaveBeenLastCalledWith({
+    type: "followLink",
+    page: 3,
+    place: { x: 0.5, y: 0.75 },
+  });
+});
+
+test("Page by page, another page comes at the place the backend gives", async () => {
+  const { container, show } = setup(openScoreView({ zoom: 200 }));
+  resize(400, 600);
+  await arrive(container);
+  const region = layOut(400, 600);
+  await show(
+    openScoreView({ zoom: 200, page: 5, place: { x: 0.25, y: 0.75 } }),
+  );
+  await arrive(container);
+  expect([region.scrollLeft, region.scrollTop]).toEqual([0, 600]);
+});
+
+test("Page by page, a new place on the same page is shown, not its own", async () => {
+  vi.useFakeTimers();
+  const { act, container, show } = setup(openScoreView({ zoom: 200 }));
+  resize(400, 600);
+  await arrive(container);
+  const region = layOut(400, 600);
+  await scrollTo(region, 0, 100);
+  const told = { x: 0.25, y: 0.3333 };
+  expect(act).toHaveBeenLastCalledWith({
+    type: "setPlace",
+    page: 3,
+    place: told,
+  });
+  await show(openScoreView({ zoom: 200, place: told }));
+  expect([region.scrollLeft, region.scrollTop]).toEqual([0, 100]);
+  await show(openScoreView({ zoom: 200, place: { x: 0.5, y: 0.75 } }));
+  expect([region.scrollLeft, region.scrollTop]).toEqual([200, 600]);
+});
+
+test("continuously, a new place on the same page is shown", async () => {
+  const { region, show } = vertical();
+  expect(region.scrollTop).toBe(0);
+  await show(
+    openScoreView({
+      scrolling: "vertical",
+      page: 1,
+      place: { x: 0.5, y: 0.75 },
+    }),
+  );
+  expect(region.scrollTop).toBe(150);
+});

@@ -6,6 +6,7 @@
   import { type Anchor, anchorAt, scrollToKeep } from "./anchor";
   import type {
     Action,
+    Link,
     PagesShown,
     Place,
     Scrolling,
@@ -90,6 +91,14 @@
   } | null>(null);
 
   let score = $derived(view.score);
+  /** The Links of the Open score, by the page they sit on. */
+  let links = $derived.by(() => {
+    const byPage = new Map<number, Link[]>();
+    for (const link of score?.links ?? []) {
+      byPage.set(link.page, [...(byPage.get(link.page) ?? []), link]);
+    }
+    return byPage;
+  });
   /** Null without a readable open score. */
   let pages = $derived(score?.pages ?? null);
   let sizes = $derived(score?.sizes ?? []);
@@ -312,6 +321,45 @@
     untrack(keepAnchor);
   });
 
+  /** Names a page and a place of it, to compare them. */
+  function spotOf(page: number, place: Place | null): string {
+    return place ? `${page}/${place.x}/${place.y}` : `${page}`;
+  }
+
+  /** The page and place the backend last gave, and the last the Viewer
+   * told it or showed: a place the backend gives that is neither is a
+   * move of its own, such as a Link or a step of the History. */
+  let given: string | null = null;
+  let told: string | null = null;
+
+  /** Whether the backend moves the view to `place` of `page`. */
+  function moving(page: number, place: Place | null): boolean {
+    const spot = spotOf(page, place);
+    const moves = place !== null && spot !== given && spot !== told;
+    given = spot;
+    return moves;
+  }
+
+  /** Shows `place` of the sheet of `first` at the centre of the view. */
+  function showPlace(first: number, place: Place) {
+    anchor = { ...centreOf(), fx: place.x, fy: place.y, first };
+    told = spotOf(first, place);
+  }
+
+  // Page by page, shows a new place the backend gives on the sheet shown;
+  // another sheet comes at its place once it arrives.
+  $effect(() => {
+    if (continuous || !score) return;
+    const { page, place } = score;
+    untrack(() => {
+      const moves = moving(page, place);
+      if (!moves || !place || shown?.id !== score.id) return;
+      if (shown.first !== page) return;
+      showPlace(page, place);
+      keepAnchor();
+    });
+  });
+
   /** What the content was last laid out for continuously, to show the
    * page and place the backend gives when it changes. */
   let followed: string | null = null;
@@ -334,14 +382,15 @@
   function follow(key: string, page: number, place: Place | null) {
     // Page by page starts afresh after continuous scrolling.
     shown = null;
+    const moves = moving(page, place);
     if (anchor || !area) return;
     const fresh = key !== followed;
     followed = key;
-    if (!fresh && sheetUnder(centreOf())?.first === page) return;
+    if (!fresh && !moves && sheetUnder(centreOf())?.first === page) return;
     const sheet = layout!.sheets.find((sheet) => sheet.first === page);
     if (!sheet) return;
     if (place) {
-      anchor = { ...centreOf(), fx: place.x, fy: place.y, first: page };
+      showPlace(page, place);
       keepAnchor();
     } else if (scrolling === "vertical") {
       area.scrollTop = sheet.box.top;
@@ -371,10 +420,9 @@
     show(first);
   }
 
-  /** Shows the sheet of `first`, from its top; the first sheet shown comes
-   * at the place the backend gives, if any: where the History left it. */
+  /** Shows the sheet of `first`, from its top, or at the place the backend
+   * gives, if any: where the History left it, or where a Link leads. */
   function show(first: number) {
-    const opening = shown === null;
     const kept = new Set(wanted.map(({ page }) => keyOf(page)));
     for (const key of arrivedSrc.keys()) {
       if (!kept.has(key)) arrivedSrc.delete(key);
@@ -385,9 +433,7 @@
     turnedFrom = null;
     if (area) area.scrollTop = 0;
     const place = score!.place;
-    if (opening && place && area) {
-      anchor = { ...centreOf(), fx: place.x, fy: place.y, first };
-    }
+    if (place && area) showPlace(first, place);
     void refineLater(fromBottom);
     fromBottom = false;
   }
@@ -447,7 +493,56 @@
     if (same && place.x === score?.place?.x && place.y === score.place.y) {
       return;
     }
+    told = spotOf(held.first, place);
     act({ type: "setPlace", page: held.first, place });
+  }
+
+  /** Follows `link`: its destination at the top left of the view, as far
+   * as the content scrolls. A side it does not give keeps where the view
+   * is, or starts at the edge of another sheet along the scrolling. The
+   * backend is told the point then at the centre, as for any place. */
+  function followLink(link: Link) {
+    if (!scene || !area || !size) return;
+    const { to } = link;
+    const laid = continuous ? layout : layOut(scene, to.page);
+    const sheet = laid?.sheets.find((sheet) =>
+      sheet.pages.some(({ page }) => page === to.page),
+    );
+    if (!laid || !sheet) return;
+    const box = sheet.pages.find(({ page }) => page === to.page)!.box;
+    const here = continuous
+      ? sheetUnder(centreOf())?.first === sheet.first
+      : shown?.first === sheet.first;
+    const within = (value: number, most: number) =>
+      Math.min(Math.max(0, value), Math.max(0, most));
+    const left = within(
+      to.x !== null
+        ? box.left + to.x * box.width
+        : here || scrolling !== "horizontal"
+          ? area.scrollLeft
+          : sheet.box.left,
+      laid.content.width - size.width,
+    );
+    const top = within(
+      to.y !== null
+        ? box.top + to.y * box.height
+        : here || scrolling === "horizontal"
+          ? area.scrollTop
+          : sheet.box.top,
+      laid.content.height - size.height,
+    );
+    const x = left + size.width / 2;
+    const y = top + size.height / 2;
+    const under = continuous
+      ? sheetAt(laid, x, y, scrolling !== "horizontal")
+      : sheet;
+    const share = (offset: number, length: number) =>
+      Math.round(Math.min(1, Math.max(0, offset / length)) * 10000) / 10000;
+    const place: Place = {
+      x: share(x - under.box.left, under.box.width),
+      y: share(y - under.box.top, under.box.height),
+    };
+    act({ type: "followLink", page: under.first, place });
   }
 
   /** Asks for the part of each page in sight, rendered at the Zoom, when
@@ -803,6 +898,20 @@
                     alt=""
                   />
                 {/if}
+                {#each links.get(page) ?? [] as link, index (index)}
+                  <button
+                    class="link"
+                    style:left="{box.left + link.area.left * box.width}px"
+                    style:top="{box.top + link.area.top * box.height}px"
+                    style:width="{(link.area.right - link.area.left) *
+                      box.width}px"
+                    style:height="{(link.area.bottom - link.area.top) *
+                      box.height}px"
+                    aria-label="Go to page {link.to.page}"
+                    title="Go to page {link.to.page}"
+                    onclick={() => followLink(link)}
+                  ></button>
+                {/each}
               {/each}
             {/each}
           </div>
@@ -945,6 +1054,21 @@
   .region {
     position: absolute;
     pointer-events: none;
+  }
+
+  /* A Link shows only under the pointer or the keyboard focus. */
+  .link {
+    position: absolute;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 2px;
+    background: transparent;
+  }
+
+  .link:hover,
+  .link:focus-visible {
+    background: color-mix(in srgb, var(--focus) 15%, transparent);
   }
 
   .failure {

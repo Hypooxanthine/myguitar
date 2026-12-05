@@ -110,8 +110,12 @@ _Avoid_: two-up, book mode
 Two pages shown side by side with **Two pages**: (1–2), (3–4)… with odd pages on the left, or 1 alone on the right, then (2–3), (4–5)… with even pages on the left. A page without its partner keeps its side, the other half left empty. Turning a page moves by a whole **Spread**.
 _Avoid_: double page
 
+**Link**:
+An area of a page of a **Score** that leads to another place in the same **Score** when followed. Following it keeps the **Zoom**, and puts that place at the top of the **Viewer** as far as it can scroll.
+_Avoid_: anchor, hyperlink
+
 **History**:
-The sequence of **Tools** shown during a session, walked with **Back** and **Forward**. For the **Viewer**, each step also holds its **Open score** and where it was on the page, so **Back** can open a previous **Score** again. Only showing another **Tool**, or opening a **Score**, adds to it; it starts afresh at each launch.
+The sequence of **Tools** shown during a session, walked with **Back** and **Forward**. For the **Viewer**, each step also holds its **Open score** and where it was on the page, so **Back** can open a previous **Score** again. Only showing another **Tool**, opening a **Score**, or following a **Link** adds to it; it starts afresh at each launch.
 _Avoid_: navigation stack, back stack
 
 **Back**:

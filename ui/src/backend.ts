@@ -32,6 +32,7 @@ export type Action =
   | { type: "setPagesShown"; pagesShown: PagesShown }
   | { type: "setScrolling"; scrolling: Scrolling }
   | { type: "setPlace"; page: number; place: Place }
+  | { type: "followLink"; page: number; place: Place }
   | LibraryAction;
 
 /** A library gesture. Score ids come from the view. */
@@ -171,6 +172,19 @@ export interface OpenScoreView {
   scrolling: Scrolling;
   /** Where on the page to show, as shares of it; null is its top. */
   place: Place | null;
+  /** The Links between its pages, page by page. */
+  links: Link[];
+}
+
+/** An area of a page that leads to another place of the same Score. */
+export interface Link {
+  /** The page it sits on, from 1. */
+  page: number;
+  /** As shares of the page's width and height, from its top left. */
+  area: { left: number; top: number; right: number; bottom: number };
+  /** The page it leads to, and the point of it to show at the top left
+   * of the view, as shares of the page; null keeps where the view is. */
+  to: { page: number; x: number | null; y: number | null };
 }
 
 /** A point of a page, as shares of its width and height. */

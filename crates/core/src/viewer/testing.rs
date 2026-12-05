@@ -5,15 +5,16 @@ use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use super::{Image, Page, PageSize, PageSizes, Pdf, PdfError, Region, Size};
+use super::{Image, Link, Page, PageSize, PageSizes, Pdf, PdfError, Region, Size};
 
-/// PDFs known by their path: the sizes of their pages, or why they cannot
-/// be read.
+/// PDFs known by their path: the sizes of their pages and their Links, or
+/// why they cannot be read.
 /// Any other path is unreadable. Safe to share between threads, as the real
 /// one is.
 #[derive(Debug, Default)]
 pub struct FakePdf {
     files: Mutex<HashMap<PathBuf, Result<PageSizes, PdfError>>>,
+    links: Mutex<HashMap<PathBuf, Vec<Link>>>,
 }
 
 impl FakePdf {
@@ -35,6 +36,11 @@ impl FakePdf {
         );
     }
 
+    /// Gives `file` these Links; a PDF has none until then.
+    pub fn set_links(&self, file: impl Into<PathBuf>, links: Vec<Link>) {
+        self.links.lock().unwrap().insert(file.into(), links);
+    }
+
     /// Makes `file` unreadable, for `reason`.
     pub fn set_unreadable(&self, file: impl Into<PathBuf>, reason: &str) {
         self.set(file.into(), Err(PdfError::Unreadable(reason.to_owned())));
@@ -53,6 +59,12 @@ impl Pdf for FakePdf {
             .get(file)
             .cloned()
             .unwrap_or_else(|| Err(PdfError::Unreadable("no such file".to_owned())))
+    }
+
+    fn links(&self, file: &Path) -> Result<Vec<Link>, PdfError> {
+        self.page_sizes(file)?;
+        let links = self.links.lock().unwrap();
+        Ok(links.get(file).cloned().unwrap_or_default())
     }
 
     /// A white page filling `size`, as if every page had its proportions.

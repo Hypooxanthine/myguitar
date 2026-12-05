@@ -2,13 +2,17 @@
 
 use std::path::Path;
 
-use super::{Page, PageSizes, Region, Size};
+use super::{Link, Page, PageSizes, Region, Size};
 
 /// Reads and renders PDF files.
 pub trait Pdf {
     /// The size of every page of `file`, without rendering any. A PDF
     /// without pages is an error.
     fn page_sizes(&self, file: &Path) -> Result<PageSizes, PdfError>;
+
+    /// The Links of `file` that lead to a page of the same file, page by
+    /// page. Links that lead elsewhere, or nowhere, are left out.
+    fn links(&self, file: &Path) -> Result<Vec<Link>, PdfError>;
 
     /// Renders a page of `file` as large as fits in `size`, keeping its
     /// proportions.
@@ -50,6 +54,10 @@ impl Pdf for NullPdf {
         Err(PdfError::Unreadable(self.reason.clone()))
     }
 
+    fn links(&self, _: &Path) -> Result<Vec<Link>, PdfError> {
+        Err(PdfError::Unreadable(self.reason.clone()))
+    }
+
     fn render(&self, _: &Path, _: Page, _: Size) -> Result<Image, PdfError> {
         Err(PdfError::Unreadable(self.reason.clone()))
     }
@@ -70,6 +78,7 @@ mod tests {
         };
         let unreadable = PdfError::Unreadable("pdfium.dll is missing".into());
         assert_eq!(pdf.page_sizes(Path::new("a.pdf")), Err(unreadable.clone()));
+        assert_eq!(pdf.links(Path::new("a.pdf")), Err(unreadable.clone()));
         let size = Size::new(10, 10).unwrap();
         assert_eq!(
             pdf.render(Path::new("a.pdf"), Page::FIRST, size),

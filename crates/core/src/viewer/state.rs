@@ -1,15 +1,29 @@
 //! The Viewer's state: the Open score and the page shown.
 
-use super::{Page, PageSizes, PagesShown, Place, Scrolling, Settings, Zoom};
+use super::{Link, Page, PageSizes, PagesShown, Place, Scrolling, Settings, Zoom};
 use crate::library::ScoreId;
 
 /// What the Viewer knows of a Score's PDF.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Contents {
-    /// The size of each of its pages.
-    Pages(PageSizes),
+    /// The size of each of its pages, and its Links.
+    Pages { sizes: PageSizes, links: Vec<Link> },
     /// Why it cannot be shown. The Score stays open all the same.
     Unreadable(String),
+}
+
+impl Contents {
+    /// A PDF that can be shown: the Links that lead from one of its pages
+    /// to another are kept, the others are ignored.
+    pub fn readable(sizes: PageSizes, links: Vec<Link>) -> Self {
+        let count = sizes.count().get();
+        let within = |page: Page| page.number() <= count;
+        let links = links
+            .into_iter()
+            .filter(|link| within(link.page) && within(link.to.page))
+            .collect();
+        Self::Pages { sizes, links }
+    }
 }
 
 /// The Score the Viewer shows, and where.
@@ -134,7 +148,7 @@ impl Viewer {
     /// without pages.
     fn turn(&mut self, to: impl FnOnce(u16, PagesShown) -> u32) {
         let Some(open) = &mut self.open else { return };
-        let Contents::Pages(sizes) = &open.contents else {
+        let Contents::Pages { sizes, .. } = &open.contents else {
             return;
         };
         let shown = open.settings.pages_shown;
@@ -170,7 +184,29 @@ mod tests {
     }
 
     fn pages(count: u16) -> Contents {
-        Contents::Pages(PageSizes::a4(std::num::NonZeroU16::new(count).unwrap()))
+        Contents::readable(
+            PageSizes::a4(std::num::NonZeroU16::new(count).unwrap()),
+            Vec::new(),
+        )
+    }
+
+    #[test]
+    fn only_links_between_the_pages_are_kept() {
+        use crate::viewer::{Area, Destination};
+        let link = |from: u16, to: u16| Link {
+            page: page(from),
+            area: Area::new(0.1, 0.1, 0.5, 0.2).unwrap(),
+            to: Destination::new(page(to), None, Some(0.0)),
+        };
+        let sizes = PageSizes::a4(std::num::NonZeroU16::new(3).unwrap());
+        let contents = Contents::readable(sizes.clone(), vec![link(1, 3), link(4, 1), link(2, 4)]);
+        assert_eq!(
+            contents,
+            Contents::Pages {
+                sizes,
+                links: vec![link(1, 3)]
+            }
+        );
     }
 
     fn page(number: u16) -> Page {

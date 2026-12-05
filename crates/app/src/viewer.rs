@@ -2,7 +2,7 @@
 
 use myguitar_core::library::{Files, Library, ScoreId};
 use myguitar_core::viewer::{
-    Contents, Page, PageSize, PagesShown, Pdf, Place, Scrolling, Viewer, Zoom,
+    Contents, Link, Page, PageSize, PagesShown, Pdf, Place, Scrolling, Viewer, Zoom,
 };
 use serde::Serialize;
 
@@ -36,18 +36,22 @@ pub struct OpenScoreView {
     pub scrolling: Scrolling,
     /// Where on the page to show, as shares of it; `null` is its top.
     pub place: Option<Place>,
+    /// The Links between its pages, page by page; empty when the PDF cannot
+    /// be read.
+    pub links: Vec<Link>,
 }
 
 /// What the Viewer can know of a Score's PDF. A missing file or a PDF
-/// that cannot be read leaves it unreadable, with the reason.
+/// that cannot be read leaves it unreadable, with the reason; Links that
+/// cannot be read leave it without Links.
 pub fn contents<F: Files>(library: &Library<F>, pdf: &dyn Pdf, id: ScoreId) -> Contents {
-    let pages = library
-        .path_of(id)
-        .map_err(|error| error.to_string())
-        .and_then(|path| pdf.page_sizes(&path).map_err(|error| error.to_string()));
-    match pages {
-        Ok(pages) => Contents::Pages(pages),
-        Err(reason) => Contents::Unreadable(reason),
+    let path = match library.path_of(id) {
+        Ok(path) => path,
+        Err(error) => return Contents::Unreadable(error.to_string()),
+    };
+    match pdf.page_sizes(&path) {
+        Ok(sizes) => Contents::readable(sizes, pdf.links(&path).unwrap_or_default()),
+        Err(error) => Contents::Unreadable(error.to_string()),
     }
 }
 
@@ -81,9 +85,14 @@ pub fn follow<F: Files>(viewer: &mut Viewer, library: &Library<F>, pdf: &dyn Pdf
 
 pub fn view<F: Files>(viewer: &Viewer, library: &Library<F>) -> ViewerView {
     let score = viewer.open_score().map(|open| {
-        let (pages, sizes, problem) = match &open.contents {
-            Contents::Pages(sizes) => (Some(sizes.count().get()), sizes.all().to_vec(), None),
-            Contents::Unreadable(reason) => (None, Vec::new(), Some(reason.clone())),
+        let (pages, sizes, links, problem) = match &open.contents {
+            Contents::Pages { sizes, links } => (
+                Some(sizes.count().get()),
+                sizes.all().to_vec(),
+                links.clone(),
+                None,
+            ),
+            Contents::Unreadable(reason) => (None, Vec::new(), Vec::new(), Some(reason.clone())),
         };
         OpenScoreView {
             id: open.id.0,
@@ -99,6 +108,7 @@ pub fn view<F: Files>(viewer: &Viewer, library: &Library<F>) -> ViewerView {
             pages_shown: open.settings.pages_shown,
             scrolling: open.settings.scrolling,
             place: open.place,
+            links,
         }
     });
     ViewerView { score }
@@ -119,7 +129,7 @@ mod tests {
     };
     use myguitar_core::library::testing::MemoryFiles;
     use myguitar_core::library::{Library, ScoreId};
-    use myguitar_core::viewer::{Page, Settings, Zoom};
+    use myguitar_core::viewer::{Area, Destination, Link, Page, Settings, Zoom};
 
     type TestBackend = Backend<RecordingPlayer, MemoryFiles>;
 
@@ -188,7 +198,7 @@ mod tests {
                 "id": 1, "title": "Layla", "page": 1, "pages": 7, "sizes": vec![a4; 7],
                 "problem": null,
                 "zoom": "wholePage", "pagesShown": { "count": "one", "left": "odd" },
-                "scrolling": "pageByPage", "place": null
+                "scrolling": "pageByPage", "place": null, "links": []
             } })
         );
     }
@@ -240,7 +250,7 @@ mod tests {
                 "id": 2, "title": "Blackbird", "page": 1, "pages": null, "sizes": [],
                 "problem": "damaged",
                 "zoom": "wholePage", "pagesShown": { "count": "one", "left": "odd" },
-                "scrolling": "pageByPage", "place": null
+                "scrolling": "pageByPage", "place": null, "links": []
             } })
         );
     }
@@ -664,6 +674,72 @@ mod tests {
             })
             .collect();
         assert_eq!(walked, [None, Some(middle), None, Some(low)]);
+    }
+
+    #[test]
+    fn the_view_gives_the_links_between_the_pages() {
+        let (mut backend, pdf) = backend();
+        let link = |to: u16| Link {
+            page: Page::new(2).unwrap(),
+            area: Area::new(0.25, 0.5, 0.75, 0.625).unwrap(),
+            to: Destination::new(Page::new(to).unwrap(), None, Some(0.0)),
+        };
+        pdf.set_links("Library/1.pdf", vec![link(5), link(8)]);
+        let view = send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        assert_eq!(
+            shown(&view)["score"]["links"],
+            json!([{
+                "page": 2,
+                "area": { "left": 0.25, "top": 0.5, "right": 0.75, "bottom": 0.625 },
+                "to": { "page": 5, "x": null, "y": 0.0 }
+            }]),
+            "page 8 is past the last"
+        );
+    }
+
+    #[test]
+    fn following_a_link_is_a_step_of_the_history() {
+        let (mut backend, _) = backend();
+        send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        let contents = json!({ "x": 0.5, "y": 0.25 });
+        send(
+            &mut backend,
+            json!({ "type": "setPlace", "page": 2, "place": contents }),
+        );
+        let song = json!({ "x": 0.5, "y": 0.1 });
+        let view = send(
+            &mut backend,
+            json!({ "type": "followLink", "page": 6, "place": song }),
+        );
+        assert_eq!((page(&view), place(&view)), (6, song.clone()));
+        let view = send(&mut backend, json!({ "type": "back" }));
+        assert_eq!((page(&view), place(&view)), (2, contents.clone()));
+        let view = send(&mut backend, json!({ "type": "forward" }));
+        assert_eq!((page(&view), place(&view)), (6, song.clone()));
+        let action = json!({ "type": "followLink", "page": 0, "place": song });
+        assert!(serde_json::from_value::<Action>(action).is_err());
+    }
+
+    #[test]
+    fn following_a_link_to_where_the_viewer_is_adds_no_step() {
+        let (mut backend, _) = backend();
+        send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        send(
+            &mut backend,
+            json!({ "type": "chooseTool", "tool": "metronome" }),
+        );
+        send(&mut backend, json!({ "type": "back" }));
+        let here = json!({ "x": 0.5, "y": 0.5 });
+        send(
+            &mut backend,
+            json!({ "type": "setPlace", "page": 3, "place": here }),
+        );
+        send(
+            &mut backend,
+            json!({ "type": "followLink", "page": 3, "place": here }),
+        );
+        let view = send(&mut backend, json!({ "type": "back" }));
+        assert_eq!(view.tool, Some(ToolId::Library), "the step before");
     }
 
     #[test]
