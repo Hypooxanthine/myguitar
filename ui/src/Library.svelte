@@ -5,7 +5,6 @@
   import type {
     LibraryAction,
     LibraryView,
-    Match,
     Order,
     PartView,
     ScoreView,
@@ -350,10 +349,6 @@
         return null;
     }
   }
-
-  function setMatch(mode: Match) {
-    act({ type: "setMatch", mode });
-  }
 </script>
 
 <!-- A text, with <mark> where the search is found. -->
@@ -395,28 +390,7 @@
         />
       </div>
       {#if view.tags.length > 0}
-        <div class="match-row">
-          <fieldset class="match">
-            <legend>Match</legend>
-            <label>
-              <input
-                type="radio"
-                name="match"
-                checked={view.mode === "all"}
-                onchange={() => setMatch("all")}
-              />
-              All tags
-            </label>
-            <label>
-              <input
-                type="radio"
-                name="match"
-                checked={view.mode === "any"}
-                onchange={() => setMatch("any")}
-              />
-              Any tag
-            </label>
-          </fieldset>
+        <div class="tag-actions">
           <button
             disabled={!anySelected}
             onclick={() => act({ type: "clearTags" })}
@@ -733,7 +707,7 @@
   }
 
   .toolbar,
-  .match-row {
+  .tag-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -763,29 +737,7 @@
     padding-left: 34px;
   }
 
-  .match {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    border: none;
-    padding: 0;
-    margin: 0;
-    font-size: 0.9rem;
-  }
-
-  .match legend {
-    float: left;
-    margin-right: 2px;
-    color: var(--muted);
-  }
-
-  .match label {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-  }
-
-  .match-row > button {
+  .tag-actions > button {
     padding: 2px 10px;
     font-size: 0.9rem;
   }

@@ -56,7 +56,6 @@ export function libraryView(changes: Partial<LibraryView> = {}): LibraryView {
     location: "C:\\Users\\me\\Documents\\myguitar\\Library",
     broken: null,
     search: "",
-    mode: "all",
     order: "title",
     tags: [
       { name: "Blues", count: 1, selected: false },

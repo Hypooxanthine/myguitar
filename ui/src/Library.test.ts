@@ -112,22 +112,17 @@ test("the search is marked in the title and the tags", () => {
   expect(row).toHaveTextContent(/^Layla Clapton · Blues/);
 });
 
-test("tags filter the scores, all or any of them", async () => {
+test("tags filter the scores", async () => {
   const { act, user, show } = setup();
   expect(button("Clear")).toBeDisabled();
   await user.click(button("Blues 1"));
   expect(act).toHaveBeenLastCalledWith({ type: "toggleTag", tag: "Blues" });
-  await user.click(screen.getByRole("radio", { name: "Any tag" }));
-  expect(act).toHaveBeenLastCalledWith({ type: "setMatch", mode: "any" });
   show(
     libraryView({
-      mode: "any",
       tags: [{ name: "Blues", count: 1, selected: true }],
     }),
   );
   expect(button("Blues 1")).toHaveAttribute("aria-pressed", "true");
-  await user.click(screen.getByRole("radio", { name: "All tags" }));
-  expect(act).toHaveBeenLastCalledWith({ type: "setMatch", mode: "all" });
   await user.click(button("Clear"));
   expect(act).toHaveBeenLastCalledWith({ type: "clearTags" });
 });
@@ -202,7 +197,7 @@ test("the filter sits apart from the score list", () => {
   const filter = screen.getByRole("complementary", { name: "Filter" });
   within(filter).getByRole("searchbox", { name: "Search titles and tags" });
   within(filter).getByRole("group", { name: "Tags" });
-  within(filter).getByRole("radio", { name: "Any tag" });
+  within(filter).getByRole("button", { name: "Clear" });
   const column = screen.getByRole("region", { name: "Score list" });
   within(column).getByRole("button", { name: "Import files" });
   within(column).getByRole("listbox", { name: "Scores" });

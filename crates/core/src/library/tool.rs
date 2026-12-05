@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::files::Files;
-use super::filter::{Filter, Match, TagCount};
+use super::filter::{Filter, TagCount};
 use super::import::{Candidate, Plan, Problem, Progress, Relevance, Status};
 use super::name::{InvalidName, TagName, Title};
 use super::order::Order;
@@ -286,11 +286,6 @@ impl<F: Files> Library<F> {
         self.filter.toggle(tag);
         self.keep_shown();
         Ok(())
-    }
-
-    pub fn set_match(&mut self, mode: Match) {
-        self.filter.mode = mode;
-        self.keep_shown();
     }
 
     pub fn clear_tags(&mut self) {
@@ -1252,8 +1247,7 @@ mod tests {
         assert_eq!(titles(&library), ["Layla", "Tears"]);
         library.toggle_tag("Folk").unwrap();
         assert_eq!(titles(&library), ["Tears"]);
-        library.set_match(Match::Any);
-        assert_eq!(titles(&library), ["Blackbird", "Layla", "Tears"]);
+        library.toggle_tag("Folk").unwrap();
         library.set_search("LAY".into());
         assert_eq!(titles(&library), ["Layla"]);
         library.clear_tags();
@@ -1369,8 +1363,6 @@ mod tests {
         library.select_all();
         library.toggle_tag("Folk").unwrap();
         assert_eq!(selected_titles(&library), ["Blackbird", "Tears"]);
-        library.set_match(Match::Any);
-        library.toggle_tag("Blues").unwrap();
         library.clear_tags();
         assert_eq!(
             selected_titles(&library),

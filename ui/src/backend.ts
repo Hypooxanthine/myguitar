@@ -3,8 +3,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 
 export type ToolId = "metronome" | "library" | "viewer";
-/** How the selected tags combine: every one, or at least one. */
-export type Match = "all" | "any";
 export type Order = "title" | "lastOpened";
 export type Subdivision = "Off" | "Two" | "Three" | "Four";
 /** How a click changes the selection: alone, with Ctrl, Shift, or both. */
@@ -39,7 +37,6 @@ export type Action =
 export type LibraryAction =
   | { type: "setSearch"; text: string }
   | { type: "toggleTag"; tag: string }
-  | { type: "setMatch"; mode: Match }
   | { type: "clearTags" }
   | { type: "setOrder"; order: Order }
   | { type: "select"; id: number; mode: SelectMode }
@@ -189,7 +186,6 @@ export interface LibraryView {
   /** Why the library is read-only, if it is. */
   broken: string | null;
   search: string;
-  mode: Match;
   order: Order;
   tags: TagView[];
   total: number;

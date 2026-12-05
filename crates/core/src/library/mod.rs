@@ -19,7 +19,7 @@ mod tool;
 pub mod testing;
 
 pub use files::{Files, Walk};
-pub use filter::{Filter, Match, TagCount};
+pub use filter::{Filter, TagCount};
 pub use import::{
     Candidate, Item, Plan, Problem, Progress, Proposal, Relevance, Status, SuggestedTag,
 };

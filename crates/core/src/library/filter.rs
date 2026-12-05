@@ -3,7 +3,6 @@
 
 use std::ops::Range;
 
-use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
@@ -30,35 +29,23 @@ fn folded(text: &str) -> (String, Vec<Range<usize>>) {
     (folded, origins)
 }
 
-/// How the selected tags combine.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Match {
-    /// A score must carry every selected tag.
-    #[default]
-    All,
-    /// A score must carry at least one selected tag.
-    Any,
-}
-
 /// A tag of the library, as offered in the filter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TagCount {
     pub tag: TagName,
     pub selected: bool,
-    /// The scores shown if this tag alone were added to the selection
-    /// (with [`Match::All`]) or that carry it (with [`Match::Any`]),
+    /// The scores shown if this tag alone were added to the selection,
     /// among those matching the search.
     pub count: usize,
 }
 
-/// The filter of the library. With no tag selected, tags filter nothing.
+/// The filter of the library. A score must carry every selected tag;
+/// with no tag selected, tags filter nothing.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Filter {
     pub search: String,
     /// Sorted, each tag once.
     pub tags: Vec<TagName>,
-    pub mode: Match,
 }
 
 impl Filter {
@@ -101,13 +88,7 @@ impl Filter {
     }
 
     fn matches_tags(&self, score: &Score) -> bool {
-        if self.tags.is_empty() {
-            return true;
-        }
-        match self.mode {
-            Match::All => self.tags.iter().all(|tag| score.has_tag(tag)),
-            Match::Any => self.tags.iter().any(|tag| score.has_tag(tag)),
-        }
+        self.tags.iter().all(|tag| score.has_tag(tag))
     }
 
     pub fn matches(&self, score: &Score) -> bool {
@@ -151,10 +132,7 @@ impl Filter {
             .map(|tag| {
                 let count = searched
                     .iter()
-                    .filter(|score| match self.mode {
-                        Match::All => score.has_tag(&tag) && self.matches_tags(score),
-                        Match::Any => score.has_tag(&tag),
-                    })
+                    .filter(|score| score.has_tag(&tag) && self.matches_tags(score))
                     .count();
                 TagCount {
                     selected: self.is_selected(&tag),
@@ -201,11 +179,8 @@ mod tests {
             .collect()
     }
 
-    fn filter(tags: &[&str], mode: Match) -> Filter {
-        let mut filter = Filter {
-            mode,
-            ..Filter::default()
-        };
+    fn filter(tags: &[&str]) -> Filter {
+        let mut filter = Filter::default();
         for name in tags {
             filter.toggle(tag(name));
         }
@@ -243,23 +218,16 @@ mod tests {
     }
 
     #[test]
-    fn all_needs_every_tag_and_any_needs_one() {
-        assert_eq!(
-            titles(&filter(&["clapton", "Folk"], Match::All)),
-            ["Tears in Heaven"]
-        );
-        assert_eq!(
-            titles(&filter(&["Clapton", "folk"], Match::Any)),
-            ["Blackbird", "Layla", "Tears in Heaven"]
-        );
+    fn a_score_must_carry_every_selected_tag() {
+        assert_eq!(titles(&filter(&["clapton", "Folk"])), ["Tears in Heaven"]);
     }
 
     #[test]
     fn the_search_and_the_tags_combine() {
-        let mut both = filter(&["Folk"], Match::Any);
+        let mut both = filter(&["Folk"]);
         both.search = "black".into();
         assert_eq!(titles(&both), ["Blackbird"]);
-        let mut by_tag = filter(&["Fingerstyle"], Match::All);
+        let mut by_tag = filter(&["Fingerstyle"]);
         by_tag.search = "clapton".into();
         assert_eq!(titles(&by_tag), ["Tears in Heaven"]);
     }
@@ -329,7 +297,7 @@ mod tests {
 
     #[test]
     fn toggling_selects_then_deselects() {
-        let mut filter = filter(&["Folk", "Blues"], Match::All);
+        let mut filter = filter(&["Folk", "Blues"]);
         assert_eq!(filter.tags, [tag("Blues"), tag("Folk")]);
         filter.toggle(tag("FOLK"));
         assert_eq!(filter.tags, [tag("Blues")]);
@@ -345,9 +313,9 @@ mod tests {
     }
 
     #[test]
-    fn counts_show_what_adding_a_tag_would_leave_in_all_mode() {
+    fn counts_show_what_adding_a_tag_would_leave() {
         assert_eq!(
-            counts(&filter(&["Clapton"], Match::All)),
+            counts(&filter(&["Clapton"])),
             [
                 ("Blues".into(), 1, false),
                 ("Clapton".into(), 2, true),
@@ -358,24 +326,9 @@ mod tests {
     }
 
     #[test]
-    fn counts_show_each_tag_alone_in_any_mode_within_the_search() {
-        let mut any = filter(&["Clapton"], Match::Any);
-        any.search = "a".into();
+    fn tags_counting_no_score_come_last() {
         assert_eq!(
-            counts(&any),
-            [
-                ("Blues".into(), 1, false),
-                ("Clapton".into(), 2, true),
-                ("Fingerstyle".into(), 2, false),
-                ("Folk".into(), 2, false),
-            ]
-        );
-    }
-
-    #[test]
-    fn tags_counting_no_score_come_last_in_all_mode() {
-        assert_eq!(
-            counts(&filter(&["Folk"], Match::All)),
+            counts(&filter(&["Folk"])),
             [
                 ("Clapton".into(), 1, false),
                 ("Fingerstyle".into(), 2, false),
@@ -386,15 +339,15 @@ mod tests {
     }
 
     #[test]
-    fn tags_counting_no_score_come_last_in_any_mode_even_selected() {
-        let mut any = filter(&["Blues"], Match::Any);
-        any.search = "black".into();
+    fn counts_stay_within_the_search() {
+        let mut filter = filter(&["Folk"]);
+        filter.search = "black".into();
         assert_eq!(
-            counts(&any),
+            counts(&filter),
             [
                 ("Fingerstyle".into(), 1, false),
-                ("Folk".into(), 1, false),
-                ("Blues".into(), 0, true),
+                ("Folk".into(), 1, true),
+                ("Blues".into(), 0, false),
                 ("Clapton".into(), 0, false),
             ]
         );

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use myguitar_core::library::{
-    Category, Files, Library, LibraryError, Match, Order, Problem, Progress, Relevance, ScoreId,
+    Category, Files, Library, LibraryError, Order, Problem, Progress, Relevance, ScoreId,
     SelectMode, Status, Suggestion, TagName,
 };
 use myguitar_core::viewer::Pdf;
@@ -32,9 +32,6 @@ pub enum LibraryAction {
     },
     ToggleTag {
         tag: String,
-    },
-    SetMatch {
-        mode: Match,
     },
     ClearTags,
     SetOrder {
@@ -141,7 +138,6 @@ pub fn apply<F: Files>(
     match action {
         A::SetSearch { text } => library.set_search(text),
         A::ToggleTag { tag } => library.toggle_tag(&tag)?,
-        A::SetMatch { mode } => library.set_match(mode),
         A::ClearTags => library.clear_tags(),
         A::SetOrder { order } => library.set_order(order),
         A::Select { id, mode } => library.select(ScoreId(id), mode)?,
@@ -211,7 +207,6 @@ pub struct LibraryView {
     /// Why the library is read-only, if it is.
     pub broken: Option<String>,
     pub search: String,
-    pub mode: Match,
     pub order: Order,
     /// Every tag, sorted.
     pub tags: Vec<TagView>,
@@ -399,7 +394,6 @@ pub fn view<F: Files>(library: &Library<F>, location: &str) -> LibraryView {
         location: location.to_owned(),
         broken: library.broken().map(str::to_owned),
         search: filter.search.clone(),
-        mode: filter.mode,
         order: library.order(),
         tags: library
             .tag_counts()
@@ -580,7 +574,6 @@ pub(crate) mod tests {
             json!({ "type": "toggleTag", "tag": "clapton" }),
         )
         .unwrap();
-        act(&mut library, json!({ "type": "setMatch", "mode": "any" })).unwrap();
         act(&mut library, json!({ "type": "setSearch", "text": "lay" })).unwrap();
         let value = serde_json::to_value(view(&library, "D:/Library")).unwrap();
         assert_eq!(
@@ -589,7 +582,6 @@ pub(crate) mod tests {
                 "location": "D:/Library",
                 "broken": null,
                 "search": "lay",
-                "mode": "any",
                 "order": "title",
                 "tags": [
                     { "name": "Blues", "count": 1, "selected": false },
