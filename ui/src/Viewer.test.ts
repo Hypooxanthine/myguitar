@@ -1,5 +1,5 @@
 // Drives the viewer as a user would: by accessible names, clicks and keys.
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { flushSync, tick } from "svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -841,4 +841,162 @@ test("the wheel turns no page past the ends, sideways or continuously", async ()
   await show(openScoreView({ page: 7, scrolling: "vertical" }));
   expect(wheel(-100)).toBe(false);
   expect(act).not.toHaveBeenCalled();
+});
+
+/** Laid out Vertical from page 1, in a 400 × 600 area: each page is
+ * 400 × 600 CSS pixels, 16 apart. */
+function vertical(changes: Partial<OpenScoreView> = {}) {
+  const result = setup(
+    openScoreView({ scrolling: "vertical", page: 1, ...changes }),
+  );
+  const region = layOut(400, 600);
+  resize(400, 600);
+  return { ...result, region };
+}
+
+/** The pages being fetched. */
+function asked(container: HTMLElement): string[] {
+  return [...container.querySelectorAll("img[hidden]")].map((image) =>
+    image.getAttribute("src")!,
+  );
+}
+
+test("Vertical lays every page in a column, rendering those near the view", async () => {
+  const { container } = vertical();
+  const content = container.querySelector<HTMLElement>(".content")!;
+  expect(content).toHaveStyle({
+    width: "400px",
+    height: `${7 * 600 + 6 * 16}px`,
+  });
+  expect(asked(container)).toEqual([
+    "http://score.localhost/1/1?width=400&height=600",
+    "http://score.localhost/1/2?width=400&height=600",
+  ]);
+  expect(container.querySelectorAll("div.page")).toHaveLength(2);
+  await arrive(container);
+  await arrive(container);
+  expect(screen.getByRole("img", { name: "Layla, page 2 of 7" })).toHaveStyle({
+    top: "616px",
+  });
+  expect(container.querySelectorAll("div.page")).toHaveLength(0);
+});
+
+test("continuously, the view opens at the page and place the backend gives", () => {
+  expect(vertical({ page: 3 }).region.scrollTop).toBe(1232);
+  cleanup();
+  const { region } = vertical({ page: 3, place: { x: 0.5, y: 0.75 } });
+  expect(region.scrollTop).toBe(1232 + 450 - 300);
+});
+
+test("continuously, the page at the centre is told once scrolling settles", async () => {
+  vi.useFakeTimers();
+  const { act, region } = vertical();
+  await scrollTo(region, 0, 1300);
+  expect(act).toHaveBeenLastCalledWith({
+    type: "setPlace",
+    page: 3,
+    place: { x: 0.5, y: 0.6133 },
+  });
+});
+
+test("a place the Viewer scrolled to itself is not told", async () => {
+  vi.useFakeTimers();
+  const { act, region, show } = vertical();
+  await show(openScoreView({ scrolling: "vertical", page: 2 }));
+  expect(region.scrollTop).toBe(616);
+  await scrollTo(region, 0, 616);
+  expect(act).not.toHaveBeenCalled();
+});
+
+test("continuously, the pages far from the view are dropped", async () => {
+  vi.useFakeTimers();
+  const { container, region } = vertical();
+  await arrive(container);
+  await arrive(container);
+  await scrollTo(region, 0, 3000);
+  expect(screen.queryByRole("img", { name: "Layla, page 1 of 7" })).toBeNull();
+  expect(asked(container)).toEqual([
+    "http://score.localhost/1/4?width=400&height=600",
+    "http://score.localhost/1/5?width=400&height=600",
+    "http://score.localhost/1/6?width=400&height=600",
+    "http://score.localhost/1/7?width=400&height=600",
+  ]);
+  await scrollTo(region, 0, 0);
+  expect(asked(container)).toContain(
+    "http://score.localhost/1/1?width=400&height=600",
+  );
+});
+
+test("continuously, a page zoomed past its render is refined where seen", async () => {
+  vi.useFakeTimers();
+  const { container } = vertical({ zoom: 800 });
+  await arrive(container);
+  expect(asked(container)[0]).toBe(
+    "http://score.localhost/1/1?pageWidth=3200&left=0&top=0&width=400&height=600",
+  );
+});
+
+test("Horizontal, the wheel glides along the row, Shift+wheel up and down", async () => {
+  const { region, show } = vertical();
+  await show(openScoreView({ scrolling: "horizontal", page: 1, zoom: 200 }));
+  const glide = vi.fn();
+  region.scrollTo = glide;
+  expect(wheel(100)).toBe(true);
+  expect(glide).toHaveBeenLastCalledWith({
+    left: 100,
+    top: 0,
+    behavior: "smooth",
+  });
+  wheel(100);
+  expect(glide).toHaveBeenLastCalledWith({
+    left: 200,
+    top: 0,
+    behavior: "smooth",
+  });
+  wheel(-1000);
+  wheel(100, { shiftKey: true });
+  expect(glide).toHaveBeenLastCalledWith({
+    left: 0,
+    top: 100,
+    behavior: "smooth",
+  });
+  expect(wheel(0, { deltaX: 50 })).toBe(false);
+});
+
+test("Full width shows at Whole page Horizontal, and cannot be chosen", async () => {
+  const { show } = setup(
+    openScoreView({ scrolling: "horizontal", zoom: "fullWidth" }),
+  );
+  expect(button("Full width")).toBeDisabled();
+  expect(button("Whole page")).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByText("100 %")).toBeVisible();
+  await show(openScoreView({ scrolling: "vertical", zoom: "fullWidth" }));
+  expect(button("Full width")).toBeEnabled();
+  expect(button("Full width")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("the Scrolling buttons choose how the pages move", async () => {
+  const { act, user, show } = setup();
+  expect(button("Page by page")).toHaveAttribute("aria-pressed", "true");
+  await user.click(button("Page by page"));
+  expect(act).not.toHaveBeenCalled();
+  await user.click(button("Vertical"));
+  expect(act).toHaveBeenLastCalledWith({
+    type: "setScrolling",
+    scrolling: "vertical",
+  });
+  await show(openScoreView({ scrolling: "vertical" }));
+  expect(button("Vertical")).toHaveAttribute("aria-pressed", "true");
+  await user.click(button("Horizontal"));
+  expect(act).toHaveBeenLastCalledWith({
+    type: "setScrolling",
+    scrolling: "horizontal",
+  });
+});
+
+test("back to Page by page, the page shows afresh at its place", async () => {
+  const { container, region, show } = vertical({ page: 2 });
+  await show(openScoreView({ page: 2, zoom: 200, place: { x: 0.5, y: 0.5 } }));
+  await arrive(container);
+  expect([region.scrollLeft, region.scrollTop]).toEqual([200, 300]);
 });

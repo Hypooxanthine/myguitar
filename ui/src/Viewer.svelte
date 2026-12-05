@@ -1,10 +1,17 @@
-<!-- The viewer: the Open score, one page or Spread at a time, at its
-     Zoom. -->
+<!-- The viewer: the Open score at its Zoom, one page or Spread at a time,
+     or every page in a column or a row. -->
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
   import { type Anchor, anchorAt, scrollToKeep } from "./anchor";
-  import type { Action, PagesShown, Place, ViewerView, Zoom } from "./backend";
+  import type {
+    Action,
+    PagesShown,
+    Place,
+    Scrolling,
+    ViewerView,
+    Zoom,
+  } from "./backend";
   import {
     type Box,
     type Layout,
@@ -14,6 +21,8 @@
     overlap,
     pagesOf,
     percentOf,
+    sheetAt,
+    zoomOf,
   } from "./layout";
   import {
     type PageCommand,
@@ -54,11 +63,13 @@
   let failed = $state<string | null>(null);
   let settling: ReturnType<typeof setTimeout> | undefined;
   /** Waits for the scrolling to settle before rendering the seen region. */
-  let scrolling: ReturnType<typeof setTimeout> | undefined;
+  let settlingScroll: ReturnType<typeof setTimeout> | undefined;
   onDestroy(() => {
     clearTimeout(settling);
-    clearTimeout(scrolling);
+    clearTimeout(settlingScroll);
   });
+  /** How far the area is scrolled, followed as it scrolls. */
+  let scrolled = $state({ left: 0, top: 0 });
 
   /** A sharp region of a page, placed over it in the area's content, in
    * CSS pixels. `of` is the address of the whole page it refines. */
@@ -87,6 +98,12 @@
   let pagesShown = $derived<PagesShown>(
     score?.pagesShown ?? { count: "one", left: "odd" },
   );
+  let scrolling = $derived<Scrolling>(score?.scrolling ?? "pageByPage");
+  /** Whether every page is laid out, in a column or a row. */
+  let continuous = $derived(scrolling !== "pageByPage");
+  /** The Zoom the pages show at: Full width shows at Whole page
+   * Horizontal. */
+  let shownZoom = $derived(zoomOf({ zoom, scrolling }));
   /** The pages shown with the page of the Open score. */
   let sheetPages = $derived(
     score && pages !== null ? pagesOf(score.page, pages, pagesShown) : [],
@@ -95,7 +112,7 @@
   /** What the layout needs, once the area's size is known. */
   let scene = $derived.by((): Scene | null => {
     if (!score || pages === null || !size) return null;
-    return { sizes, shown: pagesShown, zoom, area: size };
+    return { sizes, shown: pagesShown, zoom, scrolling, area: size };
   });
 
   /** The Zoom in percent of Whole page; Full width counts as 100 until the
@@ -105,22 +122,40 @@
     return scene ? percentOf(scene, score!.page) : 100;
   });
 
-  /** The sheet the backend shows, laid out. */
+  /** The sheet the backend shows, laid out; continuously, every sheet. */
   let wantedLayout = $derived.by((): Layout | null => {
     return scene && layOut(scene, score!.page);
   });
 
-  /** The sheet shown, laid out, until the wanted one arrives. */
-  let shownLayout = $derived.by((): Layout | null => {
+  /** What is laid out in the area: Page by page, the sheet shown until
+   * the wanted one arrives; continuously, every sheet. */
+  let layout = $derived.by((): Layout | null => {
+    if (continuous) return wantedLayout;
     if (!scene || !shown || shown.id !== score!.id) return null;
     if (shown.first > sizes.length) return null;
     return layOut(scene, shown.first);
   });
 
+  /** The sheets to render: continuously, those in sight and a view's
+   * length beyond, either way. */
+  let near = $derived.by((): Sheet[] => {
+    if (!layout || !size) return [];
+    if (!continuous) return layout.sheets;
+    const { width, height } = size;
+    const reach = {
+      left: scrolled.left - (scrolling === "horizontal" ? width : 0),
+      top: scrolled.top - (scrolling === "vertical" ? height : 0),
+      width: width * (scrolling === "horizontal" ? 3 : 1),
+      height: height * (scrolling === "vertical" ? 3 : 1),
+    };
+    return layout.sheets.filter((sheet) => overlap(sheet.box, reach));
+  });
+
   /** The pages to render, as large as the backend renders them. */
   let wanted = $derived.by((): Shot[] => {
-    if (!score || !wantedLayout) return [];
-    return wantedLayout.sheets.flatMap((sheet) =>
+    if (!score) return [];
+    const sheets = continuous ? near : (wantedLayout?.sheets ?? []);
+    return sheets.flatMap((sheet) =>
       sheet.pages.map(({ page, box }) => ({
         page,
         src: srcOf(page, box),
@@ -227,15 +262,19 @@
     };
   }
 
-  /** The sheet shown, if any. */
-  function shownSheet(): Sheet | null {
-    return shownLayout?.sheets[0] ?? null;
+  /** The sheet under `point` of the area, or the nearest, if any is laid
+   * out. */
+  function sheetUnder(point: { x: number; y: number }): Sheet | null {
+    if (!layout || !area) return null;
+    const x = area.scrollLeft + point.x;
+    const y = area.scrollTop + point.y;
+    return sheetAt(layout, x, y, scrolling !== "horizontal");
   }
 
-  /** The share of the sheet shown under `point` of the area, if a sheet is
-   * shown. */
+  /** The share of the sheet under `point` of the area, if a sheet is
+   * laid out. */
   function holdAt(point: { x: number; y: number }) {
-    const sheet = shownSheet();
+    const sheet = sheetUnder(point);
     if (!sheet || !area) return null;
     return {
       ...anchorAt(seen(sheet.box), point.x, point.y),
@@ -258,8 +297,9 @@
   /** Scrolls the anchor, if any, back in place once the sheet is laid
    * out. */
   function keepAnchor() {
-    const sheet = shownSheet();
-    if (!anchor || !area || !sheet || sheet.first !== anchor.first) return;
+    const first = anchor?.first;
+    const sheet = layout?.sheets.find((sheet) => sheet.first === first);
+    if (!anchor || !area || !sheet) return;
     const by = scrollToKeep(seen(sheet.box), anchor);
     area.scrollLeft += by.left;
     area.scrollTop += by.top;
@@ -268,14 +308,57 @@
 
   // Once the sheet has its new size, scroll its anchor back in place.
   $effect(() => {
-    void shownLayout;
+    void layout;
     untrack(keepAnchor);
   });
+
+  /** What the content was last laid out for continuously, to show the
+   * page and place the backend gives when it changes. */
+  let followed: string | null = null;
+  /** Where the Viewer itself last scrolled to continuously: the backend
+   * already knows that place. */
+  let moved: { left: number; top: number } | null = null;
+
+  // Continuously, shows the page the backend gives when it is not the one
+  // at the centre: a turn, a step of the History, or another layout.
+  $effect(() => {
+    if (!continuous || !layout || !score) {
+      followed = null;
+      return;
+    }
+    const key = `${score.id}/${scrolling}/${pagesShown.count}/${pagesShown.left}`;
+    const { page, place } = score;
+    untrack(() => follow(key, page, place));
+  });
+
+  function follow(key: string, page: number, place: Place | null) {
+    // Page by page starts afresh after continuous scrolling.
+    shown = null;
+    if (anchor || !area) return;
+    const fresh = key !== followed;
+    followed = key;
+    if (!fresh && sheetUnder(centreOf())?.first === page) return;
+    const sheet = layout!.sheets.find((sheet) => sheet.first === page);
+    if (!sheet) return;
+    if (place) {
+      anchor = { ...centreOf(), fx: place.x, fy: place.y, first: page };
+      keepAnchor();
+    } else if (scrolling === "vertical") {
+      area.scrollTop = sheet.box.top;
+    } else {
+      area.scrollLeft = sheet.box.left;
+    }
+    moved = { left: area.scrollLeft, top: area.scrollTop };
+  }
 
   /** Keeps a page that arrived, and shows the wanted sheet once all its
    * pages are there. */
   function arrived(shot: Shot) {
     arrivedSrc.set(keyOf(shot.page), shot.src);
+    if (continuous) {
+      refine();
+      return;
+    }
     const all = wanted.every(
       ({ page, src }) => arrivedSrc.get(keyOf(page)) === src,
     );
@@ -313,8 +396,8 @@
    * and refines it. */
   async function refineLater(bottom = false) {
     await tick();
-    if (bottom && area && shownLayout && size) {
-      area.scrollTop = shownLayout.content.height - size.height;
+    if (bottom && area && layout && size) {
+      area.scrollTop = layout.content.height - size.height;
     }
     keepAnchor();
     refine();
@@ -323,18 +406,38 @@
   /** Once the scrolling settles, renders the seen region sharp and tells
    * the backend where the view is. */
   function onscroll() {
-    clearTimeout(scrolling);
-    scrolling = setTimeout(() => {
+    scrolled = { left: area!.scrollLeft, top: area!.scrollTop };
+    clearTimeout(settlingScroll);
+    settlingScroll = setTimeout(() => {
+      glide = null;
+      forget();
       refine();
       tellPlace();
     }, SETTLE_MS);
   }
 
+  /** Drops the pages and regions out of reach, continuously. */
+  function forget() {
+    if (!continuous) return;
+    const kept = new Set(wanted.map(({ page }) => page));
+    for (const key of arrivedSrc.keys()) {
+      if (!kept.has(Number(key.split("/")[1]))) arrivedSrc.delete(key);
+    }
+    for (const page of [...sharp.keys(), ...wantedSharp.keys()]) {
+      if (!kept.has(page)) {
+        sharp.delete(page);
+        wantedSharp.delete(page);
+      }
+    }
+  }
+
   /** Tells the backend which point of the sheet is at the centre of the
    * view, to come back there through the History. */
   function tellPlace() {
+    const still =
+      moved?.left === area?.scrollLeft && moved?.top === area?.scrollTop;
     const held = holdAt(centreOf());
-    if (!held) return;
+    if (!held || (continuous && still)) return;
     // As finely as the backend keeps it, so that an unchanged place is
     // not sent again.
     const share = (value: number) =>
@@ -350,8 +453,7 @@
   /** Asks for the part of each page in sight, rendered at the Zoom, when
    * the whole page is rendered with fewer pixels than the Zoom needs. */
   function refine() {
-    const sheet = shownSheet();
-    if (!area || !sheet || !size) return;
+    if (!area || !size) return;
     const ratio = window.devicePixelRatio;
     const view = {
       left: area.scrollLeft,
@@ -359,7 +461,7 @@
       width: size.width,
       height: size.height,
     };
-    for (const { page, box } of sheet.pages) {
+    for (const { page, box } of near.flatMap((sheet) => sheet.pages)) {
       const rendered = pixelsOf(box).width;
       const needed = Math.min(MAX_PAGE_SIDE, Math.round(box.width * ratio));
       const part = overlap(box, view);
@@ -449,6 +551,13 @@
         zooming = 0;
         return;
       }
+      if (scrolling === "horizontal" && event.deltaY !== 0) {
+        // The wheel moves along the row; Shift+wheel up and down.
+        event.preventDefault();
+        if (event.shiftKey) glideBy(0, event.deltaY);
+        else glideBy(event.deltaY, 0);
+        return;
+      }
       const forward = event.deltaY > 0;
       if (event.shiftKey || event.deltaY === 0 || !atEdge(forward)) {
         pushing = 0;
@@ -466,17 +575,43 @@
     return () => area.removeEventListener("wheel", onwheel);
   }
 
+  /** Where a smooth scroll by the wheel is heading, until it settles: the
+   * next notch adds to it. */
+  let glide: { left: number; top: number } | null = null;
+
+  /** Scrolls smoothly by (`left`, `top`), within the content. */
+  function glideBy(left: number, top: number) {
+    if (!area || !layout || !size) return;
+    const from = glide ?? { left: area.scrollLeft, top: area.scrollTop };
+    const within = (value: number, most: number) =>
+      Math.min(Math.max(0, value), Math.max(0, most));
+    glide = {
+      left: within(from.left + left, layout.content.width - size.width),
+      top: within(from.top + top, layout.content.height - size.height),
+    };
+    area.scrollTo({ ...glide, behavior: "smooth" });
+  }
+
   /** Whether the sheet shown is seen to its bottom (`forward`) or its
    * top, Page by page. */
   function atEdge(forward: boolean): boolean {
-    if (score?.scrolling !== "pageByPage" || !shownLayout || !size) {
-      return false;
-    }
+    if (continuous || !layout || !size) return false;
     const top = area!.scrollTop;
     // A pixel of slack: scrolling stops on fractions.
     if (!forward) return top <= 1;
-    return top + size.height >= shownLayout.content.height - 1;
+    return top + size.height >= layout.content.height - 1;
   }
+
+  /** Moves through the pages in another way. */
+  function scrollBy(next: Scrolling) {
+    if (next !== scrolling) act({ type: "setScrolling", scrolling: next });
+  }
+
+  const SCROLLINGS: [Scrolling, string][] = [
+    ["pageByPage", "Page by page"],
+    ["vertical", "Vertical"],
+    ["horizontal", "Horizontal"],
+  ];
 
   /** The page the wheel last turned from, until the new one is shown: one
    * turn at a time. */
@@ -513,13 +648,14 @@
       {#if pages !== null}
         <div class="zoom">
           <button
-            aria-pressed={zoom === "wholePage"}
+            aria-pressed={shownZoom === "wholePage"}
             onclick={() => zoomTo("wholePage")}
           >
             Whole page
           </button>
           <button
-            aria-pressed={zoom === "fullWidth"}
+            aria-pressed={shownZoom === "fullWidth"}
+            disabled={scrolling === "horizontal"}
             onclick={() => zoomTo("fullWidth")}
           >
             Full width
@@ -543,6 +679,16 @@
           >
             +
           </button>
+        </div>
+        <div class="scrolling">
+          {#each SCROLLINGS as [value, label] (value)}
+            <button
+              aria-pressed={scrolling === value}
+              onclick={() => scrollBy(value)}
+            >
+              {label}
+            </button>
+          {/each}
         </div>
         <div class="pages">
           <button
@@ -608,24 +754,34 @@
         aria-label="Page"
         tabindex="0"
         class:panning={grab !== null}
-        class:fit={zoom === "wholePage"}
+        class:fit={!continuous && shownZoom === "wholePage"}
+        class:vertical={scrolling === "vertical"}
+        class:horizontal={scrolling === "horizontal"}
         bind:this={area}
         {onmousedown}
         {onscroll}
         {@attach measure}
         {@attach wheel}
       >
-        {#if shownLayout}
+        {#if layout}
           <div
             class="content"
-            style:width="{shownLayout.content.width}px"
-            style:height="{shownLayout.content.height}px"
+            style:width="{layout.content.width}px"
+            style:height="{layout.content.height}px"
           >
-            {#each shownLayout.sheets as sheet (sheet.first)}
+            {#each near as sheet (sheet.first)}
               {#each sheet.pages as { page, box } (page)}
                 {@const src = arrivedSrc.get(keyOf(page))}
                 {@const region = sharpOver(page)}
-                {#if src}
+                {#if !src}
+                  <div
+                    class="page"
+                    style:left="{box.left}px"
+                    style:top="{box.top}px"
+                    style:width="{box.width}px"
+                    style:height="{box.height}px"
+                  ></div>
+                {:else}
                   <img
                     class="page"
                     style:left="{box.left}px"
@@ -717,6 +873,7 @@
   }
 
   .zoom,
+  .scrolling,
   .pages,
   .turns {
     display: flex;
@@ -759,6 +916,16 @@
      width until the new one settles. */
   .area.fit {
     overflow: hidden;
+  }
+
+  /* Continuously, the scrollbar along the pages stays, so that its coming
+     and going does not change the size and render again. */
+  .area.vertical {
+    overflow-y: scroll;
+  }
+
+  .area.horizontal {
+    overflow-x: scroll;
   }
 
   .area.panning {

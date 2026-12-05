@@ -2,7 +2,7 @@
 // Everything is in CSS pixels, in the coordinates of the scrolled content
 // of the page area: (0, 0) is its top left corner.
 
-import type { PagesShown, Zoom } from "./backend";
+import type { PagesShown, Scrolling, Zoom } from "./backend";
 
 export interface Size {
   width: number;
@@ -96,21 +96,46 @@ function widthOf(sheet: Natural): number {
   return sheet.widths.reduce((sum, width) => sum + width, 0);
 }
 
+/** The extent of a sheet, or the largest of all: width and height in
+ * points, gaps in CSS pixels. */
+interface Bounds {
+  width: number;
+  height: number;
+  gap: number;
+}
+
+function boundsOf(sheet: Natural): Bounds {
+  return { width: widthOf(sheet), height: sheet.height, gap: sheet.gap };
+}
+
 /** CSS pixels per point at Whole page and at Full width. */
-function scales(sheet: Natural, area: Size) {
-  const fullWidth = (area.width - sheet.gap) / widthOf(sheet);
+function scales(bounds: Bounds, area: Size) {
+  const fullWidth = (area.width - bounds.gap) / bounds.width;
   return {
-    wholePage: Math.min(fullWidth, area.height / sheet.height),
+    wholePage: Math.min(fullWidth, area.height / bounds.height),
     fullWidth,
   };
 }
 
-/** CSS pixels per point at `zoom`. */
-function scaleAt(zoom: Zoom, sheet: Natural, area: Size): number {
-  const { wholePage, fullWidth } = scales(sheet, area);
+/** CSS pixels per point at `zoom`. Full width does not apply Horizontal:
+ * it shows at Whole page. */
+function scaleAt(scene: Scene, bounds: Bounds): number {
+  const { wholePage, fullWidth } = scales(bounds, scene.area);
+  const zoom = zoomOf(scene);
   if (zoom === "wholePage") return wholePage;
   if (zoom === "fullWidth") return fullWidth;
   return (wholePage * zoom) / 100;
+}
+
+/** The Zoom the pages show at: Full width shows at Whole page
+ * Horizontal. */
+export function zoomOf({
+  zoom,
+  scrolling,
+}: Pick<Scene, "zoom" | "scrolling">): Zoom {
+  return zoom === "fullWidth" && scrolling === "horizontal"
+    ? "wholePage"
+    : zoom;
 }
 
 /** The extent of the content along a side: the area's, unless the pages
@@ -124,17 +149,52 @@ export interface Scene {
   sizes: PageSize[];
   shown: PagesShown;
   zoom: Zoom;
+  scrolling: Scrolling;
   area: Size;
 }
 
-/** Lays out the sheet of `page` alone: centred in the area when smaller,
- * from its top left corner when larger. Pages are top-aligned. */
+/** The first page of every sheet, in order. */
+export function firstsOf(pages: number, shown: PagesShown): number[] {
+  const firsts: number[] = [];
+  for (let first = 1; first <= pages;) {
+    firsts.push(first);
+    first += pagesOf(first, pages, shown).length;
+  }
+  return firsts;
+}
+
+/** Places the pages of a sheet, top-aligned, from its top left corner. */
+function place(
+  sizes: PageSize[],
+  slots: (number | null)[],
+  sheet: Natural,
+  scale: number,
+  box: Box,
+): Placed[] {
+  const placed: Placed[] = [];
+  let left = box.left;
+  slots.forEach((slot, index) => {
+    const width = sheet.widths[index] * scale;
+    if (slot !== null) {
+      const height = sizes[slot - 1][1] * scale;
+      placed.push({ page: slot, box: { left, top: box.top, width, height } });
+    }
+    left += width + SPREAD_GAP;
+  });
+  return placed;
+}
+
+/** Lays out the sheet of `page` alone Page by page: centred in the area
+ * when smaller, from its top left corner when larger. Continuously, lays
+ * out every sheet in a column or a row at one scale, the largest sheet's,
+ * each centred across. Pages are top-aligned in their sheet. */
 export function layOut(scene: Scene, page: number): Layout {
-  const { sizes, shown, zoom, area } = scene;
+  const { sizes, shown, area } = scene;
+  if (scene.scrolling !== "pageByPage") return layOutAll(scene);
   const first = firstOf(page, shown);
   const slots = slotsOf(first, sizes.length, shown);
   const sheet = natural(sizes, slots);
-  const scale = scaleAt(zoom, sheet, area);
+  const scale = scaleAt(scene, boundsOf(sheet));
   const width = widthOf(sheet) * scale + sheet.gap;
   const height = sheet.height * scale;
   const content = {
@@ -147,31 +207,104 @@ export function layOut(scene: Scene, page: number): Layout {
     width,
     height,
   };
-  const placed: Placed[] = [];
-  let left = box.left;
-  slots.forEach((slot, index) => {
-    const slotWidth = sheet.widths[index] * scale;
-    if (slot !== null) {
-      const pageHeight = sizes[slot - 1][1] * scale;
-      placed.push({
-        page: slot,
-        box: { left, top: box.top, width: slotWidth, height: pageHeight },
-      });
-    }
-    left += slotWidth + SPREAD_GAP;
+  const pages = place(sizes, slots, sheet, scale, box);
+  return { content, sheets: [{ first, box, pages }] };
+}
+
+/** The gap between two sheets, continuously, in CSS pixels: wider than
+ * the gap within a Spread. */
+export const SHEET_GAP = 16;
+
+/** Every sheet's slots and size in points. */
+function sheetsOf(scene: Scene) {
+  const { sizes, shown } = scene;
+  return firstsOf(sizes.length, shown).map((first) => {
+    const slots = slotsOf(first, sizes.length, shown);
+    return { first, slots, natural: natural(sizes, slots) };
   });
-  return { content, sheets: [{ first, box, pages: placed }] };
+}
+
+/** The largest width, height and gap of the sheets. */
+function largest(sheets: { natural: Natural }[]): Bounds {
+  const all = sheets.map(({ natural }) => boundsOf(natural));
+  return {
+    width: Math.max(...all.map(({ width }) => width)),
+    height: Math.max(...all.map(({ height }) => height)),
+    gap: Math.max(...all.map(({ gap }) => gap)),
+  };
+}
+
+function layOutAll(scene: Scene): Layout {
+  const { sizes, area } = scene;
+  const vertical = scene.scrolling === "vertical";
+  const sheets = sheetsOf(scene);
+  const scale = scaleAt(scene, largest(sheets));
+  const extents = sheets.map(({ natural }) => ({
+    width: widthOf(natural) * scale + natural.gap,
+    height: natural.height * scale,
+  }));
+  const along = (size: Size) => (vertical ? size.height : size.width);
+  const across = (size: Size) => (vertical ? size.width : size.height);
+  const length =
+    extents.reduce((sum, size) => sum + along(size), 0) +
+    SHEET_GAP * (extents.length - 1);
+  const breadth = Math.max(...extents.map(across));
+  const content = vertical
+    ? {
+        width: extent(breadth, area.width),
+        height: extent(length, area.height),
+      }
+    : {
+        width: extent(length, area.width),
+        height: extent(breadth, area.height),
+      };
+  let start = 0;
+  const placed = sheets.map(({ first, slots, natural }, index) => {
+    const size = extents[index];
+    const side = (across(content) - across(size)) / 2;
+    const box = vertical
+      ? { left: side, top: start, ...size }
+      : { left: start, top: side, ...size };
+    start += along(size) + SHEET_GAP;
+    return { first, box, pages: place(sizes, slots, natural, scale, box) };
+  });
+  return { content, sheets: placed };
 }
 
 /** The Zoom in percent of Whole page; Full width as it falls for the
- * sheet of `page`. */
+ * sheet of `page`, or for the largest sheet continuously. */
 export function percentOf(scene: Scene, page: number): number {
-  const { sizes, shown, zoom, area } = scene;
+  const { sizes, shown, area } = scene;
+  const zoom = zoomOf(scene);
   if (zoom === "wholePage") return 100;
   if (zoom !== "fullWidth") return zoom;
-  const slots = slotsOf(firstOf(page, shown), sizes.length, shown);
-  const { wholePage, fullWidth } = scales(natural(sizes, slots), area);
+  const bounds =
+    scene.scrolling === "pageByPage"
+      ? boundsOf(
+          natural(sizes, slotsOf(firstOf(page, shown), sizes.length, shown)),
+        )
+      : largest(sheetsOf(scene));
+  const { wholePage, fullWidth } = scales(bounds, area);
   return (fullWidth / wholePage) * 100;
+}
+
+/** The sheet at the point (`x`, `y`) of the content, or the nearest along
+ * the scrolling. */
+export function sheetAt(
+  layout: Layout,
+  x: number,
+  y: number,
+  vertical: boolean,
+): Sheet {
+  const distance = ({ box }: Sheet) => {
+    const [start, length, at] = vertical
+      ? [box.top, box.height, y]
+      : [box.left, box.width, x];
+    return Math.max(0, start - at, at - start - length);
+  };
+  return layout.sheets.reduce((best, sheet) =>
+    distance(sheet) < distance(best) ? sheet : best,
+  );
 }
 
 /** The part of `box` inside `view`, or null if they do not meet. */
