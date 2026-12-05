@@ -887,6 +887,12 @@
     margin-top: 1px;
   }
 
+  /* Every other row is tinted, to follow a row across the wide list. Hover
+     and selection, declared after, win over it. */
+  .scores li:nth-child(even) {
+    background: color-mix(in srgb, var(--fg) 4%, var(--surface));
+  }
+
   .scores li:hover {
     background: var(--button-hover);
   }
