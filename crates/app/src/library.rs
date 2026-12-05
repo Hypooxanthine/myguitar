@@ -167,7 +167,7 @@ pub fn apply<F: Files>(
         A::DeleteSelected => library.delete_selected()?,
         A::RemoveAllTagsSelected => library.remove_all_tags_selected()?,
         A::AddTagsSelected { tags } => library.add_tags_selected(&tags)?,
-        A::ReimportSelected => library.reimport_selected(progress)?,
+        A::ReimportSelected => library.reimport_selected(pdf, progress)?,
         A::RenameTag { from, to } => library.rename_tag(&from, &to)?,
         A::ConfirmMerge => library.confirm_merge()?,
         A::CancelMerge => library.cancel_merge(),
@@ -557,7 +557,7 @@ pub(crate) mod tests {
         let mut files = MemoryFiles::default();
         files.add("C:/In/Blues/Layla.pdf", b"%PDF-1.7 layla");
         files.add("C:/In/Folk/Blackbird.pdf", b"%PDF-1.7 blackbird");
-        let mut library = Library::open(files);
+        let mut library = Library::open(files, &FakePdf::default());
         act(
             &mut library,
             json!({ "type": "prepareImport", "paths": ["C:/In"] }),
@@ -760,7 +760,7 @@ pub(crate) mod tests {
                 height: 842.0,
                 chars: header.clone(),
             };
-            reader.set_first_page(file, page);
+            reader.set_first_page(file, myguitar_core::viewer::Page::FIRST, page);
         }
         let mut act = |value| act_reading(&mut library, &reader, value);
         act(json!({ "type": "prepareImport", "paths": ["C:/New"] })).unwrap();
@@ -856,7 +856,7 @@ pub(crate) mod tests {
             height: 842.0,
             chars,
         };
-        reader.set_first_page("C:/New/a.pdf", page);
+        reader.set_first_page("C:/New/a.pdf", myguitar_core::viewer::Page::FIRST, page);
         let mut act = |value| act_reading(&mut library, &reader, value).unwrap();
         act(json!({ "type": "prepareImport", "paths": ["C:/New"] }));
         let shown = |library: &Library<MemoryFiles>| {
@@ -1140,7 +1140,7 @@ pub(crate) mod tests {
         std::fs::write(&source, "").unwrap();
         let mut files = MemoryFiles::default();
         files.add(source.to_str().unwrap(), b"%PDF-1.7 x");
-        let mut library = Library::open(files);
+        let mut library = Library::open(files, &FakePdf::default());
         library
             .prepare_import(
                 std::slice::from_ref(&source),

@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use super::name::{TagName, Title};
 use super::score::{Fingerprint, Score};
 use super::suggestion::{Suggestion, rank, suggest};
+use crate::viewer::Page;
 
 /// How far a long step of an import or a reimport has gone, reported as it
 /// goes.
@@ -50,6 +51,8 @@ pub struct Candidate {
     pub content: Result<Fingerprint, Problem>,
     /// Its Score header: empty when it has no text or cannot be read.
     pub header: Header,
+    /// Its First page of music, detected: page 1 when it cannot be read.
+    pub first_page_of_music: Page,
 }
 
 /// What importing an item would do.
@@ -84,6 +87,7 @@ pub struct Item {
     pub status: Status,
     pub selected: bool,
     pub fingerprint: Option<Fingerprint>,
+    pub first_page_of_music: Page,
     header: Header,
 }
 
@@ -241,6 +245,7 @@ impl Plan {
                 suggestions: Vec::new(),
                 status,
                 fingerprint: candidate.content.ok(),
+                first_page_of_music: candidate.first_page_of_music,
                 header: candidate.header,
             });
         }
@@ -610,6 +615,7 @@ mod tests {
             folders: folders.iter().map(|f| f.to_string()).collect(),
             content: Ok(Fingerprint::of(content.as_bytes())),
             header: Header::default(),
+            first_page_of_music: Page::FIRST,
         }
     }
 
@@ -630,6 +636,7 @@ mod tests {
             .collect();
         Candidate {
             header: Header { title: None, units },
+            first_page_of_music: Page::FIRST,
             ..file(path, folders, content)
         }
     }

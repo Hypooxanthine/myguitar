@@ -178,12 +178,13 @@ fn main() {
                     Err(error) => (Box::new(NullPlayer), Some(error.to_string())),
                 };
             let folder = library_folder(app.handle())?;
+            // Before the Library: migrating it may read the Scores' PDFs.
+            let pdf = pdf_reader(app.handle())?;
             let library = LibrarySetup {
                 location: folder.display().to_string(),
-                library: Library::open(DiskFiles::new(folder)),
+                library: Library::open(DiskFiles::new(folder), pdf.as_ref()),
                 desktop: Box::new(WindowsDesktop),
             };
-            let pdf = pdf_reader(app.handle())?;
             app.manage::<SharedPdf>(pdf.clone());
             let backend = Backend::new(saved, player, error, library, pdf);
             app.manage::<Shared>(Mutex::new(backend));

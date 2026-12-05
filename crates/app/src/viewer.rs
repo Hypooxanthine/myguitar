@@ -74,15 +74,15 @@ pub fn restore<F: Files>(
 
 /// Keeps the Viewer in step with the Library after a Library action: the
 /// Open score leaves the Viewer with the Library, and is read again after a
-/// Reimport.
+/// Reimport, with its new settings.
 pub fn follow<F: Files>(viewer: &mut Viewer, library: &Library<F>, pdf: &dyn Pdf, reimport: bool) {
     let Some(id) = viewer.open_score().map(|open| open.id) else {
         return;
     };
-    if library.score(id).is_err() {
-        viewer.close();
-    } else if reimport {
-        viewer.refresh(contents(library, pdf, id));
+    match library.score(id) {
+        Err(_) => viewer.close(),
+        Ok(score) if reimport => viewer.refresh(contents(library, pdf, id), score.settings),
+        Ok(_) => {}
     }
 }
 
@@ -142,6 +142,7 @@ mod tests {
     use myguitar_core::library::testing::MemoryFiles;
     use myguitar_core::library::{Library, ScoreId};
     use myguitar_core::viewer::{Area, Destination, Link, Page, Settings, Zoom};
+    use myguitar_score_header::PageChars;
 
     type TestBackend = Backend<RecordingPlayer, MemoryFiles>;
 
@@ -241,7 +242,7 @@ mod tests {
         let mut library = library_setup();
         let mut files = library.library.files().clone();
         files.scores.remove(&ScoreId(1));
-        library.library = Library::open(files);
+        library.library = Library::open(files, &FakePdf::default());
         let (mut backend, _) = backend_over(in_library(), library);
         for id in [1, 9] {
             let error = act(&mut backend, json!({ "type": "openScore", "id": id }));
@@ -339,16 +340,25 @@ mod tests {
 
     #[test]
     fn reimporting_the_open_score_reads_its_pages_again() {
-        let (mut backend, pdf) = backend();
+        let mut library = library_setup();
+        let source = "C:/In/Blues/Layla.pdf";
+        library
+            .library
+            .files_mut()
+            .add(source, b"%PDF-1.7 layla v2");
+        let (mut backend, pdf) = backend_over(in_library(), library);
         layla_selected_at_its_last_page(&mut backend);
         pdf.set_pages("Library/1.pdf", 4);
+        let second = Page::new(2).unwrap();
+        pdf.set_first_page("Library/1.pdf", second, PageChars::default());
         send(&mut backend, json!({ "type": "reimportSelected" }));
         let view = send(
             &mut backend,
             json!({ "type": "chooseTool", "tool": "viewer" }),
         );
         let score = view.viewer.unwrap().score.unwrap();
-        assert_eq!((score.page, score.pages), (3, Some(4)), "the last Spread");
+        assert_eq!(score.first_page_of_music, 2, "found again");
+        assert_eq!((score.page, score.pages), (4, Some(4)), "the last Spread");
     }
 
     fn saved_viewer(id: u64, page: u16) -> Saved {

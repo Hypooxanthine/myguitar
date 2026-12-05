@@ -4,7 +4,6 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use myguitar_score_header::Header;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -16,7 +15,7 @@ use super::order::{Order, TagOrder};
 use super::score::{Fingerprint, Score, ScoreId, is_pdf};
 use super::selection::{SelectMode, Selection};
 use crate::saved::{self, Step};
-use crate::viewer::{Pdf, Settings};
+use crate::viewer::{Page, Pdf, Settings};
 
 /// Why a change of the library was refused. Nothing changed.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -58,16 +57,26 @@ type Result<T> = std::result::Result<T, LibraryError>;
 /// The version of `library.json` this myguitar writes.
 const INDEX_VERSION: u32 = 2;
 
-/// The migrations of `library.json`, from version 1 (ADR 0009).
-fn index_steps() -> Vec<Step<'static>> {
-    vec![&spreads_from_pages_shown]
+/// Brings `library.json` to [`INDEX_VERSION`] (ADR 0009), finding the
+/// First page of music of a Score with `detect`.
+fn upgrade_index(
+    index: serde_json::Value,
+    detect: &dyn Fn(ScoreId) -> Page,
+) -> std::result::Result<serde_json::Value, saved::VersionError> {
+    let to_2 = |index| spreads_from_pages_shown(index, detect);
+    let steps: [Step; INDEX_VERSION as usize - 1] = [&to_2];
+    saved::upgrade(index, &steps)
 }
 
 /// Version 1 to 2: the Pages shown of each Score, One or Two pages with odd
 /// or even pages on the left, becomes its Pages per spread, 1 or 2, and its
-/// First page of music, 1 or 2. Pages shown missing or corrupt, which read
-/// as Two pages odd on the left, leaves the defaults: 2 and page 1.
-fn spreads_from_pages_shown(mut index: serde_json::Value) -> serde_json::Value {
+/// First page of music, 1 or 2. Pages shown never set, which reads as Two
+/// pages odd on the left, or corrupt, keeps 2 pages per spread and has its
+/// First page of music detected.
+fn spreads_from_pages_shown(
+    mut index: serde_json::Value,
+    detect: &dyn Fn(ScoreId) -> Page,
+) -> serde_json::Value {
     let scores = index
         .get_mut("scores")
         .and_then(serde_json::Value::as_array_mut);
@@ -75,18 +84,15 @@ fn spreads_from_pages_shown(mut index: serde_json::Value) -> serde_json::Value {
         let Some(score) = score.as_object_mut() else {
             continue;
         };
-        let Some(shown) = score.remove("pagesShown") else {
+        let Some(id) = score.get("id").and_then(serde_json::Value::as_u64) else {
             continue;
         };
-        let per = match shown["count"].as_str() {
-            Some("one") => 1,
-            Some("two") => 2,
-            _ => continue,
-        };
-        let music = match shown["left"].as_str() {
-            Some("odd") => 1,
-            Some("even") => 2,
-            _ => continue,
+        let shown = score.remove("pagesShown").unwrap_or_default();
+        let (per, music) = match (shown["count"].as_str(), shown["left"].as_str()) {
+            (Some("two"), Some("even")) => (2, 2),
+            (Some("one"), Some("odd")) => (1, 1),
+            (Some("one"), Some("even")) => (1, 2),
+            _ => (2, detect(ScoreId(id)).number()),
         };
         score.insert("pagesPerSpread".into(), per.into());
         score.insert("firstPageOfMusic".into(), music.into());
@@ -130,8 +136,10 @@ pub struct Library<F> {
 
 impl<F: Files> Library<F> {
     /// Loads the library. An unreadable index makes it read-only rather
-    /// than replace it: the user's data is never overwritten.
-    pub fn open(files: F) -> Self {
+    /// than replace it: the user's data is never overwritten. An index of
+    /// an older version is migrated, reading the PDFs it needs through
+    /// `pdf`, and written back at once, so that it migrates only once.
+    pub fn open(files: F, pdf: &dyn Pdf) -> Self {
         let mut library = Self {
             files,
             scores: Vec::new(),
@@ -146,10 +154,15 @@ impl<F: Files> Library<F> {
             merge: None,
             notice: None,
         };
-        match library.files.read_index() {
+        let files = &library.files;
+        let detect = |id| detect_first_page_of_music(pdf, &files.score_path(id));
+        match files.read_index() {
             Ok(None) => {}
-            Ok(Some(text)) => match parse_index(&text) {
-                Ok((scores, next_id)) => {
+            Ok(Some(text)) => match parse_index(&text, &detect) {
+                Ok((scores, next_id, migrated)) => {
+                    if migrated && let Err(error) = library.save(scores.clone(), next_id) {
+                        library.notice = Some(error.to_string());
+                    }
                     library.scores = scores;
                     library.next_id = next_id;
                 }
@@ -522,13 +535,18 @@ impl<F: Files> Library<F> {
     /// Replaces the PDF of each selected score with the current content
     /// of its source. One score fails with its reason. Several go on past
     /// failures and end with a notice telling what happened to them,
-    /// reporting `Reimporting` as each one is handled.
-    pub fn reimport_selected(&mut self, progress: &mut dyn FnMut(Progress)) -> Result<()> {
+    /// reporting `Reimporting` as each one is handled. A score whose content
+    /// changed gets its First page of music detected again, through `pdf`.
+    pub fn reimport_selected(
+        &mut self,
+        pdf: &dyn Pdf,
+        progress: &mut dyn FnMut(Progress),
+    ) -> Result<()> {
         self.writable()?;
         let ids = self.selected();
         if let [id] = ids[..] {
             let title = self.score(id)?.title.clone();
-            self.notice = Some(if self.reimport(id)? {
+            self.notice = Some(if self.reimport(id, pdf)? {
                 format!("“{title}” reimported")
             } else {
                 format!("“{title}” is already up to date")
@@ -543,7 +561,7 @@ impl<F: Files> Library<F> {
         for (done, id) in ids.into_iter().enumerate() {
             progress(Progress::Reimporting { done, total });
             let title = self.score(id)?.title.clone();
-            match self.reimport(id) {
+            match self.reimport(id, pdf) {
                 Ok(true) => reimported += 1,
                 Ok(false) => current += 1,
                 Err(error) => failed.push(format!("“{title}” ({})", why(&error))),
@@ -562,7 +580,7 @@ impl<F: Files> Library<F> {
     }
 
     /// Reimports one score: `false` if it was already up to date.
-    fn reimport(&mut self, id: ScoreId) -> Result<bool> {
+    fn reimport(&mut self, id: ScoreId, pdf: &dyn Pdf) -> Result<bool> {
         let score = self.score(id)?.clone();
         let content = self
             .files
@@ -590,7 +608,11 @@ impl<F: Files> Library<F> {
             .write_score(id, &content)
             .map_err(|error| LibraryError::Save(error.to_string()))?;
         self.missing.remove(&id);
-        self.change_score(id, |score| score.fingerprint = fingerprint)?;
+        let music = detect_first_page_of_music(pdf, &self.files.score_path(id));
+        self.change_score(id, |score| {
+            score.fingerprint = fingerprint;
+            score.settings.first_page_of_music = music;
+        })?;
         Ok(true)
     }
 
@@ -712,18 +734,19 @@ impl<F: Files> Library<F> {
             Ok(_) => Err(Problem::NotPdf),
             Err(error) => Err(Problem::Unreadable(error.to_string())),
         };
-        let header = match content {
+        let (first_page_of_music, header) = match content {
             Ok(_) => pdf
                 .first_page_of_music(&source)
-                .map(|page| myguitar_score_header::read(&page))
+                .map(|(page, chars)| (page, myguitar_score_header::read(&chars)))
                 .unwrap_or_default(),
-            Err(_) => Header::default(),
+            Err(_) => Default::default(),
         };
         Candidate {
             source,
             folders,
             content,
             header,
+            first_page_of_music,
         }
     }
 
@@ -845,7 +868,10 @@ impl<F: Files> Library<F> {
                 tags: Vec::new(),
                 imported: now,
                 last_opened: None,
-                settings: Settings::default(),
+                settings: Settings {
+                    first_page_of_music: item.first_page_of_music,
+                    ..Settings::default()
+                },
                 source: item.source.clone(),
                 fingerprint,
             };
@@ -871,17 +897,27 @@ impl<F: Files> Library<F> {
     }
 }
 
+/// The First page of music of `file`: page 1 if it cannot be read.
+fn detect_first_page_of_music(pdf: &dyn Pdf, file: &Path) -> Page {
+    pdf.first_page_of_music(file)
+        .map_or(Page::FIRST, |(page, _)| page)
+}
+
 fn has_pdf_name(path: &Path) -> bool {
     path.extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"))
 }
 
-/// Reads `library.json`, refusing anything doubtful.
-fn parse_index(text: &str) -> std::result::Result<(Vec<Score>, u64), String> {
+/// Reads `library.json`, refusing anything doubtful: its scores, the next
+/// id, and whether it was migrated from an older version.
+fn parse_index(
+    text: &str,
+    detect: &dyn Fn(ScoreId) -> Page,
+) -> std::result::Result<(Vec<Score>, u64, bool), String> {
     let damaged = |error: &dyn std::fmt::Display| format!("its index is damaged ({error})");
     let value: serde_json::Value = serde_json::from_str(text).map_err(|e| damaged(&e))?;
-    let value =
-        saved::upgrade(value, &index_steps()).map_err(|error| format!("its index {error}"))?;
+    let current = value.get(saved::VERSION_KEY) == Some(&INDEX_VERSION.into());
+    let value = upgrade_index(value, detect).map_err(|error| format!("its index {error}"))?;
     let index: Index = serde_json::from_value(value).map_err(|e| damaged(&e))?;
     let mut ids = HashSet::new();
     let mut scores = index.scores;
@@ -893,7 +929,7 @@ fn parse_index(text: &str) -> std::result::Result<(Vec<Score>, u64), String> {
         score.set_tags(tags);
     }
     let after_last = scores.iter().map(|score| score.id.0 + 1).max().unwrap_or(1);
-    Ok((scores, index.next_id.max(after_last)))
+    Ok((scores, index.next_id.max(after_last), !current))
 }
 
 /// Why a score could not be reimported, after its title.
@@ -959,7 +995,7 @@ mod tests {
     use super::super::testing::MemoryFiles;
     use super::*;
     use crate::viewer::testing::FakePdf;
-    use crate::viewer::{Page, PagesPerSpread, Scrolling, Zoom};
+    use crate::viewer::{PagesPerSpread, Scrolling, Zoom};
     use myguitar_score_header::PageChars;
     use myguitar_score_header::testing::write;
 
@@ -988,7 +1024,7 @@ mod tests {
         for (path, content, _) in files {
             disk.add(path, &pdf(content));
         }
-        let mut library = Library::open(disk);
+        let mut library = Library::open(disk, &FakePdf::default());
         for (path, _, tags) in files {
             library
                 .prepare_import(&paths(&[path]), &FakePdf::default(), &mut |_| {})
@@ -1038,12 +1074,12 @@ mod tests {
     }
 
     fn reopened(library: Library<MemoryFiles>) -> Library<MemoryFiles> {
-        Library::open(library.files().clone())
+        Library::open(library.files().clone(), &FakePdf::default())
     }
 
     #[test]
     fn a_new_library_is_empty_and_writable() {
-        let library = Library::open(MemoryFiles::default());
+        let library = Library::open(MemoryFiles::default(), &FakePdf::default());
         assert!(library.scores().is_empty());
         assert_eq!(library.broken(), None);
         assert_eq!(library.plan(), None);
@@ -1097,7 +1133,7 @@ mod tests {
                 index: Some(text.into()),
                 ..MemoryFiles::default()
             };
-            let mut library = Library::open(files);
+            let mut library = Library::open(files, &FakePdf::default());
             assert!(library.broken().unwrap().contains(reason), "{text}");
             let error = library
                 .prepare_import(&[], &FakePdf::default(), &mut |_| {})
@@ -1112,7 +1148,7 @@ mod tests {
             ..MemoryFiles::default()
         };
         assert!(
-            Library::open(unreadable)
+            Library::open(unreadable, &FakePdf::default())
                 .broken()
                 .unwrap()
                 .contains("bad sector")
@@ -1121,7 +1157,6 @@ mod tests {
 
     #[test]
     fn the_index_is_written_at_the_version_its_migrations_reach() {
-        assert_eq!(saved::current(&index_steps()), u64::from(INDEX_VERSION));
         let library = sample();
         let index: serde_json::Value =
             serde_json::from_str(library.files().index.as_ref().unwrap()).unwrap();
@@ -1202,7 +1237,7 @@ mod tests {
             ),
             ..MemoryFiles::default()
         };
-        let library = Library::open(files);
+        let library = Library::open(files, &FakePdf::default());
         assert_eq!(library.broken(), None);
         assert_eq!(library.scores()[0].last_opened, None);
     }
@@ -1228,7 +1263,7 @@ mod tests {
     }
 
     /// The settings `library.json` gives a Score with these `fields`, at
-    /// `version`.
+    /// `version`, its PDF holding music from page 3.
     fn settings_read(version: u32, fields: &str) -> Settings {
         let files = MemoryFiles {
             index: Some(format!(
@@ -1238,9 +1273,18 @@ mod tests {
             )),
             ..MemoryFiles::default()
         };
-        let library = Library::open(files);
+        let library = Library::open(files, &music_from_page_3());
         assert_eq!(library.broken(), None, "{fields}");
         library.scores()[0].settings
+    }
+
+    /// A reader of Score 1 of the library, holding music from page 3.
+    fn music_from_page_3() -> FakePdf {
+        let reader = FakePdf::default();
+        reader.set_pages("Library/1.pdf", 4);
+        let third = Page::new(3).unwrap();
+        reader.set_first_page("Library/1.pdf", third, PageChars::default());
+        reader
     }
 
     #[test]
@@ -1250,15 +1294,17 @@ mod tests {
             first_page_of_music: Page::new(music).unwrap(),
             ..Settings::default()
         };
+        // Never set, which reads as Two pages odd on the left, or corrupt:
+        // the First page of music is detected.
         for (shown, expected) in [
-            ("", spread(2, 1)),
-            (r#"{"count": "two", "left": "odd"}"#, spread(2, 1)),
+            ("", spread(2, 3)),
+            (r#"{"count": "two", "left": "odd"}"#, spread(2, 3)),
             (r#"{"count": "two", "left": "even"}"#, spread(2, 2)),
             (r#"{"count": "one", "left": "odd"}"#, spread(1, 1)),
             (r#"{"count": "one", "left": "even"}"#, spread(1, 2)),
-            (r#"{"count": "three", "left": "odd"}"#, spread(2, 1)),
-            (r#"{"count": "one", "left": "up"}"#, spread(2, 1)),
-            (r#""two""#, spread(2, 1)),
+            (r#"{"count": "three", "left": "odd"}"#, spread(2, 3)),
+            (r#"{"count": "one", "left": "up"}"#, spread(2, 3)),
+            (r#""two""#, spread(2, 3)),
         ] {
             let fields = if shown.is_empty() {
                 String::new()
@@ -1276,39 +1322,49 @@ mod tests {
             settings_read(1, r#""zoom": "fullWidth","#).zoom,
             Zoom::FullWidth
         );
+        let current = settings_read(2, "");
+        assert_eq!(current.first_page_of_music, Page::FIRST, "no detection");
     }
 
     #[test]
     fn the_migration_skips_what_is_not_a_score() {
+        let detect = |_| unreachable!("nothing to detect");
         let index = serde_json::json!({ "version": 1, "scores": [7, { "pagesShown": null }] });
-        assert_eq!(
-            spreads_from_pages_shown(index.clone()),
-            serde_json::json!({ "version": 1, "scores": [7, {}] })
-        );
+        assert_eq!(spreads_from_pages_shown(index.clone(), &detect), index);
         let no_scores = serde_json::json!({ "version": 1 });
-        assert_eq!(spreads_from_pages_shown(no_scores.clone()), no_scores);
+        assert_eq!(
+            spreads_from_pages_shown(no_scores.clone(), &detect),
+            no_scores
+        );
     }
 
     #[test]
-    fn a_migrated_index_is_written_at_the_new_version() {
+    fn a_migrated_index_is_written_at_once_at_the_new_version() {
+        let text = r#"{"version": 1, "nextId": 2, "scores": [{"id": 1, "title": "Layla",
+            "tags": [], "imported": 1, "pagesShown": {"count": "one", "left": "even"},
+            "source": "C:/In/Layla.pdf", "fingerprint": "ab"}]}"#;
         let files = MemoryFiles {
-            index: Some(
-                r#"{"version": 1, "nextId": 2, "scores": [{"id": 1, "title": "Layla",
-                "tags": [], "imported": 1, "pagesShown": {"count": "one", "left": "even"},
-                "source": "C:/In/Layla.pdf", "fingerprint": "ab"}]}"#
-                    .into(),
-            ),
+            index: Some(text.into()),
             ..MemoryFiles::default()
         };
-        let mut library = Library::open(files);
-        library
-            .set_settings(ScoreId(1), settings(Zoom::FullWidth))
-            .unwrap();
+        let library = Library::open(files, &FakePdf::default());
+        assert_eq!(library.files().index_writes, 1);
         let index: serde_json::Value =
             serde_json::from_str(library.files().index.as_ref().unwrap()).unwrap();
         assert_eq!(index["version"], 2);
         assert_eq!(index["scores"][0].get("pagesShown"), None);
-        assert_eq!(index["scores"][0]["pagesPerSpread"], 3);
+        assert_eq!(index["scores"][0]["firstPageOfMusic"], 2);
+        let library = reopened(library);
+        assert_eq!(library.files().index_writes, 1, "a current index is kept");
+        let full = MemoryFiles {
+            index: Some(text.into()),
+            full: true,
+            ..MemoryFiles::default()
+        };
+        let library = Library::open(full, &FakePdf::default());
+        assert_eq!(library.broken(), None);
+        assert!(library.notice().unwrap().contains("could not be saved"));
+        assert_eq!(library.scores()[0].settings.first_page_of_music.number(), 2);
     }
 
     #[test]
@@ -1774,7 +1830,7 @@ mod tests {
         files.add("C:/Single/Tears.pdf", &pdf("tears"));
         files.add("C:/Single/readme.md", b"#");
         files.locked.insert(PathBuf::from("C:/Scores/Private"));
-        let mut library = Library::open(files);
+        let mut library = Library::open(files, &FakePdf::default());
         library
             .prepare_import(
                 &paths(&["C:/Scores", "C:/Single/Tears.pdf", "C:/Single/readme.md"]),
@@ -1813,7 +1869,7 @@ mod tests {
         let mut files = MemoryFiles::default();
         files.add("C:/In/a.pdf", PDF);
         files.locked.insert(PathBuf::from("C:/In/a.pdf"));
-        let mut library = Library::open(files);
+        let mut library = Library::open(files, &FakePdf::default());
         library
             .prepare_import(&paths(&["C:/In/a.pdf"]), &FakePdf::default(), &mut |_| {})
             .unwrap();
@@ -1898,7 +1954,7 @@ mod tests {
 
     #[test]
     fn files_changed_since_the_preparation_are_skipped() {
-        let mut library = Library::open(MemoryFiles::default());
+        let mut library = Library::open(MemoryFiles::default(), &FakePdf::default());
         library.files.add("C:/In/a.pdf", &pdf("a"));
         library.files.add("C:/In/b.pdf", &pdf("b"));
         library.files.add("C:/In/c.pdf", &pdf("c"));
@@ -1917,7 +1973,7 @@ mod tests {
 
     #[test]
     fn a_failed_import_keeps_it_waiting_and_leaves_no_file() {
-        let mut library = Library::open(MemoryFiles::default());
+        let mut library = Library::open(MemoryFiles::default(), &FakePdf::default());
         library.files.add("C:/In/a.pdf", &pdf("a"));
         library
             .prepare_import(&paths(&["C:/In/a.pdf"]), &FakePdf::default(), &mut |_| {})
@@ -1939,7 +1995,7 @@ mod tests {
         files.add("C:/In/notes.txt", b"not a score");
         files.add("C:/In/Sub/b.pdf", &pdf("b"));
         files.add("C:/Single/c.pdf", &pdf("c"));
-        let mut library = Library::open(files);
+        let mut library = Library::open(files, &FakePdf::default());
         let mut seen = Vec::new();
         library
             .prepare_import(
@@ -1965,7 +2021,7 @@ mod tests {
 
     #[test]
     fn picked_files_are_reviewed_without_searching() {
-        let mut library = Library::open(MemoryFiles::default());
+        let mut library = Library::open(MemoryFiles::default(), &FakePdf::default());
         library.files.add("C:/In/a.pdf", &pdf("a"));
         let mut seen = Vec::new();
         library
@@ -1984,7 +2040,7 @@ mod tests {
 
     #[test]
     fn a_confirmed_import_reports_its_progress_over_the_selected_items() {
-        let mut library = Library::open(MemoryFiles::default());
+        let mut library = Library::open(MemoryFiles::default(), &FakePdf::default());
         library.files.add("C:/In/a.pdf", &pdf("a"));
         library.files.add("C:/In/b.pdf", &pdf("b"));
         library.files.add("C:/In/c.pdf", &pdf("c"));
@@ -2043,7 +2099,7 @@ mod tests {
     fn copies_are_removed_when_the_index_cannot_be_saved() {
         let mut files = NoIndex::default();
         files.0.add("C:/In/a.pdf", &pdf("a"));
-        let mut library = Library::open(files);
+        let mut library = Library::open(files, &FakePdf::default());
         library
             .prepare_import(&paths(&["C:/In/a.pdf"]), &FakePdf::default(), &mut |_| {})
             .unwrap();
@@ -2057,8 +2113,16 @@ mod tests {
 
     /// Reimports the scores with these titles, selected alone.
     fn reimport(library: &mut Library<MemoryFiles>, titles: &[&str]) -> Result<()> {
+        reimport_with(library, titles, &FakePdf::default())
+    }
+
+    fn reimport_with(
+        library: &mut Library<MemoryFiles>,
+        titles: &[&str],
+        pdf: &FakePdf,
+    ) -> Result<()> {
         select(library, titles);
-        library.reimport_selected(&mut |_| {})
+        library.reimport_selected(pdf, &mut |_| {})
     }
 
     #[test]
@@ -2069,13 +2133,25 @@ mod tests {
             .set_settings(layla, settings(Zoom::Percent(200)))
             .unwrap();
         library.files.add("C:/In/Layla.pdf", &pdf("layla v2"));
-        reimport(&mut library, &["Layla"]).unwrap();
+        let reader = FakePdf::default();
+        let copy = library.files().score_path(layla);
+        reader.set_pages(&copy, 4);
+        let third = Page::new(3).unwrap();
+        reader.set_first_page(copy, third, PageChars::default());
+        reimport_with(&mut library, &["Layla"], &reader).unwrap();
         assert_eq!(library.notice(), Some("“Layla” reimported"));
         assert_eq!(library.files().scores[&layla], pdf("layla v2"));
         let score = library.score(layla).unwrap();
         assert_eq!(score.fingerprint, Fingerprint::of(&pdf("layla v2")));
         assert_eq!(names(&score.tags), ["Blues", "Clapton"]);
-        assert_eq!(score.settings, settings(Zoom::Percent(200)));
+        let detected = Settings {
+            first_page_of_music: third,
+            ..settings(Zoom::Percent(200))
+        };
+        assert_eq!(
+            score.settings, detected,
+            "the First page of music found again"
+        );
         reimport(&mut library, &["Layla"]).unwrap();
         assert_eq!(library.notice(), Some("“Layla” is already up to date"));
         assert_eq!(selected_titles(&library), ["Layla"]);
@@ -2145,7 +2221,7 @@ mod tests {
         library.select_all();
         let mut steps = Vec::new();
         library
-            .reimport_selected(&mut |step| steps.push(step))
+            .reimport_selected(&FakePdf::default(), &mut |step| steps.push(step))
             .unwrap();
         assert_eq!(
             library.notice(),
@@ -2171,9 +2247,9 @@ mod tests {
             index: Some("{oops".into()),
             ..MemoryFiles::default()
         };
-        let mut library = Library::open(files);
+        let mut library = Library::open(files, &FakePdf::default());
         assert!(matches!(
-            library.reimport_selected(&mut |_| {}),
+            library.reimport_selected(&FakePdf::default(), &mut |_| {}),
             Err(LibraryError::ReadOnly(_))
         ));
     }
@@ -2209,13 +2285,13 @@ mod tests {
             files.add(file, &pdf(content));
             reader.set_pages(file, 1);
         }
-        reader.set_first_page("C:/In/a.pdf", header_page("Drop D"));
+        reader.set_first_page("C:/In/a.pdf", Page::FIRST, header_page("Drop D"));
         // b.pdf has no text; the reader cannot read c.pdf.
         reader.set_unreadable("C:/In/c.pdf", "damaged");
         files.add("C:/In/d.pdf", &pdf("d"));
-        reader.set_first_page("C:/In/d.pdf", header_page("Capo 2"));
+        reader.set_first_page("C:/In/d.pdf", Page::FIRST, header_page("Capo 2"));
         reader.set_pages("C:/In/d.pdf", 1);
-        let mut library = Library::open(files);
+        let mut library = Library::open(files, &FakePdf::default());
         library
             .prepare_import(&paths(&["C:/In"]), &reader, &mut |_| {})
             .unwrap();
@@ -2276,15 +2352,44 @@ mod tests {
     }
 
     #[test]
+    fn an_import_detects_the_first_page_of_music_of_each_score() {
+        let mut files = MemoryFiles::default();
+        let reader = FakePdf::default();
+        for (file, content) in [
+            ("C:/In/a.pdf", "a"),
+            ("C:/In/b.pdf", "b"),
+            ("C:/In/c.pdf", "c"),
+        ] {
+            files.add(file, &pdf(content));
+            reader.set_pages(file, 4);
+        }
+        let third = Page::new(3).unwrap();
+        reader.set_first_page("C:/In/a.pdf", third, header_page("Drop D"));
+        // b.pdf holds no music; the reader cannot read c.pdf.
+        reader.set_unreadable("C:/In/c.pdf", "damaged");
+        let mut library = Library::open(files, &FakePdf::default());
+        library
+            .prepare_import(&paths(&["C:/In"]), &reader, &mut |_| {})
+            .unwrap();
+        library.confirm_import(NOW, &mut |_| {}).unwrap();
+        let music: Vec<Page> = library
+            .scores()
+            .iter()
+            .map(|score| score.settings.first_page_of_music)
+            .collect();
+        assert_eq!(music, [third, Page::FIRST, Page::FIRST]);
+    }
+
+    #[test]
     fn an_import_can_use_the_titles_printed_in_the_score_headers() {
         let mut files = MemoryFiles::default();
         let reader = FakePdf::default();
         for (file, content) in [("C:/In/a.pdf", "a"), ("C:/In/b.pdf", "b")] {
             files.add(file, &pdf(content));
             reader.set_pages(file, 1);
-            reader.set_first_page(file, header_page("Drop D"));
+            reader.set_first_page(file, Page::FIRST, header_page("Drop D"));
         }
-        let mut library = Library::open(files);
+        let mut library = Library::open(files, &FakePdf::default());
         library
             .prepare_import(&paths(&["C:/In"]), &reader, &mut |_| {})
             .unwrap();

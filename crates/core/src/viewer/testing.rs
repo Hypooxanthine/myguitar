@@ -17,7 +17,7 @@ use super::{Image, Link, Page, PageSize, PageSizes, Pdf, PdfError, Region, Size}
 pub struct FakePdf {
     files: Mutex<HashMap<PathBuf, Result<PageSizes, PdfError>>>,
     links: Mutex<HashMap<PathBuf, Vec<Link>>>,
-    first_pages: Mutex<HashMap<PathBuf, PageChars>>,
+    first_pages: Mutex<HashMap<PathBuf, (Page, PageChars)>>,
 }
 
 impl FakePdf {
@@ -44,10 +44,11 @@ impl FakePdf {
         self.links.lock().unwrap().insert(file.into(), links);
     }
 
-    /// Gives `file` this first page of music; until then it is page 1,
-    /// without text.
-    pub fn set_first_page(&self, file: impl Into<PathBuf>, page: PageChars) {
-        self.first_pages.lock().unwrap().insert(file.into(), page);
+    /// Gives `file` this First page of music, with these characters; until
+    /// then it is page 1, without text.
+    pub fn set_first_page(&self, file: impl Into<PathBuf>, number: Page, page: PageChars) {
+        let first_pages = &mut self.first_pages.lock().unwrap();
+        first_pages.insert(file.into(), (number, page));
     }
 
     /// Makes `file` unreadable, for `reason`.
@@ -96,15 +97,16 @@ impl Pdf for FakePdf {
     }
 
     /// The page given, else page 1 without text.
-    fn first_page_of_music(&self, file: &Path) -> Result<PageChars, PdfError> {
+    fn first_page_of_music(&self, file: &Path) -> Result<(Page, PageChars), PdfError> {
         let first = self.page_sizes(file)?.all()[0];
         if let Some(page) = self.first_pages.lock().unwrap().get(file) {
             return Ok(page.clone());
         }
-        Ok(PageChars {
+        let chars = PageChars {
             width: first.width(),
             height: first.height(),
             chars: Vec::new(),
-        })
+        };
+        Ok((Page::FIRST, chars))
     }
 }

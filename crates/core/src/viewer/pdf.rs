@@ -25,10 +25,10 @@ pub trait Pdf {
     /// white.
     fn render_region(&self, file: &Path, page: Page, region: Region) -> Result<Image, PdfError>;
 
-    /// The characters of the first page of music of `file`, where its
+    /// The First page of music of `file` and its characters, where its
     /// Score header is read (ADR 0008): the first of its first three pages
     /// that holds music, else page 1. A PDF without text has none.
-    fn first_page_of_music(&self, file: &Path) -> Result<PageChars, PdfError>;
+    fn first_page_of_music(&self, file: &Path) -> Result<(Page, PageChars), PdfError>;
 }
 
 /// Why a PDF cannot be read or rendered.
@@ -73,7 +73,7 @@ impl Pdf for NullPdf {
         Err(PdfError::Unreadable(self.reason.clone()))
     }
 
-    fn first_page_of_music(&self, _: &Path) -> Result<PageChars, PdfError> {
+    fn first_page_of_music(&self, _: &Path) -> Result<(Page, PageChars), PdfError> {
         Err(PdfError::Unreadable(self.reason.clone()))
     }
 }
@@ -109,18 +109,25 @@ mod tests {
         pdf.set_sizes("a.pdf", &[(600.0, 800.0), (595.0, 842.0)]);
         assert_eq!(
             pdf.first_page_of_music(Path::new("a.pdf")),
-            Ok(PageChars {
-                width: 600.0,
-                height: 800.0,
-                chars: Vec::new()
-            })
+            Ok((
+                Page::FIRST,
+                PageChars {
+                    width: 600.0,
+                    height: 800.0,
+                    chars: Vec::new()
+                }
+            ))
         );
         assert!(pdf.first_page_of_music(Path::new("b.pdf")).is_err());
         let page = PageChars {
             width: 1.0,
             ..PageChars::default()
         };
-        pdf.set_first_page("a.pdf", page.clone());
-        assert_eq!(pdf.first_page_of_music(Path::new("a.pdf")), Ok(page));
+        let third = Page::new(3).unwrap();
+        pdf.set_first_page("a.pdf", third, page.clone());
+        assert_eq!(
+            pdf.first_page_of_music(Path::new("a.pdf")),
+            Ok((third, page))
+        );
     }
 }

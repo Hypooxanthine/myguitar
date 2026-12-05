@@ -240,18 +240,20 @@ impl Pdf for PdfiumReader {
         })
     }
 
-    fn first_page_of_music(&self, file: &Path) -> Result<PageChars, PdfError> {
+    fn first_page_of_music(&self, file: &Path) -> Result<(Page, PageChars), PdfError> {
         let document = self.open(file)?;
         let pages = document.pages();
         let mut first = None;
-        for index in 0..pages.len().min(3) {
+        for (number, index) in (1..).zip(0..pages.len().min(3)) {
             let page = chars_of(&pages.get(index).map_err(unreadable)?)?;
             if holds_music(&page.chars) {
-                return Ok(page);
+                return Ok((Page::new(number).expect("from page 1"), page));
             }
             first.get_or_insert(page);
         }
-        first.ok_or_else(|| PdfError::Unreadable("it has no page".to_owned()))
+        first
+            .map(|page| (Page::FIRST, page))
+            .ok_or_else(|| PdfError::Unreadable("it has no page".to_owned()))
     }
 }
 
@@ -626,7 +628,7 @@ mod tests {
                 Text("Ef", 100.0, 600.0, Font::Words),
             ]],
         );
-        let page = reader.first_page_of_music(&file).unwrap();
+        let (_, page) = reader.first_page_of_music(&file).unwrap();
         assert_eq!((page.width.round(), page.height.round()), (595.0, 842.0));
         // Without the space and line breaks PDFium adds between them.
         assert_eq!(text_of(&page), "AbCdEf");
@@ -650,7 +652,8 @@ mod tests {
         let cover = Text("Made Up Title", 100.0, 500.0, Font::Words);
         let music = Text("q e q h w", 100.0, 500.0, Font::Notes);
         let file = written(&reader, "cover", &[&[cover], &[], &[music]]);
-        let page = reader.first_page_of_music(&file).unwrap();
+        let (number, page) = reader.first_page_of_music(&file).unwrap();
+        assert_eq!(number.number(), 3);
         assert_eq!(text_of(&page), "q e q h w");
     }
 
@@ -660,7 +663,8 @@ mod tests {
         let words = Text("Made Up Title", 100.0, 500.0, Font::Words);
         let music = Text("q e q h w", 100.0, 500.0, Font::Notes);
         let file = written(&reader, "no-music", &[&[words], &[], &[], &[music]]);
-        let page = reader.first_page_of_music(&file).unwrap();
+        let (number, page) = reader.first_page_of_music(&file).unwrap();
+        assert_eq!(number, Page::FIRST);
         assert_eq!(text_of(&page), "Made Up Title");
     }
 
@@ -668,7 +672,7 @@ mod tests {
     fn a_pdf_without_text_has_no_characters() {
         let reader = reader();
         let file = sample(&reader, "no-text", 2);
-        let page = reader.first_page_of_music(&file).unwrap();
+        let (_, page) = reader.first_page_of_music(&file).unwrap();
         assert_eq!(page.chars, []);
         let folder = file.with_file_name("");
         let error = reader

@@ -93,11 +93,12 @@ impl Viewer {
         }
     }
 
-    /// Reads the Open score's PDF again, after a Reimport: the page stays
-    /// within the new pages.
-    pub fn refresh(&mut self, contents: Contents) {
+    /// Reads the Open score's PDF again, after a Reimport, with its new
+    /// settings: the page stays within the new pages and Spreads.
+    pub fn refresh(&mut self, contents: Contents, settings: Settings) {
         if let Some(open) = &mut self.open {
             open.contents = contents;
+            open.settings = settings;
             self.turn(|page, _| page.into());
         }
     }
@@ -307,19 +308,31 @@ mod tests {
         let mut viewer = Viewer::default();
         viewer.open(LAYLA, pages(7), one_page());
         viewer.last();
-        viewer.refresh(pages(4));
+        viewer.refresh(pages(4), one_page());
         assert_eq!(shown(&viewer), Some((LAYLA, 4)));
-        viewer.refresh(Contents::Unreadable("damaged".into()));
+        viewer.refresh(Contents::Unreadable("damaged".into()), one_page());
         let open = viewer.open_score().unwrap();
         assert_eq!(open.contents, Contents::Unreadable("damaged".into()));
-        viewer.refresh(pages(9));
+        viewer.refresh(pages(9), one_page());
         assert_eq!(shown(&viewer), Some((LAYLA, 4)));
+    }
+
+    #[test]
+    fn a_reimport_brings_the_new_settings() {
+        let mut viewer = Viewer::default();
+        viewer.open(LAYLA, pages(7), one_page());
+        viewer.last();
+        viewer.refresh(pages(7), spread(2, 3));
+        assert_eq!(viewer.open_score().unwrap().settings, spread(2, 3));
+        assert_eq!(shown(&viewer), Some((LAYLA, 7)), "the Spread of 7 alone");
+        viewer.previous();
+        assert_eq!(shown(&viewer), Some((LAYLA, 5)));
     }
 
     #[test]
     fn refreshing_without_an_open_score_opens_nothing() {
         let mut viewer = Viewer::default();
-        viewer.refresh(pages(4));
+        viewer.refresh(pages(4), one_page());
         assert_eq!(viewer.open_score(), None);
     }
 
