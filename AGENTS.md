@@ -10,7 +10,7 @@
 - Done: the metronome.
 - In progress: the score library (import, tags, filter). Scores stay opaque PDFs: no conversion to an internal format (see `docs/adr/0004-library-owns-copies-of-scores.md`).
 - Done: the score viewer inside myguitar, page by page (issue #1, `docs/adr/0005-scores-rendered-by-pdfium-in-the-backend.md`).
-- In progress: zoom and scrolling in the viewer (issue #7).
+- Done: in the viewer, zoom, Two pages, Page by page or continuous scrolling, Links within a Score (issues #7, #13, #14), and the History of Tools and Scores (issue #12).
 - Later: PDF sheet compaction, image to PDF conversion, microphone listening. Do not implement any of these yet.
 
 ## Technical
