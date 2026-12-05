@@ -7,11 +7,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
+use myguitar_core::history::History;
 use myguitar_core::library::{Files, Library, Progress, ScoreId};
 use myguitar_core::metronome::{
     BeatUnit, InvalidSetting, Metronome, Player, Subdivision, Tempo, TimeSignature, Volume,
 };
-use myguitar_core::viewer::{Pdf, Viewer, Zoom};
+use myguitar_core::viewer::{Page, Pdf, Viewer, Zoom};
 use serde::{Deserialize, Serialize};
 
 use crate::library::{self, Desktop, LibraryAction, LibraryFailure, LibraryView};
@@ -58,6 +59,14 @@ impl Default for Layout {
     }
 }
 
+/// A step of the History: a Tool, and for the Viewer where it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Step {
+    tool: ToolId,
+    /// The Open score and its page, in the Viewer only.
+    spot: Option<(ScoreId, Page)>,
+}
+
 /// The window title: the application name, then the open tool and the
 /// Score it shows, if any.
 pub fn window_title(tool: Option<ToolId>, score: Option<&str>) -> String {
@@ -82,6 +91,10 @@ pub enum Action {
         tool: ToolId,
     },
     TogglePanel,
+    /// Shows the step before the present one in the History, if any.
+    Back,
+    /// Shows the step left by Back, if any.
+    Forward,
     /// Starts or stops the metronome.
     Toggle,
     /// Adds `delta` BPM, staying within bounds.
@@ -180,6 +193,8 @@ pub struct Backend<P, F> {
     /// Shared with the page renderer, which runs outside the backend.
     pdf: Arc<dyn Pdf + Send + Sync>,
     layout: Layout,
+    /// What was shown during this run: it is never saved.
+    history: History<Step>,
     audio_error: Option<String>,
     /// The title last given to the window, to change it only when needed.
     shown_title: Option<String>,
@@ -199,15 +214,20 @@ impl<P: Player, F: Files> Backend<P, F> {
         if let Some((id, page)) = saved.open_score {
             viewer::restore(&mut viewer, &library.library, pdf.as_ref(), id, page);
         }
-        Self {
+        let mut backend = Self {
             metronome: Metronome::new(saved.settings, player),
             library,
             viewer,
             pdf,
             layout: saved.layout,
+            history: History::default(),
             audio_error,
             shown_title: None,
+        };
+        if let Some(start) = backend.step() {
+            backend.history = History::starting_at(start);
         }
+        backend
     }
 
     pub fn metronome(&self) -> &Metronome<P> {
@@ -245,10 +265,13 @@ impl<P: Player, F: Files> Backend<P, F> {
         match action {
             Action::Refresh => {}
             Action::ChooseTool { tool } => {
-                self.layout.tool = Some(tool);
-                self.layout.panel_open = false;
+                let now = self.step();
+                self.show_tool(tool);
+                self.visited(now);
             }
             Action::TogglePanel => self.layout.panel_open = !self.layout.panel_open,
+            Action::Back => self.walk(true)?,
+            Action::Forward => self.walk(false)?,
             Action::Toggle => metronome.toggle(),
             Action::Nudge { delta } => metronome.change_tempo(delta),
             Action::SetTempo { bpm } => metronome.set_tempo(Tempo::new(bpm)?),
@@ -288,9 +311,70 @@ impl<P: Player, F: Files> Backend<P, F> {
         let contents = viewer::contents(library, self.pdf.as_ref(), id);
         library.opened(id, library::unix_now())?;
         let zoom = library.score(id)?.zoom;
+        let now = self.step();
         self.viewer.open(id, contents, zoom);
-        self.layout.tool = Some(ToolId::Viewer);
+        self.show_tool(ToolId::Viewer);
+        self.visited(now);
+        Ok(())
+    }
+
+    fn show_tool(&mut self, tool: ToolId) {
+        self.layout.tool = Some(tool);
         self.layout.panel_open = false;
+    }
+
+    /// The present step of the History, if a Tool is shown.
+    fn step(&self) -> Option<Step> {
+        let tool = self.layout.tool?;
+        let spot = (tool == ToolId::Viewer)
+            .then(|| self.viewer.open_score().map(|open| (open.id, open.page)))
+            .flatten();
+        Some(Step { tool, spot })
+    }
+
+    /// Adds what is now shown to the History, after `before`.
+    fn visited(&mut self, before: Option<Step>) {
+        if let Some(next) = self.step() {
+            self.history.visit(before, next);
+        }
+    }
+
+    /// Moves `back` or forward through the History, skipping the steps
+    /// whose Score has left the Library, and shows the step reached.
+    fn walk(&mut self, back: bool) -> Result<(), LibraryFailure> {
+        let Some(now) = self.step() else {
+            return Ok(());
+        };
+        let library = &self.library.library;
+        let usable = |step: &Step| step.spot.is_none_or(|(id, _)| library.score(id).is_ok());
+        let reached = if back {
+            self.history.back(now, usable)
+        } else {
+            self.history.forward(now, usable)
+        };
+        let Some(&step) = reached else {
+            return Ok(());
+        };
+        if let Some((id, page)) = step.spot {
+            self.show_spot(id, page)?;
+        }
+        self.show_tool(step.tool);
+        Ok(())
+    }
+
+    /// Shows a Score of the Library at `page` in the Viewer. Another Score
+    /// than the Open score is recorded as opened.
+    fn show_spot(&mut self, id: ScoreId, page: Page) -> Result<(), LibraryFailure> {
+        let library = &mut self.library.library;
+        let contents = match self.viewer.open_score() {
+            Some(open) if open.id == id => open.contents.clone(),
+            _ => {
+                library.opened(id, library::unix_now())?;
+                viewer::contents(library, self.pdf.as_ref(), id)
+            }
+        };
+        let zoom = library.score(id)?.zoom;
+        self.viewer.restore(id, page, contents, zoom);
         Ok(())
     }
 
@@ -419,6 +503,8 @@ pub(crate) mod tests {
                 },
             ),
             (json!({ "type": "togglePanel" }), Action::TogglePanel),
+            (json!({ "type": "back" }), Action::Back),
+            (json!({ "type": "forward" }), Action::Forward),
             (json!({ "type": "toggle" }), Action::Toggle),
             (
                 json!({ "type": "nudge", "delta": -5 }),
@@ -640,6 +726,120 @@ pub(crate) mod tests {
         assert!(!view.panel_shown);
         assert_eq!(backend.layout().tool, Some(ToolId::Metronome));
         assert!(!backend.layout().panel_open);
+    }
+
+    fn choose(backend: &mut TestBackend, tool: ToolId) -> View {
+        send(backend, Action::ChooseTool { tool })
+    }
+
+    /// The Tool shown after each action, as `ToolId::name` spells it.
+    fn tools_after(backend: &mut TestBackend, actions: &[Action]) -> Vec<&'static str> {
+        let tool = |view: View| view.tool.map_or("none", ToolId::name);
+        actions
+            .iter()
+            .map(|action| tool(send(backend, action.clone())))
+            .collect()
+    }
+
+    #[test]
+    fn back_and_forward_walk_the_tools_shown() {
+        let mut backend = backend();
+        choose(&mut backend, ToolId::Library);
+        choose(&mut backend, ToolId::Viewer);
+        use Action::{Back, Forward};
+        assert_eq!(
+            tools_after(&mut backend, &[Back, Back, Back, Forward, Forward, Forward]),
+            [
+                "Library",
+                "Metronome",
+                "Metronome",
+                "Library",
+                "Viewer",
+                "Viewer"
+            ]
+        );
+    }
+
+    #[test]
+    fn choosing_the_tool_shown_adds_no_step() {
+        let mut backend = backend();
+        choose(&mut backend, ToolId::Library);
+        choose(&mut backend, ToolId::Library);
+        use Action::Back;
+        assert_eq!(
+            tools_after(&mut backend, &[Back, Back]),
+            ["Metronome", "Metronome"]
+        );
+    }
+
+    #[test]
+    fn choosing_a_tool_after_back_forgets_the_later_steps() {
+        let mut backend = backend();
+        choose(&mut backend, ToolId::Library);
+        send(&mut backend, Action::Back);
+        choose(&mut backend, ToolId::Viewer);
+        use Action::{Back, Forward};
+        assert_eq!(
+            tools_after(&mut backend, &[Forward, Back, Forward]),
+            ["Viewer", "Metronome", "Viewer"]
+        );
+    }
+
+    #[test]
+    fn the_welcome_screen_is_no_step() {
+        let mut backend = backend_with(Layout::default());
+        assert_eq!(tools_after(&mut backend, &[Action::Back]), ["none"]);
+        choose(&mut backend, ToolId::Library);
+        use Action::{Back, Forward};
+        assert_eq!(
+            tools_after(&mut backend, &[Back, Forward]),
+            ["Library", "Library"]
+        );
+    }
+
+    #[test]
+    fn back_hides_the_panel_as_choosing_a_tool_does() {
+        let mut backend = backend();
+        choose(&mut backend, ToolId::Library);
+        send(&mut backend, Action::TogglePanel);
+        let view = send(&mut backend, Action::Back);
+        assert_eq!(view.tool, Some(ToolId::Metronome));
+        assert!(!view.panel_shown);
+    }
+
+    #[test]
+    fn the_metronome_keeps_playing_through_the_history() {
+        let mut backend = backend();
+        send(&mut backend, Action::Toggle);
+        choose(&mut backend, ToolId::Library);
+        let view = send(&mut backend, Action::Back);
+        assert!(view.metronome.running);
+    }
+
+    #[test]
+    fn back_to_another_score_records_it_as_opened() {
+        let mut backend = backend();
+        send(&mut backend, Action::OpenScore { id: 2 });
+        choose(&mut backend, ToolId::Library);
+        send(&mut backend, Action::OpenScore { id: 1 });
+        let library = &mut backend.library.library;
+        library.opened(ScoreId(2), 0).unwrap();
+        send(&mut backend, Action::Back);
+        send(&mut backend, Action::Back);
+        let last_opened = |backend: &TestBackend, id| {
+            backend
+                .library
+                .library
+                .score(ScoreId(id))
+                .unwrap()
+                .last_opened
+        };
+        assert_ne!(last_opened(&backend, 2), Some(0));
+        send(&mut backend, Action::Back);
+        let library = &mut backend.library.library;
+        library.opened(ScoreId(2), 0).unwrap();
+        send(&mut backend, Action::Forward);
+        assert_eq!(last_opened(&backend, 2), Some(0), "it is the Open score");
     }
 
     #[test]

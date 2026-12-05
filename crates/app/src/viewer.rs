@@ -422,6 +422,78 @@ mod tests {
         assert_eq!(view_zoom(&backend.view()), json!("fullWidth"));
     }
 
+    /// The Score the Viewer shows and its page, if the Viewer is shown.
+    fn spot(view: &View) -> Option<(u64, u16)> {
+        let score = view.viewer.as_ref()?.score.as_ref()?;
+        Some((score.id, score.page))
+    }
+
+    #[test]
+    fn back_shows_the_scores_opened_before_at_their_page() {
+        let (mut backend, _) = backend();
+        send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        send(&mut backend, json!({ "type": "nextPage" }));
+        send(&mut backend, json!({ "type": "nextPage" }));
+        send(
+            &mut backend,
+            json!({ "type": "chooseTool", "tool": "library" }),
+        );
+        send(&mut backend, json!({ "type": "openScore", "id": 2 }));
+        let walked: Vec<_> = ["back", "back", "forward", "forward"]
+            .into_iter()
+            .map(|action| spot(&send(&mut backend, json!({ "type": action }))))
+            .collect();
+        assert_eq!(walked, [None, Some((1, 3)), None, Some((2, 1))]);
+        send(&mut backend, json!({ "type": "back" }));
+        send(&mut backend, json!({ "type": "back" }));
+        assert_eq!(
+            backend.saved().open_score,
+            Some((ScoreId(1), Page::new(3).unwrap())),
+            "the Open score again"
+        );
+    }
+
+    #[test]
+    fn back_skips_the_scores_gone_from_the_library() {
+        let (mut backend, _) = backend();
+        send(&mut backend, json!({ "type": "openScore", "id": 2 }));
+        send(
+            &mut backend,
+            json!({ "type": "chooseTool", "tool": "library" }),
+        );
+        send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        send(
+            &mut backend,
+            json!({ "type": "chooseTool", "tool": "library" }),
+        );
+        send(
+            &mut backend,
+            json!({ "type": "select", "id": 2, "mode": "replace" }),
+        );
+        send(&mut backend, json!({ "type": "deleteSelected" }));
+        let walked: Vec<_> = ["back", "back", "back", "back", "forward", "forward"]
+            .into_iter()
+            .map(|action| {
+                let view = send(&mut backend, json!({ "type": action }));
+                (view.tool.map(ToolId::name), spot(&view))
+            })
+            .collect();
+        let library = (Some("Library"), None);
+        let layla = (Some("Viewer"), Some((1, 1)));
+        assert_eq!(walked, [layla, library, library, library, library, layla]);
+    }
+
+    #[test]
+    fn the_viewer_restored_at_launch_is_the_first_step() {
+        let (mut backend, _) = backend_from(saved_viewer(1, 5));
+        send(
+            &mut backend,
+            json!({ "type": "chooseTool", "tool": "library" }),
+        );
+        let view = send(&mut backend, json!({ "type": "back" }));
+        assert_eq!(spot(&view), Some((1, 5)));
+    }
+
     #[test]
     fn the_pdf_of_a_score_is_found_for_its_pages() {
         let (backend, _) = backend();
