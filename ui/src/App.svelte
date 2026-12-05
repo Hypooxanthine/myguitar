@@ -46,9 +46,12 @@
       reporting = true;
       task = { progress, shown: late };
     };
+    // Cleared as an action starts, not as it ends: an action started
+    // earlier, such as the selection of a double click, may end after
+    // this one failed, and must not hide why.
+    failure = null;
     try {
       view = await send(action, report);
-      failure = null;
     } catch (error) {
       failure = String(error);
     } finally {

@@ -9,7 +9,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import App from "./App.svelte";
-import type { View } from "./backend";
+import type { Action, View } from "./backend";
 import {
   fakeBackend,
   fakePlatform,
@@ -117,6 +117,29 @@ test("shows why an action failed, until one succeeds", async () => {
   await waitFor(() =>
     expect(screen.queryByRole("alert")).not.toBeInTheDocument(),
   );
+});
+
+test("an action started before a failure never hides it", async () => {
+  // A double click selects twice, then opens: the opening fails before
+  // the selections reply.
+  const shown = view({ tool: "library", library: libraryView() });
+  let release = () => {};
+  const late = new Promise<void>((resolve) => (release = resolve));
+  const send = vi.fn(async (action: Action) => {
+    if (action.type === "select") await late;
+    if (action.type === "openScore") throw new Error("Layla is missing");
+    return shown;
+  });
+  render(App, { send, platform: fakePlatform().platform });
+  const user = userEvent.setup();
+  await user.dblClick(await screen.findByRole("option", { name: "Layla" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Layla is missing",
+  );
+  release();
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(4));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(screen.getByRole("alert")).toHaveTextContent("Layla is missing");
 });
 
 test("the library is a tool of its own", async () => {
