@@ -1,4 +1,4 @@
-// The keyboard shortcuts of the metronome and the viewer.
+// The keyboard shortcuts of the metronome, the viewer and the History.
 
 /** What a shortcut does: the same action as its button. */
 export type Command =
@@ -96,4 +96,32 @@ export function ownsKey(target: EventTarget | null, key: string): boolean {
     return target.type !== "range" || ARROWS.has(key);
   }
   return false;
+}
+
+/** What a History shortcut does: Back or Forward. */
+export type WalkCommand = { type: "back" | "forward" };
+
+const WALK_KEYS = new Map<string, WalkCommand["type"]>([
+  ["ArrowLeft", "back"],
+  ["ArrowRight", "forward"],
+]);
+
+/** The History command of a key press, if it is a shortcut: Alt and an
+ * arrow, as in a web browser, or a keyboard's own Back and Forward keys. */
+export function walkShortcut(event: Keys): WalkCommand | null {
+  if (event.key === "BrowserBack") return { type: "back" };
+  if (event.key === "BrowserForward") return { type: "forward" };
+  if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+    return null;
+  }
+  const type = WALK_KEYS.get(event.key);
+  return type ? { type } : null;
+}
+
+/** The History command of a mouse button, if it is the back (3) or the
+ * forward (4) side button. */
+export function walkButton(button: number): WalkCommand | null {
+  if (button === 3) return { type: "back" };
+  if (button === 4) return { type: "forward" };
+  return null;
 }

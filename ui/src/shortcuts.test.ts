@@ -4,6 +4,8 @@ import {
   ownsKey,
   pageShortcut,
   shortcut,
+  walkButton,
+  walkShortcut,
   zoomShortcut,
 } from "./shortcuts";
 
@@ -155,5 +157,37 @@ describe("zoomShortcut", () => {
     expect(ctrl("+", "Equal", { altKey: true })).toBeNull();
     expect(ctrl("-", "Minus", { metaKey: true })).toBeNull();
     expect(ctrl("1", "Digit1")).toBeNull();
+  });
+});
+
+describe("walkShortcut", () => {
+  test.each([
+    ["ArrowLeft", { altKey: true }, "back"],
+    ["ArrowRight", { altKey: true }, "forward"],
+    ["BrowserBack", {}, "back"],
+    ["BrowserForward", {}, "forward"],
+  ])("%s with %o walks %s", (key, modifiers, type) => {
+    expect(walkShortcut(keys(key, modifiers))).toEqual({ type });
+  });
+
+  test.each([
+    ["ArrowLeft", {}],
+    ["ArrowUp", { altKey: true }],
+    ["ArrowLeft", { altKey: true, ctrlKey: true }],
+    ["ArrowLeft", { altKey: true, shiftKey: true }],
+    ["ArrowRight", { altKey: true, metaKey: true }],
+  ])("%s with %o is no shortcut", (key, modifiers) => {
+    expect(walkShortcut(keys(key, modifiers))).toBeNull();
+  });
+});
+
+describe("walkButton", () => {
+  test("the side buttons walk back and forward", () => {
+    expect(walkButton(3)).toEqual({ type: "back" });
+    expect(walkButton(4)).toEqual({ type: "forward" });
+  });
+
+  test("the other buttons do not walk", () => {
+    for (const button of [0, 1, 2]) expect(walkButton(button)).toBeNull();
   });
 });

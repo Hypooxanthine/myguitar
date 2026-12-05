@@ -15,6 +15,8 @@ export type Action =
   | { type: "refresh" }
   | { type: "chooseTool"; tool: ToolId }
   | { type: "togglePanel" }
+  | { type: "back" }
+  | { type: "forward" }
   | { type: "toggle" }
   | { type: "nudge"; delta: number }
   | { type: "setTempo"; bpm: number }

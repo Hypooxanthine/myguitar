@@ -1,5 +1,11 @@
 // Drives the application shell: tools panel, errors and refreshing.
-import { render, screen, waitFor, within } from "@testing-library/svelte";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import App from "./App.svelte";
@@ -255,5 +261,59 @@ test("the beat stops refreshing while an import is under way", async () => {
   const sent = backend.send.mock.calls.length;
   await wait(100);
   expect(backend.send.mock.calls.length).toBe(sent);
+  finish();
+});
+
+/** The actions sent after the first refresh. */
+const walked = (backend: ReturnType<typeof fakeBackend>) =>
+  backend.actions().slice(1);
+
+test("Alt and the arrows walk the History", async () => {
+  const { backend, user } = await setup(view());
+  await user.keyboard("{Alt>}{ArrowLeft}{ArrowRight}{/Alt}");
+  expect(walked(backend)).toEqual([{ type: "back" }, { type: "forward" }]);
+});
+
+test("the mouse's side buttons walk the History, never the WebView's", async () => {
+  const { backend } = await setup(view());
+  for (const button of [3, 4]) {
+    expect(await fireEvent.pointerDown(document.body, { button })).toBe(false);
+    expect(await fireEvent.mouseUp(document.body, { button })).toBe(false);
+  }
+  expect(await fireEvent.mouseUp(document.body, { button: 0 })).toBe(true);
+  expect(walked(backend)).toEqual([{ type: "back" }, { type: "forward" }]);
+});
+
+test("without a tool, there is no History to walk", async () => {
+  const { backend, user } = await setup(view({ tool: null }));
+  await user.keyboard("{Alt>}{ArrowLeft}{/Alt}");
+  await fireEvent.pointerDown(document.body, { button: 3 });
+  expect(walked(backend)).toEqual([]);
+});
+
+test("a menu or a dialog keeps the History from walking", async () => {
+  const { backend, user } = await setup(
+    view({ tool: "library", library: libraryView() }),
+  );
+  const layla = screen.getByRole("option", { name: "Layla" });
+  await fireEvent.contextMenu(layla);
+  expect(screen.getByRole("menu")).toBeInTheDocument();
+  await user.keyboard("{Alt>}{ArrowLeft}{/Alt}");
+  await user.keyboard("{Escape}");
+  layla.focus();
+  await user.keyboard("{F2}");
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  await user.keyboard("{Alt>}{ArrowLeft}{/Alt}");
+  await fireEvent.pointerDown(document.body, { button: 3 });
+  expect(walked(backend)).not.toContainEqual({ type: "back" });
+});
+
+test("the progress keeps the History from walking", async () => {
+  const { backend, finish, user } = await slowImport([]);
+  backend.progress = [{ type: "importing", done: 1, total: 2 }];
+  await user.click(screen.getByRole("button", { name: "Hide tools" }));
+  await screen.findByRole("dialog", { name: "Importing scores" });
+  await fireEvent.pointerDown(document.body, { button: 4 });
+  expect(backend.actions()).not.toContainEqual({ type: "forward" });
   finish();
 });

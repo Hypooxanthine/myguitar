@@ -6,6 +6,7 @@
   import Viewer from "./Viewer.svelte";
   import type { Action, Progress, Send, ToolId, View } from "./backend";
   import type { Platform } from "./platform";
+  import { type WalkCommand, walkButton, walkShortcut } from "./shortcuts";
 
   /** How often the beat indicator refreshes while playing. */
   const REFRESH_MS = 15;
@@ -52,6 +53,30 @@
 
   act({ type: "refresh" });
 
+  /** Walks the History, unless a dialog, a menu or a long action holds
+   * the window. The WebView never walks its own history. */
+  function walk(command: WalkCommand, event: Event) {
+    event.preventDefault();
+    const held = document.querySelector('[aria-modal="true"], [role="menu"]');
+    if (view?.tool && !busy && !held) act(command);
+  }
+
+  function onkeydown(event: KeyboardEvent) {
+    const command = walkShortcut(event);
+    if (command) walk(command, event);
+  }
+
+  /** Before a menu closes on the press, which must not walk then. */
+  function onpointerdowncapture(event: PointerEvent) {
+    const command = walkButton(event.button);
+    if (command) walk(command, event);
+  }
+
+  /** The WebView walks its own history when a side button is released. */
+  function onmouseup(event: MouseEvent) {
+    if (walkButton(event.button)) event.preventDefault();
+  }
+
   $effect(() => {
     // While an import holds the backend, refreshing would only pile up.
     if (!running || busy) return;
@@ -59,6 +84,8 @@
     return () => clearInterval(timer);
   });
 </script>
+
+<svelte:window {onkeydown} {onpointerdowncapture} {onmouseup} />
 
 {#snippet panelToggle(shown: boolean)}
   {@const label = shown ? "Hide tools" : "Show tools"}
