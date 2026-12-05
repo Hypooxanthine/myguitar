@@ -3,7 +3,7 @@
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use super::{PagesShown, Zoom};
+use super::{Page, PageSizes, PagesPerSpread, Spreads, Zoom};
 
 /// How the Viewer moves from one page to the next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -35,13 +35,30 @@ pub struct Settings {
         skip_serializing_if = "is_default",
         deserialize_with = "or_default"
     )]
-    pub pages_shown: PagesShown,
+    pub pages_per_spread: PagesPerSpread,
+    #[serde(
+        default,
+        skip_serializing_if = "is_default",
+        deserialize_with = "or_default"
+    )]
+    pub first_page_of_music: Page,
     #[serde(
         default,
         skip_serializing_if = "is_default",
         deserialize_with = "or_default"
     )]
     pub scrolling: Scrolling,
+}
+
+impl Settings {
+    /// The Spreads of a Score of these `sizes`: a First page of music past
+    /// the last page counts as the last page.
+    pub fn spreads(&self, sizes: &PageSizes) -> Spreads {
+        Spreads {
+            per: self.pages_per_spread,
+            music: self.first_page_of_music.min(sizes.last()),
+        }
+    }
 }
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
@@ -62,7 +79,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::viewer::{LeftPages, PageCount};
+    use std::num::NonZeroU16;
 
     #[test]
     fn default_settings_write_nothing() {
@@ -80,10 +97,8 @@ mod tests {
     fn settings_read_back_as_written() {
         let settings = Settings {
             zoom: Zoom::FullWidth,
-            pages_shown: PagesShown {
-                count: PageCount::Two,
-                left: LeftPages::Even,
-            },
+            pages_per_spread: PagesPerSpread::new(3).unwrap(),
+            first_page_of_music: Page::new(2).unwrap(),
             scrolling: Scrolling::Horizontal,
         };
         let value = serde_json::to_value(settings).unwrap();
@@ -91,7 +106,8 @@ mod tests {
             value,
             json!({
                 "zoom": "fullWidth",
-                "pagesShown": { "count": "two", "left": "even" },
+                "pagesPerSpread": 3,
+                "firstPageOfMusic": 2,
                 "scrolling": "horizontal"
             })
         );
@@ -102,10 +118,23 @@ mod tests {
     fn a_corrupt_value_reads_as_the_default() {
         let read: Settings = serde_json::from_value(json!({
             "zoom": "huge",
-            "pagesShown": { "count": 2 },
+            "pagesPerSpread": 5,
+            "firstPageOfMusic": 0,
             "scrolling": "diagonal"
         }))
         .unwrap();
         assert_eq!(read, Settings::default());
+    }
+
+    #[test]
+    fn a_first_page_of_music_past_the_last_page_counts_as_the_last() {
+        let settings = Settings {
+            first_page_of_music: Page::new(9).unwrap(),
+            ..Settings::default()
+        };
+        let sizes = |count| PageSizes::a4(NonZeroU16::new(count).unwrap());
+        assert_eq!(settings.spreads(&sizes(4)).music, Page::new(4).unwrap());
+        assert_eq!(settings.spreads(&sizes(12)).music, Page::new(9).unwrap());
+        assert_eq!(settings.spreads(&sizes(12)).per, PagesPerSpread::default());
     }
 }

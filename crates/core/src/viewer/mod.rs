@@ -21,6 +21,6 @@ pub use pdf::{Image, NullPdf, Pdf, PdfError};
 pub use place::{InvalidPlace, Place};
 pub use settings::{Scrolling, Settings};
 pub use size::{InvalidPageCount, InvalidPageSize, PageSize, PageSizes};
-pub use spread::{LeftPages, PageCount, PagesShown};
+pub use spread::{InvalidPagesPerSpread, PagesPerSpread, Spreads};
 pub use state::{Contents, OpenScore, Viewer};
 pub use zoom::{InvalidZoom, Zoom};

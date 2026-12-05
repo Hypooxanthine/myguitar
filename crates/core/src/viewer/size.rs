@@ -83,6 +83,11 @@ impl PageSizes {
         NonZeroU16::new(count).expect("checked by new")
     }
 
+    /// The last page.
+    pub fn last(&self) -> super::Page {
+        super::Page::new(self.count().get()).expect("a count is from 1")
+    }
+
     pub fn all(&self) -> &[PageSize] {
         &self.0
     }

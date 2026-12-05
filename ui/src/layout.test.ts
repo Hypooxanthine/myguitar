@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
-import type { PagesShown } from "./backend";
 import {
   type PageSize,
   type Scene,
+  type Spreads,
   SHEET_GAP,
   SPREAD_GAP,
   firstOf,
@@ -23,14 +23,14 @@ const SIZES: PageSize[] = [
   [600, 400],
 ];
 const AREA = { width: 800, height: 600 };
-const ONE: PagesShown = { count: "one", left: "odd" };
-const ODD: PagesShown = { count: "two", left: "odd" };
-const EVEN: PagesShown = { count: "two", left: "even" };
+const ONE: Spreads = { per: 1, music: 1 };
+const ODD: Spreads = { per: 2, music: 1 };
+const EVEN: Spreads = { per: 2, music: 2 };
 
 function scene(changes: Partial<Scene> = {}): Scene {
   return {
     sizes: SIZES,
-    shown: ONE,
+    spreads: ONE,
     zoom: "wholePage",
     scrolling: "pageByPage",
     area: AREA,
@@ -86,8 +86,8 @@ test("Full width falls where the page's proportions put it", () => {
 });
 
 test("Spreads pair the pages as the backend does", () => {
-  const firsts = (shown: PagesShown) =>
-    [1, 2, 3, 4, 5, 6].map((page) => firstOf(page, shown));
+  const firsts = (spreads: Spreads) =>
+    [1, 2, 3, 4, 5, 6].map((page) => firstOf(page, spreads));
   expect(firsts(ONE)).toEqual([1, 2, 3, 4, 5, 6]);
   expect(firsts(ODD)).toEqual([1, 1, 3, 3, 5, 5]);
   expect(firsts(EVEN)).toEqual([1, 2, 2, 4, 4, 6]);
@@ -98,9 +98,20 @@ test("Spreads pair the pages as the backend does", () => {
   expect(pagesOf(2, 3, ODD)).toEqual([1, 2]);
 });
 
+test("the First page of music starts a Spread, the Cover pages grouped back", () => {
+  const firsts = (spreads: Spreads) =>
+    [1, 2, 3, 4, 5, 6, 7].map((page) => firstOf(page, spreads));
+  expect(firsts({ per: 3, music: 3 })).toEqual([1, 1, 3, 3, 3, 6, 6]);
+  expect(firsts({ per: 4, music: 2 })).toEqual([1, 2, 2, 2, 2, 6, 6]);
+  expect(slotsOf(1, 7, { per: 4, music: 2 })).toEqual([null, null, null, 1]);
+  expect(slotsOf(1, 7, { per: 3, music: 3 })).toEqual([null, 1, 2]);
+  expect(slotsOf(6, 7, { per: 3, music: 3 })).toEqual([6, 7, null]);
+  expect(firstsOf(7, { per: 3, music: 3 })).toEqual([1, 3, 6]);
+});
+
 test("the two pages of a Spread share one scale, top-aligned", () => {
   const area = { width: 1000 + SPREAD_GAP, height: 600 };
-  const { content, sheets } = layOut(scene({ shown: EVEN, area }), 3);
+  const { content, sheets } = layOut(scene({ spreads: EVEN, area }), 3);
   expect(content).toEqual(area);
   const [sheet] = sheets;
   expect(sheet.first).toBe(2);
@@ -117,14 +128,14 @@ test("the two pages of a Spread share one scale, top-aligned", () => {
       box: { left: 400 + SPREAD_GAP, top: 0, width: 600, height: 400 },
     },
   ]);
-  expect(percentOf(scene({ shown: EVEN, area, zoom: "fullWidth" }), 2)).toBe(
+  expect(percentOf(scene({ spreads: EVEN, area, zoom: "fullWidth" }), 2)).toBe(
     100,
   );
 });
 
 test("a page without its partner keeps its side, the other half empty", () => {
   const area = { width: 800 + SPREAD_GAP, height: 600 };
-  const [first] = layOut(scene({ shown: EVEN, area }), 1).sheets;
+  const [first] = layOut(scene({ spreads: EVEN, area }), 1).sheets;
   expect(first.box.width).toBe(area.width);
   expect(first.pages).toEqual([
     {
@@ -133,7 +144,7 @@ test("a page without its partner keeps its side, the other half empty", () => {
     },
   ]);
   const sizes: PageSize[] = SIZES.slice(0, 1);
-  const [alone] = layOut(scene({ sizes, shown: ODD, area }), 1).sheets;
+  const [alone] = layOut(scene({ sizes, spreads: ODD, area }), 1).sheets;
   expect(alone.pages).toEqual([
     { page: 1, box: { left: 0, top: 0, width: 400, height: 600 } },
   ]);
@@ -180,7 +191,7 @@ test("Full width fills the width with the widest page, Vertical", () => {
 });
 
 test("Horizontal lays the Spreads side by side, centred down", () => {
-  const horizontal = scene({ scrolling: "horizontal", shown: EVEN });
+  const horizontal = scene({ scrolling: "horizontal", spreads: EVEN });
   const { content, sheets } = layOut(horizontal, 1);
   // The widest Spread is 1000 points and the gap: the scale is under 1.
   const scale = (800 - SPREAD_GAP) / 1000;

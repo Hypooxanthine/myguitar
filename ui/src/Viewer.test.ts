@@ -1,5 +1,11 @@
 // Drives the viewer as a user would: by accessible names, clicks and keys.
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { flushSync, tick } from "svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -711,10 +717,11 @@ test("a page comes back at the place the backend gives", async () => {
   expect([region.scrollLeft, region.scrollTop]).toEqual([200, 300]);
 });
 
-const TWO_ODD = { count: "two", left: "odd" } as const;
+const TWO_ODD = { pagesPerSpread: 2, firstPageOfMusic: 1 };
+const TWO_EVEN = { pagesPerSpread: 2, firstPageOfMusic: 2 };
 
-test("Two pages shows the Spread side by side once both pages arrive", async () => {
-  const { container } = setup(openScoreView({ pagesShown: TWO_ODD }));
+test("a Spread shows its pages side by side once both pages arrive", async () => {
+  const { container } = setup(openScoreView({ ...TWO_ODD }));
   resize(400 + 4 + 400, 600);
   const asked = [...container.querySelectorAll("img[hidden]")].map((image) =>
     image.getAttribute("src"),
@@ -733,55 +740,60 @@ test("Two pages shows the Spread side by side once both pages arrive", async () 
 });
 
 test("tells the pages of the Spread", async () => {
-  const { show } = setup(openScoreView({ pagesShown: TWO_ODD }));
+  const { show } = setup(openScoreView({ ...TWO_ODD }));
   expect(screen.getByRole("status")).toHaveTextContent("Pages 3–4 of 7");
   expect(screen.getByText("3–4 / 7")).toBeInTheDocument();
-  await show(
-    openScoreView({ page: 1, pagesShown: { count: "two", left: "even" } }),
-  );
+  await show(openScoreView({ page: 1, ...TWO_EVEN }));
   expect(screen.getByRole("status")).toHaveTextContent("Page 1 of 7");
+  await show(
+    openScoreView({ page: 3, pagesPerSpread: 3, firstPageOfMusic: 3 }),
+  );
+  expect(screen.getByRole("status")).toHaveTextContent("Pages 3–5 of 7");
+  expect(screen.getByText("3–5 / 7")).toBeInTheDocument();
 });
 
 test("no button goes past the last Spread", async () => {
-  const { show } = setup(openScoreView({ page: 5, pagesShown: TWO_ODD }));
+  const { show } = setup(openScoreView({ page: 5, ...TWO_ODD }));
   expect(button("Next page")).toBeEnabled();
-  await show(openScoreView({ page: 7, pagesShown: TWO_ODD }));
+  await show(openScoreView({ page: 7, ...TWO_ODD }));
   expect(button("Next page")).toBeDisabled();
-  await show(
-    openScoreView({ page: 6, pagesShown: { count: "two", left: "even" } }),
-  );
+  await show(openScoreView({ page: 6, ...TWO_EVEN }));
   expect(button("Next page")).toBeDisabled();
 });
 
-test("the Two pages buttons choose the pages shown", async () => {
+test("the Pages per spread buttons choose how many pages are side by side", async () => {
   const { act, user, show } = setup();
-  expect(button("Two pages")).toHaveAttribute("aria-pressed", "false");
-  expect(screen.queryByRole("button", { name: "Odd on left" })).toBeNull();
-  await user.click(button("Two pages"));
+  const group = screen.getByRole("group", { name: "Pages per spread" });
+  const buttons = within(group).getAllByRole("button");
+  expect(buttons.map((b) => b.textContent?.trim())).toEqual([
+    "1",
+    "2",
+    "3",
+    "4",
+  ]);
+  expect(button("1 page per spread")).toHaveAttribute("aria-pressed", "true");
+  expect(button("3 pages per spread")).toHaveAttribute("aria-pressed", "false");
+  await user.click(button("3 pages per spread"));
   expect(act).toHaveBeenLastCalledWith({
-    type: "setPagesShown",
-    pagesShown: TWO_ODD,
+    type: "setPagesPerSpread",
+    pagesPerSpread: 3,
   });
-  await show(openScoreView({ pagesShown: TWO_ODD }));
-  expect(button("Two pages")).toHaveAttribute("aria-pressed", "true");
-  expect(button("Odd on left")).toHaveAttribute("aria-pressed", "true");
-  expect(button("Even on left")).toHaveAttribute("aria-pressed", "false");
-  await user.click(button("Even on left"));
-  expect(act).toHaveBeenLastCalledWith({
-    type: "setPagesShown",
-    pagesShown: { count: "two", left: "even" },
-  });
-  await show(openScoreView({ pagesShown: { count: "two", left: "even" } }));
-  await user.click(button("Odd on left"));
-  expect(act).toHaveBeenLastCalledWith({
-    type: "setPagesShown",
-    pagesShown: TWO_ODD,
-  });
-  await user.click(button("Two pages"));
-  expect(act).toHaveBeenLastCalledWith({
-    type: "setPagesShown",
-    pagesShown: { count: "one", left: "even" },
-  });
+  await show(openScoreView({ pagesPerSpread: 3 }));
+  expect(button("3 pages per spread")).toHaveAttribute("aria-pressed", "true");
+  expect(button("1 page per spread")).toHaveAttribute("aria-pressed", "false");
+});
+
+test("a Spread lacking Cover pages leaves its left side empty", async () => {
+  const { container } = setup(
+    openScoreView({ page: 1, pagesPerSpread: 3, firstPageOfMusic: 3 }),
+  );
+  resize(3 * 400 + 2 * 4, 600);
+  expect(screen.getByRole("status")).toHaveTextContent("Pages 1–2 of 7");
+  while (loading(container)) await arrive(container);
+  const first = screen.getByRole("img", { name: "Layla, page 1 of 7" });
+  const second = screen.getByRole("img", { name: "Layla, page 2 of 7" });
+  expect(first).toHaveStyle({ left: "404px", width: "400px" });
+  expect(second).toHaveStyle({ left: "808px", width: "400px" });
 });
 
 /** Turns the wheel over the area by `deltaY`; returns whether the WebView
@@ -1033,15 +1045,14 @@ test("Page by page, then Vertical, then Page by page again, the page shows at on
   ).toBeInTheDocument();
 });
 
-test("back to Two pages, a Spread already rendered at its size shows at once", async () => {
-  const pagesShown = { count: "two", left: "odd" } as const;
+test("back to Page by page, a Spread already rendered at its size shows at once", async () => {
   const { container, show } = setup(
-    openScoreView({ scrolling: "vertical", page: 1, pagesShown }),
+    openScoreView({ scrolling: "vertical", page: 1, ...TWO_ODD }),
   );
   layOut(800, 600);
   resize(800, 600);
   while (loading(container)) await arrive(container);
-  await show(openScoreView({ page: 1, pagesShown }));
+  await show(openScoreView({ page: 1, ...TWO_ODD }));
   expect(asked(container)).toEqual([]);
   for (const page of [1, 2]) {
     expect(

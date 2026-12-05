@@ -56,11 +56,42 @@ pub enum LibraryError {
 type Result<T> = std::result::Result<T, LibraryError>;
 
 /// The version of `library.json` this myguitar writes.
-const INDEX_VERSION: u32 = 1;
+const INDEX_VERSION: u32 = 2;
 
 /// The migrations of `library.json`, from version 1 (ADR 0009).
 fn index_steps() -> Vec<Step<'static>> {
-    Vec::new()
+    vec![&spreads_from_pages_shown]
+}
+
+/// Version 1 to 2: the Pages shown of each Score, One or Two pages with odd
+/// or even pages on the left, becomes its Pages per spread, 1 or 2, and its
+/// First page of music, 1 or 2. Pages shown missing or corrupt, which read
+/// as Two pages odd on the left, leaves the defaults: 2 and page 1.
+fn spreads_from_pages_shown(mut index: serde_json::Value) -> serde_json::Value {
+    let scores = index
+        .get_mut("scores")
+        .and_then(serde_json::Value::as_array_mut);
+    for score in scores.into_iter().flatten() {
+        let Some(score) = score.as_object_mut() else {
+            continue;
+        };
+        let Some(shown) = score.remove("pagesShown") else {
+            continue;
+        };
+        let per = match shown["count"].as_str() {
+            Some("one") => 1,
+            Some("two") => 2,
+            _ => continue,
+        };
+        let music = match shown["left"].as_str() {
+            Some("odd") => 1,
+            Some("even") => 2,
+            _ => continue,
+        };
+        score.insert("pagesPerSpread".into(), per.into());
+        score.insert("firstPageOfMusic".into(), music.into());
+    }
+    index
 }
 
 /// What `library.json` holds.
@@ -928,7 +959,7 @@ mod tests {
     use super::super::testing::MemoryFiles;
     use super::*;
     use crate::viewer::testing::FakePdf;
-    use crate::viewer::{LeftPages, PageCount, PagesShown, Scrolling, Zoom};
+    use crate::viewer::{Page, PagesPerSpread, Scrolling, Zoom};
     use myguitar_score_header::PageChars;
     use myguitar_score_header::testing::write;
 
@@ -1052,8 +1083,8 @@ mod tests {
         for (text, reason) in [
             ("{oops", "its index is damaged"),
             (
-                r#"{"version": 2, "nextId": 1, "scores": []}"#,
-                "its index has version 2, this myguitar reads up to version 1",
+                r#"{"version": 3, "nextId": 1, "scores": []}"#,
+                "its index has version 3, this myguitar reads up to version 2",
             ),
             (
                 r#"{"version": "1", "nextId": 1, "scores": []}"#,
@@ -1185,17 +1216,99 @@ mod tests {
         assert_eq!(library.score(layla).unwrap().last_opened, None);
     }
 
-    /// The settings of a Score shown at `zoom`, as Two pages, even pages on
-    /// the left.
+    /// The settings of a Score shown at `zoom`, 3 pages per spread, its
+    /// music from page 2.
     fn settings(zoom: Zoom) -> Settings {
         Settings {
             zoom,
-            pages_shown: PagesShown {
-                count: PageCount::Two,
-                left: LeftPages::Even,
-            },
+            pages_per_spread: PagesPerSpread::new(3).unwrap(),
+            first_page_of_music: Page::new(2).unwrap(),
             scrolling: Scrolling::Vertical,
         }
+    }
+
+    /// The settings `library.json` gives a Score with these `fields`, at
+    /// `version`.
+    fn settings_read(version: u32, fields: &str) -> Settings {
+        let files = MemoryFiles {
+            index: Some(format!(
+                r#"{{"version": {version}, "nextId": 2, "scores": [{{"id": 1, "title": "Layla",
+                "tags": [], "imported": 1, {fields} "source": "C:/In/Layla.pdf",
+                "fingerprint": "ab"}}]}}"#
+            )),
+            ..MemoryFiles::default()
+        };
+        let library = Library::open(files);
+        assert_eq!(library.broken(), None, "{fields}");
+        library.scores()[0].settings
+    }
+
+    #[test]
+    fn pages_shown_become_pages_per_spread_and_a_first_page_of_music() {
+        let spread = |per, music| Settings {
+            pages_per_spread: PagesPerSpread::new(per).unwrap(),
+            first_page_of_music: Page::new(music).unwrap(),
+            ..Settings::default()
+        };
+        for (shown, expected) in [
+            ("", spread(2, 1)),
+            (r#"{"count": "two", "left": "odd"}"#, spread(2, 1)),
+            (r#"{"count": "two", "left": "even"}"#, spread(2, 2)),
+            (r#"{"count": "one", "left": "odd"}"#, spread(1, 1)),
+            (r#"{"count": "one", "left": "even"}"#, spread(1, 2)),
+            (r#"{"count": "three", "left": "odd"}"#, spread(2, 1)),
+            (r#"{"count": "one", "left": "up"}"#, spread(2, 1)),
+            (r#""two""#, spread(2, 1)),
+        ] {
+            let fields = if shown.is_empty() {
+                String::new()
+            } else {
+                format!(r#""zoom": "fullWidth", "pagesShown": {shown},"#)
+            };
+            let read = settings_read(1, &fields);
+            assert_eq!(read.pages_per_spread, expected.pages_per_spread, "{shown}");
+            assert_eq!(
+                read.first_page_of_music, expected.first_page_of_music,
+                "{shown}"
+            );
+        }
+        assert_eq!(
+            settings_read(1, r#""zoom": "fullWidth","#).zoom,
+            Zoom::FullWidth
+        );
+    }
+
+    #[test]
+    fn the_migration_skips_what_is_not_a_score() {
+        let index = serde_json::json!({ "version": 1, "scores": [7, { "pagesShown": null }] });
+        assert_eq!(
+            spreads_from_pages_shown(index.clone()),
+            serde_json::json!({ "version": 1, "scores": [7, {}] })
+        );
+        let no_scores = serde_json::json!({ "version": 1 });
+        assert_eq!(spreads_from_pages_shown(no_scores.clone()), no_scores);
+    }
+
+    #[test]
+    fn a_migrated_index_is_written_at_the_new_version() {
+        let files = MemoryFiles {
+            index: Some(
+                r#"{"version": 1, "nextId": 2, "scores": [{"id": 1, "title": "Layla",
+                "tags": [], "imported": 1, "pagesShown": {"count": "one", "left": "even"},
+                "source": "C:/In/Layla.pdf", "fingerprint": "ab"}]}"#
+                    .into(),
+            ),
+            ..MemoryFiles::default()
+        };
+        let mut library = Library::open(files);
+        library
+            .set_settings(ScoreId(1), settings(Zoom::FullWidth))
+            .unwrap();
+        let index: serde_json::Value =
+            serde_json::from_str(library.files().index.as_ref().unwrap()).unwrap();
+        assert_eq!(index["version"], 2);
+        assert_eq!(index["scores"][0].get("pagesShown"), None);
+        assert_eq!(index["scores"][0]["pagesPerSpread"], 3);
     }
 
     #[test]
@@ -1204,7 +1317,8 @@ mod tests {
         let layla = id_of(&library, "Layla");
         assert_eq!(library.score(layla).unwrap().settings, Settings::default());
         let index = library.files().index.clone().unwrap();
-        assert!(!index.contains("zoom") && !index.contains("pagesShown"));
+        assert!(!index.contains("zoom") && !index.contains("pagesPerSpread"));
+        assert!(!index.contains("firstPageOfMusic"));
         library
             .set_settings(layla, settings(Zoom::Percent(150)))
             .unwrap();
@@ -1226,28 +1340,19 @@ mod tests {
 
     #[test]
     fn missing_or_corrupt_settings_read_as_the_defaults() {
-        for zoom in [
+        for fields in [
             r#""#,
             r#""zoom": 100,"#,
             r#""zoom": 110,"#,
             r#""zoom": "huge","#,
             r#""zoom": null,"#,
-            r#""pagesShown": "two","#,
             r#""scrolling": "diagonal","#,
-            r#""pagesShown": {"count": "three", "left": "odd"},"#,
+            r#""pagesPerSpread": 5,"#,
+            r#""pagesPerSpread": "two","#,
+            r#""firstPageOfMusic": 0,"#,
+            r#""firstPageOfMusic": "3","#,
         ] {
-            let files = MemoryFiles {
-                index: Some(format!(
-                    r#"{{"version": 1, "nextId": 2, "scores": [{{"id": 1, "title": "Layla",
-                    "tags": [], "imported": 1, {zoom} "source": "C:/In/Layla.pdf",
-                    "fingerprint": "ab"}}]}}"#
-                )),
-                ..MemoryFiles::default()
-            };
-            let library = Library::open(files);
-            assert_eq!(library.broken(), None, "{zoom}");
-            let read = library.scores()[0].settings;
-            assert_eq!(read, Settings::default(), "{zoom}");
+            assert_eq!(settings_read(2, fields), Settings::default(), "{fields}");
         }
     }
 

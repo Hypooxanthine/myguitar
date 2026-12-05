@@ -2,11 +2,11 @@
 
 use std::num::NonZeroU16;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// A page of a Score, numbered from 1 as printed in "3 / 7".
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
-#[serde(try_from = "u16")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "u16", into = "u16")]
 pub struct Page(NonZeroU16);
 
 /// A page number of 0: pages are numbered from 1.
@@ -23,6 +23,19 @@ impl Page {
 
     pub fn number(self) -> u16 {
         self.0.get()
+    }
+}
+
+/// Page 1.
+impl Default for Page {
+    fn default() -> Self {
+        Self::FIRST
+    }
+}
+
+impl From<Page> for u16 {
+    fn from(page: Page) -> Self {
+        page.number()
     }
 }
 

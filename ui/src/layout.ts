@@ -2,7 +2,7 @@
 // Everything is in CSS pixels, in the coordinates of the scrolled content
 // of the page area: (0, 0) is its top left corner.
 
-import type { PagesShown, Scrolling, Zoom } from "./backend";
+import type { Scrolling, Zoom } from "./backend";
 
 export interface Size {
   width: number;
@@ -41,41 +41,55 @@ export interface Layout {
  * them. */
 export type PageSize = [number, number];
 
-/** The gap between the two pages of a Spread, in CSS pixels. */
+/** The gap between two pages of a Spread, in CSS pixels. */
 export const SPREAD_GAP = 4;
 
-/** The first page shown with `page`, as the backend counts it. */
-export function firstOf(page: number, shown: PagesShown): number {
-  if (shown.count === "one") return page;
-  if (shown.left === "odd") return page % 2 === 1 ? page : page - 1;
-  return page === 1 || page % 2 === 0 ? page : page - 1;
+/** How the pages make Spreads: `per` side by side, the First page of
+ * music `music` starting one, the Cover pages grouped back from it. */
+export interface Spreads {
+  per: number;
+  music: number;
 }
 
-/** The pages of the sheet of `first`, from left to right: with Two
- * pages, `null` is the empty half of a page without its partner. */
+/** Where the Spread of `page` starts: before page 1 for a first Spread
+ * that lacks pages, as the backend counts it. */
+function startOf(page: number, spreads: Spreads): number {
+  const { per, music } = spreads;
+  return music + Math.floor((page - music) / per) * per;
+}
+
+/** The first page shown with `page`, as the backend counts it. */
+export function firstOf(page: number, spreads: Spreads): number {
+  return Math.max(1, startOf(page, spreads));
+}
+
+/** The pages of the sheet of `first`, from left to right: `null` is the
+ * empty place of a page a Spread lacks. */
 export function slotsOf(
   first: number,
   pages: number,
-  shown: PagesShown,
+  spreads: Spreads,
 ): (number | null)[] {
-  if (shown.count === "one") return [first];
-  if (shown.left === "even" && first === 1) return [null, 1];
-  return [first, first < pages ? first + 1 : null];
+  const start = startOf(first, spreads);
+  return Array.from({ length: spreads.per }, (_, index) => {
+    const page = start + index;
+    return page >= 1 && page <= pages ? page : null;
+  });
 }
 
-/** The pages shown with `page`, without the empty halves. */
+/** The pages shown with `page`, without the empty places. */
 export function pagesOf(
   page: number,
   pages: number,
-  shown: PagesShown,
+  spreads: Spreads,
 ): number[] {
-  const slots = slotsOf(firstOf(page, shown), pages, shown);
+  const slots = slotsOf(firstOf(page, spreads), pages, spreads);
   return slots.filter((slot) => slot !== null);
 }
 
 /** A sheet's size in points, and the gaps in it in CSS pixels. */
 interface Natural {
-  /** The width in points of each slot; an empty half is as wide as the
+  /** The width in points of each slot; an empty place is as wide as the
    * page beside it. */
   widths: number[];
   height: number;
@@ -147,18 +161,18 @@ function extent(pages: number, area: number): number {
 /** What a layout needs to know of the Score and the Viewer. */
 export interface Scene {
   sizes: PageSize[];
-  shown: PagesShown;
+  spreads: Spreads;
   zoom: Zoom;
   scrolling: Scrolling;
   area: Size;
 }
 
 /** The first page of every sheet, in order. */
-export function firstsOf(pages: number, shown: PagesShown): number[] {
+export function firstsOf(pages: number, spreads: Spreads): number[] {
   const firsts: number[] = [];
   for (let first = 1; first <= pages;) {
     firsts.push(first);
-    first += pagesOf(first, pages, shown).length;
+    first += pagesOf(first, pages, spreads).length;
   }
   return firsts;
 }
@@ -189,10 +203,10 @@ function place(
  * out every sheet in a column or a row at one scale, the largest sheet's,
  * each centred across. Pages are top-aligned in their sheet. */
 export function layOut(scene: Scene, page: number): Layout {
-  const { sizes, shown, area } = scene;
+  const { sizes, spreads, area } = scene;
   if (scene.scrolling !== "pageByPage") return layOutAll(scene);
-  const first = firstOf(page, shown);
-  const slots = slotsOf(first, sizes.length, shown);
+  const first = firstOf(page, spreads);
+  const slots = slotsOf(first, sizes.length, spreads);
   const sheet = natural(sizes, slots);
   const scale = scaleAt(scene, boundsOf(sheet));
   const width = widthOf(sheet) * scale + sheet.gap;
@@ -217,9 +231,9 @@ export const SHEET_GAP = 16;
 
 /** Every sheet's slots and size in points. */
 function sheetsOf(scene: Scene) {
-  const { sizes, shown } = scene;
-  return firstsOf(sizes.length, shown).map((first) => {
-    const slots = slotsOf(first, sizes.length, shown);
+  const { sizes, spreads } = scene;
+  return firstsOf(sizes.length, spreads).map((first) => {
+    const slots = slotsOf(first, sizes.length, spreads);
     return { first, slots, natural: natural(sizes, slots) };
   });
 }
@@ -274,14 +288,17 @@ function layOutAll(scene: Scene): Layout {
 /** The Zoom in percent of Whole page; Full width as it falls for the
  * sheet of `page`, or for the largest sheet continuously. */
 export function percentOf(scene: Scene, page: number): number {
-  const { sizes, shown, area } = scene;
+  const { sizes, spreads, area } = scene;
   const zoom = zoomOf(scene);
   if (zoom === "wholePage") return 100;
   if (zoom !== "fullWidth") return zoom;
   const bounds =
     scene.scrolling === "pageByPage"
       ? boundsOf(
-          natural(sizes, slotsOf(firstOf(page, shown), sizes.length, shown)),
+          natural(
+            sizes,
+            slotsOf(firstOf(page, spreads), sizes.length, spreads),
+          ),
         )
       : largest(sheetsOf(scene));
   const { wholePage, fullWidth } = scales(bounds, area);

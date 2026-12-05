@@ -12,7 +12,7 @@ use myguitar_core::library::{Files, Library, Progress, ScoreId};
 use myguitar_core::metronome::{
     BeatUnit, InvalidSetting, Metronome, Player, Subdivision, Tempo, TimeSignature, Volume,
 };
-use myguitar_core::viewer::{Page, PagesShown, Pdf, Place, Scrolling, Viewer, Zoom};
+use myguitar_core::viewer::{Page, PagesPerSpread, Pdf, Place, Scrolling, Viewer, Zoom};
 use serde::{Deserialize, Serialize};
 
 use crate::library::{self, Desktop, LibraryAction, LibraryFailure, LibraryView};
@@ -127,9 +127,15 @@ pub enum Action {
     SetZoom {
         zoom: Zoom,
     },
-    /// Shows the Open score as One page or Two pages, which it keeps.
-    SetPagesShown {
-        pages_shown: PagesShown,
+    /// Shows the Open score with this many pages per spread, which it
+    /// keeps.
+    SetPagesPerSpread {
+        pages_per_spread: PagesPerSpread,
+    },
+    /// Makes `page` the First page of music of the Open score, which it
+    /// keeps, and shows the Spread it starts.
+    SetFirstPageOfMusic {
+        page: Page,
     },
     /// Shows the Open score's pages in another Scrolling, which it keeps.
     SetScrolling {
@@ -315,8 +321,11 @@ impl<P: Player, F: Files> Backend<P, F> {
             Action::NextPage => self.viewer.next(),
             Action::LastPage => self.viewer.last(),
             Action::SetZoom { zoom } => self.change_settings(|viewer| viewer.set_zoom(zoom))?,
-            Action::SetPagesShown { pages_shown } => {
-                self.change_settings(|viewer| viewer.set_pages_shown(pages_shown))?;
+            Action::SetPagesPerSpread { pages_per_spread } => {
+                self.change_settings(|viewer| viewer.set_pages_per_spread(pages_per_spread))?;
+            }
+            Action::SetFirstPageOfMusic { page } => {
+                self.change_settings(|viewer| viewer.set_first_page_of_music(page))?;
             }
             Action::SetScrolling { scrolling } => {
                 self.change_settings(|viewer| viewer.set_scrolling(scrolling))?;

@@ -1,6 +1,6 @@
 //! The Viewer's state: the Open score and the page shown.
 
-use super::{Link, Page, PageSizes, PagesShown, Place, Scrolling, Settings, Zoom};
+use super::{Link, Page, PageSizes, PagesPerSpread, Place, Scrolling, Settings, Spreads, Zoom};
 use crate::library::ScoreId;
 
 /// What the Viewer knows of a Score's PDF.
@@ -52,12 +52,12 @@ impl Viewer {
     }
 
     /// Opens a Score from the Library with the `settings` it keeps: the
-    /// Open score again keeps its page, another Score starts at its first
-    /// page. Either shows from the top of the page.
+    /// Open score again keeps its page, another Score starts at its First
+    /// page of music. Either shows from the top of the page.
     pub fn open(&mut self, id: ScoreId, contents: Contents, settings: Settings) {
         let page = match &self.open {
             Some(open) if open.id == id => open.page,
-            _ => Page::FIRST,
+            _ => settings.first_page_of_music,
         };
         self.restore(id, page, contents, settings);
     }
@@ -113,12 +113,12 @@ impl Viewer {
 
     /// Shows the page or Spread before.
     pub fn previous(&mut self) {
-        self.turn(|page, shown| u32::from(shown.first_of(page)).saturating_sub(1));
+        self.turn(|page, spreads| u32::from(spreads.first_of(page)).saturating_sub(1));
     }
 
     /// Shows the page or Spread after.
     pub fn next(&mut self) {
-        self.turn(|page, shown| shown.after(page));
+        self.turn(|page, spreads| spreads.after(page));
     }
 
     pub fn last(&mut self) {
@@ -131,30 +131,39 @@ impl Viewer {
         }
     }
 
-    /// Shows One page or Two pages: the page stays, as the first of its
-    /// Spread.
-    pub fn set_pages_shown(&mut self, pages_shown: PagesShown) {
+    /// Shows another number of pages per spread: the page stays, as the
+    /// first of its Spread.
+    pub fn set_pages_per_spread(&mut self, per: PagesPerSpread) {
         let Some(open) = &mut self.open else { return };
-        if open.settings.pages_shown != pages_shown {
-            open.settings.pages_shown = pages_shown;
+        if open.settings.pages_per_spread != per {
+            open.settings.pages_per_spread = per;
             // A point of the Spread before means nothing in the new one.
             open.place = None;
             self.turn(|page, _| page.into());
         }
     }
 
+    /// Makes `page` the First page of music, and shows the Spread it now
+    /// starts, from its top.
+    pub fn set_first_page_of_music(&mut self, page: Page) {
+        let Some(open) = &mut self.open else { return };
+        open.settings.first_page_of_music = page;
+        open.place = None;
+        self.turn(|_, _| page.number().into());
+    }
+
     /// Moves to the page `to` computes from the current page, kept within
     /// the pages, as the first of its Spread, from its top. Does nothing
     /// without pages.
-    fn turn(&mut self, to: impl FnOnce(u16, PagesShown) -> u32) {
+    fn turn(&mut self, to: impl FnOnce(u16, Spreads) -> u32) {
         let Some(open) = &mut self.open else { return };
         let Contents::Pages { sizes, .. } = &open.contents else {
             return;
         };
-        let shown = open.settings.pages_shown;
+        let spreads = open.settings.spreads(sizes);
         let last = sizes.count().get();
-        let number = to(open.page.number(), shown).clamp(1, u32::from(last));
-        let number = shown.first_of(u16::try_from(number).expect("clamped to a page"));
+        let number = to(open.page.number(), spreads).clamp(1, u32::from(last));
+        let number = spreads.first_of(u16::try_from(number).expect("clamped to a page"));
         let page = Page::new(number).expect("clamped from 1");
         if page != open.page {
             open.page = page;
@@ -166,7 +175,6 @@ impl Viewer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::viewer::{LeftPages, PageCount};
 
     const LAYLA: ScoreId = ScoreId(1);
 
@@ -282,12 +290,16 @@ mod tests {
     }
 
     #[test]
-    fn opening_another_score_starts_at_its_first_page() {
+    fn opening_another_score_starts_at_its_first_page_of_music() {
         let mut viewer = Viewer::default();
         viewer.open(LAYLA, pages(7), Settings::default());
         viewer.last();
         viewer.open(TEARS, pages(7), Settings::default());
         assert_eq!(shown(&viewer), Some((TEARS, 1)));
+        viewer.open(LAYLA, pages(7), spread(2, 3));
+        assert_eq!(shown(&viewer), Some((LAYLA, 3)));
+        viewer.open(TEARS, pages(2), spread(2, 3));
+        assert_eq!(shown(&viewer), Some((TEARS, 2)), "past the last page");
     }
 
     #[test]
@@ -400,26 +412,18 @@ mod tests {
         assert_eq!(place(&viewer), None);
     }
 
-    /// The settings of a Score shown as One page.
-    fn one_page() -> Settings {
+    /// The settings of a Score shown `per` pages per spread, its music
+    /// from page `music`.
+    fn spread(per: u8, music: u16) -> Settings {
         Settings {
-            pages_shown: PagesShown {
-                count: PageCount::One,
-                left: LeftPages::Odd,
-            },
+            pages_per_spread: PagesPerSpread::new(per).unwrap(),
+            first_page_of_music: page(music),
             ..Settings::default()
         }
     }
 
-    /// The settings of a Score shown as Two pages, `left` on the left.
-    fn two(left: LeftPages) -> Settings {
-        Settings {
-            pages_shown: PagesShown {
-                count: PageCount::Two,
-                left,
-            },
-            ..Settings::default()
-        }
+    fn one_page() -> Settings {
+        spread(1, 1)
     }
 
     /// The pages the Viewer reaches through `turns`, from page 1.
@@ -434,7 +438,7 @@ mod tests {
     }
 
     #[test]
-    fn two_pages_turn_by_spread() {
+    fn pages_turn_by_spread() {
         let turns: [fn(&mut Viewer); 6] = [
             Viewer::next,
             Viewer::next,
@@ -444,51 +448,75 @@ mod tests {
             Viewer::first,
         ];
         let mut viewer = Viewer::default();
-        viewer.open(LAYLA, pages(7), two(LeftPages::Odd));
+        viewer.restore(LAYLA, page(1), pages(7), spread(2, 1));
         assert_eq!(walk(&mut viewer, &turns), [3, 5, 7, 7, 5, 1]);
-        viewer.open(TEARS, pages(6), two(LeftPages::Even));
+        viewer.restore(TEARS, page(1), pages(6), spread(2, 2));
         assert_eq!(walk(&mut viewer, &turns), [2, 4, 6, 6, 4, 1]);
+        viewer.restore(LAYLA, page(1), pages(9), spread(3, 3));
+        assert_eq!(walk(&mut viewer, &turns), [3, 6, 9, 9, 6, 1]);
         viewer.last();
-        assert_eq!(shown(&viewer), Some((TEARS, 6)));
         viewer.previous();
         viewer.previous();
         viewer.previous();
         viewer.previous();
-        assert_eq!(shown(&viewer), Some((TEARS, 1)));
+        assert_eq!(shown(&viewer), Some((LAYLA, 1)));
     }
 
     #[test]
     fn a_score_opens_at_the_first_page_of_its_spread() {
         let mut viewer = Viewer::default();
-        viewer.restore(LAYLA, page(4), pages(7), two(LeftPages::Odd));
+        viewer.restore(LAYLA, page(4), pages(7), spread(2, 1));
         assert_eq!(shown(&viewer), Some((LAYLA, 3)));
-        viewer.restore(LAYLA, page(4), pages(7), two(LeftPages::Even));
+        viewer.restore(LAYLA, page(4), pages(7), spread(2, 2));
         assert_eq!(shown(&viewer), Some((LAYLA, 4)));
-        viewer.restore(LAYLA, page(7), pages(3), two(LeftPages::Even));
+        viewer.restore(LAYLA, page(7), pages(3), spread(2, 2));
         assert_eq!(shown(&viewer), Some((LAYLA, 2)));
+        viewer.restore(LAYLA, page(7), pages(9), spread(4, 3));
+        assert_eq!(shown(&viewer), Some((LAYLA, 7)));
     }
 
     #[test]
-    fn changing_the_pages_shown_keeps_the_page() {
+    fn changing_the_pages_per_spread_keeps_the_page() {
+        let per = |count| PagesPerSpread::new(count).unwrap();
         let mut viewer = Viewer::default();
-        viewer.set_pages_shown(two(LeftPages::Odd).pages_shown);
+        viewer.set_pages_per_spread(per(2));
         assert_eq!(viewer.open_score(), None);
         viewer.open(LAYLA, pages(7), one_page());
         viewer.last();
         viewer.previous();
         viewer.set_place(here(&viewer), Place::new(0.5, 0.5).unwrap());
-        viewer.set_pages_shown(two(LeftPages::Even).pages_shown);
-        assert_eq!(shown(&viewer), Some((LAYLA, 6)));
+        viewer.set_pages_per_spread(per(2));
+        assert_eq!(shown(&viewer), Some((LAYLA, 5)));
         assert_eq!(place(&viewer), None, "from the top of the Spread");
-        viewer.set_pages_shown(two(LeftPages::Odd).pages_shown);
-        assert_eq!(shown(&viewer), Some((LAYLA, 5)));
         viewer.set_place(here(&viewer), Place::new(0.5, 0.5).unwrap());
-        viewer.set_pages_shown(two(LeftPages::Odd).pages_shown);
+        viewer.set_pages_per_spread(per(2));
         assert!(place(&viewer).is_some(), "unchanged");
-        viewer.set_pages_shown(one_page().pages_shown);
+        viewer.set_pages_per_spread(per(4));
         assert_eq!(shown(&viewer), Some((LAYLA, 5)));
+        viewer.set_pages_per_spread(per(3));
+        assert_eq!(shown(&viewer), Some((LAYLA, 4)));
         let open = viewer.open_score().unwrap();
-        assert_eq!(open.settings.pages_shown, one_page().pages_shown);
+        assert_eq!(open.settings.pages_per_spread, per(3));
+    }
+
+    #[test]
+    fn a_new_first_page_of_music_starts_the_spread_shown() {
+        let mut viewer = Viewer::default();
+        viewer.set_first_page_of_music(page(3));
+        assert_eq!(viewer.open_score(), None);
+        viewer.open(LAYLA, pages(7), spread(2, 1));
+        viewer.set_place(here(&viewer), Place::new(0.5, 0.5).unwrap());
+        viewer.set_first_page_of_music(page(4));
+        assert_eq!(shown(&viewer), Some((LAYLA, 4)));
+        assert_eq!(place(&viewer), None);
+        let open = viewer.open_score().unwrap();
+        assert_eq!(open.settings.first_page_of_music, page(4));
+        viewer.previous();
+        assert_eq!(shown(&viewer), Some((LAYLA, 2)));
+        viewer.previous();
+        assert_eq!(shown(&viewer), Some((LAYLA, 1)));
+        viewer.set_first_page_of_music(page(9));
+        assert_eq!(shown(&viewer), Some((LAYLA, 7)), "past the last page");
     }
 
     #[test]
@@ -497,7 +525,7 @@ mod tests {
         let middle = Place::new(0.5, 0.5).unwrap();
         viewer.set_place(page(4), middle);
         assert_eq!(viewer.open_score(), None);
-        viewer.open(LAYLA, pages(7), two(LeftPages::Odd));
+        viewer.open(LAYLA, pages(7), spread(2, 1));
         viewer.set_place(page(4), middle);
         assert_eq!(shown(&viewer), Some((LAYLA, 3)), "the first of its Spread");
         assert_eq!(place(&viewer), Some(middle));

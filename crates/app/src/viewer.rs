@@ -2,7 +2,7 @@
 
 use myguitar_core::library::{Files, Library, ScoreId};
 use myguitar_core::viewer::{
-    Contents, Link, Page, PageSize, PagesShown, Pdf, Place, Scrolling, Viewer, Zoom,
+    Contents, Link, Page, PageSize, PagesPerSpread, Pdf, Place, Scrolling, Viewer, Zoom,
 };
 use serde::Serialize;
 
@@ -30,8 +30,11 @@ pub struct OpenScoreView {
     pub problem: Option<String>,
     /// `"wholePage"`, `"fullWidth"`, or a percentage of Whole page.
     pub zoom: Zoom,
-    /// One page or Two pages, and which pages sit on the left.
-    pub pages_shown: PagesShown,
+    /// How many pages are shown side by side, from 1 to 4.
+    pub pages_per_spread: PagesPerSpread,
+    /// The page that starts a Spread, its Cover pages before it: within the
+    /// pages, if they are known.
+    pub first_page_of_music: u16,
     /// `"pageByPage"`, `"vertical"` or `"horizontal"`.
     pub scrolling: Scrolling,
     /// Where on the page to show, as shares of it; `null` is its top.
@@ -85,14 +88,22 @@ pub fn follow<F: Files>(viewer: &mut Viewer, library: &Library<F>, pdf: &dyn Pdf
 
 pub fn view<F: Files>(viewer: &Viewer, library: &Library<F>) -> ViewerView {
     let score = viewer.open_score().map(|open| {
-        let (pages, sizes, links, problem) = match &open.contents {
+        let settings = open.settings;
+        let (pages, sizes, links, problem, music) = match &open.contents {
             Contents::Pages { sizes, links } => (
                 Some(sizes.count().get()),
                 sizes.all().to_vec(),
                 links.clone(),
                 None,
+                settings.spreads(sizes).music,
             ),
-            Contents::Unreadable(reason) => (None, Vec::new(), Vec::new(), Some(reason.clone())),
+            Contents::Unreadable(reason) => (
+                None,
+                Vec::new(),
+                Vec::new(),
+                Some(reason.clone()),
+                settings.first_page_of_music,
+            ),
         };
         OpenScoreView {
             id: open.id.0,
@@ -104,9 +115,10 @@ pub fn view<F: Files>(viewer: &Viewer, library: &Library<F>) -> ViewerView {
             pages,
             sizes,
             problem,
-            zoom: open.settings.zoom,
-            pages_shown: open.settings.pages_shown,
-            scrolling: open.settings.scrolling,
+            zoom: settings.zoom,
+            pages_per_spread: settings.pages_per_spread,
+            first_page_of_music: music.number(),
+            scrolling: settings.scrolling,
             place: open.place,
             links,
         }
@@ -197,7 +209,7 @@ mod tests {
             json!({ "score": {
                 "id": 1, "title": "Layla", "page": 1, "pages": 7, "sizes": vec![a4; 7],
                 "problem": null,
-                "zoom": "wholePage", "pagesShown": { "count": "two", "left": "odd" },
+                "zoom": "wholePage", "pagesPerSpread": 2, "firstPageOfMusic": 1,
                 "scrolling": "pageByPage", "place": null, "links": []
             } })
         );
@@ -249,7 +261,7 @@ mod tests {
             json!({ "score": {
                 "id": 2, "title": "Blackbird", "page": 1, "pages": null, "sizes": [],
                 "problem": "damaged",
-                "zoom": "wholePage", "pagesShown": { "count": "two", "left": "odd" },
+                "zoom": "wholePage", "pagesPerSpread": 2, "firstPageOfMusic": 1,
                 "scrolling": "pageByPage", "place": null, "links": []
             } })
         );
@@ -464,54 +476,88 @@ mod tests {
         assert_eq!(view_zoom(&backend.view()), json!("fullWidth"));
     }
 
+    /// A field of the Open score's view.
+    fn field(view: &View, name: &str) -> serde_json::Value {
+        shown(view)["score"][name].clone()
+    }
+
     #[test]
-    fn two_pages_turn_by_spread_and_each_score_keeps_them() {
+    fn pages_turn_by_spread_and_each_score_keeps_its_pages_per_spread() {
         let (mut backend, _) = backend();
         send(&mut backend, json!({ "type": "openScore", "id": 1 }));
         let view = send(&mut backend, json!({ "type": "nextPage" }));
-        assert_eq!(page(&view), 3, "Two pages, odd on the left, by default");
-        let even = json!({ "count": "two", "left": "even" });
+        assert_eq!(page(&view), 3, "2 pages per spread by default");
         let view = send(
             &mut backend,
-            json!({ "type": "setPagesShown", "pagesShown": even }),
+            json!({ "type": "setPagesPerSpread", "pagesPerSpread": 4 }),
         );
-        assert_eq!(shown(&view)["score"]["pagesShown"], even);
-        assert_eq!(page(&view), 2, "the first page of its Spread");
+        assert_eq!(field(&view, "pagesPerSpread"), 4);
+        assert_eq!(page(&view), 1, "the first page of its Spread");
         let view = send(&mut backend, json!({ "type": "nextPage" }));
-        assert_eq!(page(&view), 4);
+        assert_eq!(page(&view), 5);
         send(
             &mut backend,
             json!({ "type": "chooseTool", "tool": "library" }),
         );
         let view = send(&mut backend, json!({ "type": "openScore", "id": 2 }));
-        assert_eq!(
-            shown(&view)["score"]["pagesShown"],
-            json!({ "count": "two", "left": "odd" })
-        );
+        assert_eq!(field(&view, "pagesPerSpread"), 2);
         let view = send(&mut backend, json!({ "type": "openScore", "id": 1 }));
-        assert_eq!(shown(&view)["score"]["pagesShown"], even);
+        assert_eq!(field(&view, "pagesPerSpread"), 4);
     }
 
     #[test]
-    fn pages_shown_off_the_choices_are_refused() {
-        for pages_shown in [json!({ "count": "three", "left": "odd" }), json!("two")] {
-            let action = json!({ "type": "setPagesShown", "pagesShown": pages_shown });
+    fn each_score_keeps_its_first_page_of_music() {
+        let (mut backend, _) = backend();
+        send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        let view = send(
+            &mut backend,
+            json!({ "type": "setFirstPageOfMusic", "page": 4 }),
+        );
+        assert_eq!(field(&view, "firstPageOfMusic"), 4);
+        assert_eq!(page(&view), 4, "the Spread it starts");
+        let view = send(&mut backend, json!({ "type": "previousPage" }));
+        assert_eq!(page(&view), 2);
+        send(
+            &mut backend,
+            json!({ "type": "chooseTool", "tool": "library" }),
+        );
+        let view = send(&mut backend, json!({ "type": "openScore", "id": 2 }));
+        assert_eq!(field(&view, "firstPageOfMusic"), 1);
+        let view = send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        assert_eq!(field(&view, "firstPageOfMusic"), 4);
+        let view = send(
+            &mut backend,
+            json!({ "type": "setFirstPageOfMusic", "page": 70 }),
+        );
+        assert_eq!(field(&view, "firstPageOfMusic"), 7, "within the pages");
+    }
+
+    #[test]
+    fn spread_settings_off_the_choices_are_refused() {
+        for action in [
+            json!({ "type": "setPagesPerSpread", "pagesPerSpread": 5 }),
+            json!({ "type": "setPagesPerSpread", "pagesPerSpread": 0 }),
+            json!({ "type": "setPagesPerSpread", "pagesPerSpread": "two" }),
+            json!({ "type": "setFirstPageOfMusic", "page": 0 }),
+            json!({ "type": "setFirstPageOfMusic", "page": -1 }),
+        ] {
             assert!(
-                serde_json::from_value::<Action>(action).is_err(),
-                "{pages_shown}"
+                serde_json::from_value::<Action>(action.clone()).is_err(),
+                "{action}"
             );
         }
     }
 
     #[test]
-    fn choosing_pages_shown_without_an_open_score_does_nothing() {
+    fn spread_settings_without_an_open_score_do_nothing() {
         let (mut backend, _) = backend_from(saved_viewer(9, 1));
-        let two = json!({ "count": "two", "left": "odd" });
-        let view = send(
-            &mut backend,
-            json!({ "type": "setPagesShown", "pagesShown": two }),
-        );
-        assert_eq!(shown(&view), json!({ "score": null }));
+        for action in [
+            json!({ "type": "setPagesPerSpread", "pagesPerSpread": 3 }),
+            json!({ "type": "setFirstPageOfMusic", "page": 2 }),
+        ] {
+            let view = send(&mut backend, action);
+            assert_eq!(shown(&view), json!({ "score": null }));
+        }
     }
 
     /// The Score the Viewer shows and its page, if the Viewer is shown.

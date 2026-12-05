@@ -7,17 +7,18 @@
   import type {
     Action,
     Link,
-    PagesShown,
     Place,
     Scrolling,
     ViewerView,
     Zoom,
   } from "./backend";
+  import { MAX_PAGES_PER_SPREAD } from "./backend";
   import {
     type Box,
     type Layout,
     type Scene,
     type Sheet,
+    type Spreads,
     layOut,
     overlap,
     pagesOf,
@@ -104,9 +105,10 @@
   let sizes = $derived(score?.sizes ?? []);
 
   let zoom = $derived<Zoom>(score?.zoom ?? "wholePage");
-  let pagesShown = $derived<PagesShown>(
-    score?.pagesShown ?? { count: "one", left: "odd" },
-  );
+  let spreads = $derived<Spreads>({
+    per: score?.pagesPerSpread ?? 1,
+    music: score?.firstPageOfMusic ?? 1,
+  });
   let scrolling = $derived<Scrolling>(score?.scrolling ?? "pageByPage");
   /** Whether every page is laid out, in a column or a row. */
   let continuous = $derived(scrolling !== "pageByPage");
@@ -115,13 +117,13 @@
   let shownZoom = $derived(zoomOf({ zoom, scrolling }));
   /** The pages shown with the page of the Open score. */
   let sheetPages = $derived(
-    score && pages !== null ? pagesOf(score.page, pages, pagesShown) : [],
+    score && pages !== null ? pagesOf(score.page, pages, spreads) : [],
   );
 
   /** What the layout needs, once the area's size is known. */
   let scene = $derived.by((): Scene | null => {
     if (!score || pages === null || !size) return null;
-    return { sizes, shown: pagesShown, zoom, scrolling, area: size };
+    return { sizes, spreads, zoom, scrolling, area: size };
   });
 
   /** The Zoom in percent of Whole page; Full width counts as 100 until the
@@ -243,9 +245,9 @@
     return back ? score.page > 1 : sheetPages[sheetPages.length - 1] < pages;
   }
 
-  /** Shows One page or Two pages, or puts other pages on the left. */
-  function showPages(next: PagesShown) {
-    act({ type: "setPagesShown", pagesShown: next });
+  /** Shows `per` pages side by side. */
+  function showPages(per: number) {
+    act({ type: "setPagesPerSpread", pagesPerSpread: per });
   }
 
   /** The Zoom a command leads to, or null if it changes nothing. */
@@ -388,7 +390,7 @@
       followed = null;
       return;
     }
-    const key = `${score.id}/${scrolling}/${pagesShown.count}/${pagesShown.left}`;
+    const key = `${score.id}/${scrolling}/${spreads.per}/${spreads.music}`;
     const { page, place } = score;
     untrack(() => follow(key, page, place));
   });
@@ -725,6 +727,12 @@
     if (next !== scrolling) act({ type: "setScrolling", scrolling: next });
   }
 
+  /** The choices of Pages per spread. */
+  const PER_SPREAD = Array.from(
+    { length: MAX_PAGES_PER_SPREAD },
+    (_, index) => index + 1,
+  );
+
   const SCROLLINGS: [Scrolling, string][] = [
     ["pageByPage", "Page by page"],
     ["vertical", "Vertical"],
@@ -808,36 +816,27 @@
             </button>
           {/each}
         </div>
-        <div class="pages">
-          <button
-            aria-pressed={pagesShown.count === "two"}
-            onclick={() =>
-              showPages({
-                ...pagesShown,
-                count: pagesShown.count === "two" ? "one" : "two",
-              })}
-          >
-            Two pages
-          </button>
-          {#if pagesShown.count === "two"}
+        <div class="pages" role="group" aria-label="Pages per spread">
+          {#each PER_SPREAD as per (per)}
+            {@const label =
+              per === 1 ? "1 page per spread" : `${per} pages per spread`}
             <button
-              aria-pressed={pagesShown.left === "odd"}
-              onclick={() => showPages({ ...pagesShown, left: "odd" })}
+              aria-label={label}
+              title={label}
+              aria-pressed={spreads.per === per}
+              onclick={() => showPages(per)}
             >
-              Odd on left
+              {per}
             </button>
-            <button
-              aria-pressed={pagesShown.left === "even"}
-              onclick={() => showPages({ ...pagesShown, left: "even" })}
-            >
-              Even on left
-            </button>
-          {/if}
+          {/each}
         </div>
         <div class="turns">
           {#each BUTTONS as [type, label, glyph] (type)}
             {#if type === "nextPage"}
-              {@const span = sheetPages.join("–")}
+              {@const span =
+                sheetPages.length > 1
+                  ? `${sheetPages[0]}–${sheetPages.at(-1)}`
+                  : `${sheetPages[0]}`}
               <p class="position" role="status">
                 <span class="visually-hidden">
                   {sheetPages.length > 1 ? "Pages" : "Page"}

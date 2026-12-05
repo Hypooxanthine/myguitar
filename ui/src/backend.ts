@@ -29,7 +29,8 @@ export type Action =
   | { type: "nextPage" }
   | { type: "lastPage" }
   | { type: "setZoom"; zoom: Zoom }
-  | { type: "setPagesShown"; pagesShown: PagesShown }
+  | { type: "setPagesPerSpread"; pagesPerSpread: number }
+  | { type: "setFirstPageOfMusic"; page: number }
   | { type: "setScrolling"; scrolling: Scrolling }
   | { type: "setPlace"; page: number; place: Place }
   | { type: "followLink"; page: number; place: Place }
@@ -208,11 +209,8 @@ export type Zoom = "wholePage" | "fullWidth" | number;
 /** How the viewer moves from one page to the next. */
 export type Scrolling = "pageByPage" | "vertical" | "horizontal";
 
-/** One page or two side by side, and which pages sit on the left. */
-export interface PagesShown {
-  count: "one" | "two";
-  left: "odd" | "even";
-}
+/** The most pages a Spread holds. */
+export const MAX_PAGES_PER_SPREAD = 4;
 
 export interface OpenScoreView {
   id: number;
@@ -227,7 +225,11 @@ export interface OpenScoreView {
   /** Why the PDF cannot be shown, if so. */
   problem: string | null;
   zoom: Zoom;
-  pagesShown: PagesShown;
+  /** How many pages are shown side by side, from 1 to 4. */
+  pagesPerSpread: number;
+  /** The page that starts a Spread, its Cover pages before it; within the
+   * pages, if they are known. */
+  firstPageOfMusic: number;
   scrolling: Scrolling;
   /** Where on the page to show, as shares of it; null is its top. */
   place: Place | null;
