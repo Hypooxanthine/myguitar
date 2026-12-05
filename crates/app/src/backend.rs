@@ -12,7 +12,7 @@ use myguitar_core::library::{Files, Library, Progress, ScoreId};
 use myguitar_core::metronome::{
     BeatUnit, InvalidSetting, Metronome, Player, Subdivision, Tempo, TimeSignature, Volume,
 };
-use myguitar_core::viewer::{Page, Pdf, Viewer, Zoom};
+use myguitar_core::viewer::{Page, Pdf, Place, Viewer, Zoom};
 use serde::{Deserialize, Serialize};
 
 use crate::library::{self, Desktop, LibraryAction, LibraryFailure, LibraryView};
@@ -63,8 +63,8 @@ impl Default for Layout {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Step {
     tool: ToolId,
-    /// The Open score and its page, in the Viewer only.
-    spot: Option<(ScoreId, Page)>,
+    /// The Open score, its page and where on it, in the Viewer only.
+    spot: Option<(ScoreId, Page, Option<Place>)>,
 }
 
 /// The window title: the application name, then the open tool and the
@@ -126,6 +126,10 @@ pub enum Action {
     /// Shows the Open score at `zoom`, which it keeps.
     SetZoom {
         zoom: Zoom,
+    },
+    /// Tells where on the page the Viewer is looking, once scrolling settles.
+    SetPlace {
+        place: Place,
     },
     /// Any other type: a library action.
     #[serde(untagged)]
@@ -289,6 +293,7 @@ impl<P: Player, F: Files> Backend<P, F> {
             Action::NextPage => self.viewer.next(),
             Action::LastPage => self.viewer.last(),
             Action::SetZoom { zoom } => self.set_zoom(zoom)?,
+            Action::SetPlace { place } => self.viewer.set_place(place),
             Action::Library(action) => {
                 let reimport = action == LibraryAction::ReimportSelected;
                 let LibrarySetup {
@@ -327,7 +332,10 @@ impl<P: Player, F: Files> Backend<P, F> {
     fn step(&self) -> Option<Step> {
         let tool = self.layout.tool?;
         let spot = (tool == ToolId::Viewer)
-            .then(|| self.viewer.open_score().map(|open| (open.id, open.page)))
+            .then(|| {
+                let open = self.viewer.open_score()?;
+                Some((open.id, open.page, open.place))
+            })
             .flatten();
         Some(Step { tool, spot })
     }
@@ -346,7 +354,7 @@ impl<P: Player, F: Files> Backend<P, F> {
             return Ok(());
         };
         let library = &self.library.library;
-        let usable = |step: &Step| step.spot.is_none_or(|(id, _)| library.score(id).is_ok());
+        let usable = |step: &Step| step.spot.is_none_or(|(id, ..)| library.score(id).is_ok());
         let reached = if back {
             self.history.back(now, usable)
         } else {
@@ -355,16 +363,21 @@ impl<P: Player, F: Files> Backend<P, F> {
         let Some(&step) = reached else {
             return Ok(());
         };
-        if let Some((id, page)) = step.spot {
-            self.show_spot(id, page)?;
+        if let Some((id, page, place)) = step.spot {
+            self.show_spot(id, page, place)?;
         }
         self.show_tool(step.tool);
         Ok(())
     }
 
-    /// Shows a Score of the Library at `page` in the Viewer. Another Score
-    /// than the Open score is recorded as opened.
-    fn show_spot(&mut self, id: ScoreId, page: Page) -> Result<(), LibraryFailure> {
+    /// Shows a Score of the Library at `page` and `place` in the Viewer.
+    /// Another Score than the Open score is recorded as opened.
+    fn show_spot(
+        &mut self,
+        id: ScoreId,
+        page: Page,
+        place: Option<Place>,
+    ) -> Result<(), LibraryFailure> {
         let library = &mut self.library.library;
         let contents = match self.viewer.open_score() {
             Some(open) if open.id == id => open.contents.clone(),
@@ -375,6 +388,9 @@ impl<P: Player, F: Files> Backend<P, F> {
         };
         let zoom = library.score(id)?.zoom;
         self.viewer.restore(id, page, contents, zoom);
+        if let Some(place) = place {
+            self.viewer.set_place(place);
+        }
         Ok(())
     }
 

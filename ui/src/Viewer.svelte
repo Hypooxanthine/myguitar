@@ -2,7 +2,7 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
   import { type Anchor, anchorAt, scrollToKeep } from "./anchor";
-  import type { Action, ViewerView, Zoom } from "./backend";
+  import type { Action, Place, ViewerView, Zoom } from "./backend";
   import {
     type PageCommand,
     type ZoomCommand,
@@ -194,34 +194,63 @@
     if (next !== null) zoomTo(next, point);
   }
 
+  /** Scrolls the anchor, if any, back in place once the page is laid out. */
+  function keepAnchor() {
+    if (!anchor || !area || !pageImage) return;
+    const by = scrollToKeep(pageImage.getBoundingClientRect(), anchor);
+    area.scrollLeft += by.left;
+    area.scrollTop += by.top;
+    anchor = null;
+  }
+
   // Once the page has its new width, scroll its anchor back in place.
   $effect(() => {
     void pageWidth;
-    untrack(() => {
-      if (!anchor || !area || !pageImage) return;
-      const by = scrollToKeep(pageImage.getBoundingClientRect(), anchor);
-      area.scrollLeft += by.left;
-      area.scrollTop += by.top;
-      anchor = null;
-    });
+    untrack(keepAnchor);
   });
 
-  /** Shows a page that arrived; a new page shows from its top. */
+  /** Shows a page that arrived; a new page shows from its top. The first
+   * one shows at the place the backend gives, if any: where the History
+   * left it. */
   async function arrived(shot: Shot, image: HTMLImageElement) {
+    const first = shown === null;
     if (shot.page !== shown?.page && area) area.scrollTop = 0;
     shown = shot;
     shownPixels = image.naturalWidth;
     if (image.naturalHeight > 0) {
       aspect = image.naturalWidth / image.naturalHeight;
     }
+    const place = score?.place;
+    if (first && place && area) {
+      anchor = { ...centreOf(), fx: place.x, fy: place.y };
+    }
     await tick();
+    keepAnchor();
     refine();
   }
 
-  /** Once the scrolling settles, renders the seen region sharp. */
+  /** Once the scrolling settles, renders the seen region sharp and tells
+   * the backend where the view is. */
   function onscroll() {
     clearTimeout(scrolling);
-    scrolling = setTimeout(refine, SETTLE_MS);
+    scrolling = setTimeout(() => {
+      refine();
+      tellPlace();
+    }, SETTLE_MS);
+  }
+
+  /** Tells the backend which point of the page is at the centre of the
+   * view, to come back there through the History. */
+  function tellPlace() {
+    const held = pageImage && holdAt(centreOf());
+    if (!held) return;
+    // As finely as the backend keeps it, so that an unchanged place is
+    // not sent again.
+    const share = (value: number) =>
+      Math.round(Math.min(1, Math.max(0, value)) * 10000) / 10000;
+    const place: Place = { x: share(held.fx), y: share(held.fy) };
+    if (place.x === score?.place?.x && place.y === score.place.y) return;
+    act({ type: "setPlace", place });
   }
 
   /** Asks for the part of the page in sight, rendered at the Zoom, when the

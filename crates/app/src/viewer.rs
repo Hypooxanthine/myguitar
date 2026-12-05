@@ -1,7 +1,7 @@
 //! The Viewer as the UI sees it: its view.
 
 use myguitar_core::library::{Files, Library, ScoreId};
-use myguitar_core::viewer::{Contents, Page, Pdf, Viewer, Zoom};
+use myguitar_core::viewer::{Contents, Page, Pdf, Place, Viewer, Zoom};
 use serde::Serialize;
 
 /// What the Viewer shows.
@@ -25,6 +25,8 @@ pub struct OpenScoreView {
     pub problem: Option<String>,
     /// `"wholePage"`, `"fullWidth"`, or a percentage of Whole page.
     pub zoom: Zoom,
+    /// Where on the page to show, as shares of it; `null` is its top.
+    pub place: Option<Place>,
 }
 
 /// What the Viewer can know of a Score's PDF. A missing file or a PDF
@@ -84,6 +86,7 @@ pub fn view<F: Files>(viewer: &Viewer, library: &Library<F>) -> ViewerView {
             pages,
             problem,
             zoom: open.zoom,
+            place: open.place,
         }
     });
     ViewerView { score }
@@ -170,7 +173,7 @@ mod tests {
             shown(&view),
             json!({ "score": {
                 "id": 1, "title": "Layla", "page": 1, "pages": 7, "problem": null,
-                "zoom": "wholePage"
+                "zoom": "wholePage", "place": null
             } })
         );
     }
@@ -220,7 +223,7 @@ mod tests {
             shown(&view),
             json!({ "score": {
                 "id": 2, "title": "Blackbird", "page": 1, "pages": null, "problem": "damaged",
-                "zoom": "wholePage"
+                "zoom": "wholePage", "place": null
             } })
         );
     }
@@ -492,6 +495,54 @@ mod tests {
         );
         let view = send(&mut backend, json!({ "type": "back" }));
         assert_eq!(spot(&view), Some((1, 5)));
+    }
+
+    /// Where the Viewer shows its page, as the UI reads it.
+    fn place(view: &View) -> serde_json::Value {
+        shown(view)["score"]["place"].clone()
+    }
+
+    #[test]
+    fn the_viewer_shows_where_it_was_told_it_looks() {
+        let (mut backend, _) = backend();
+        send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        let view = send(
+            &mut backend,
+            json!({ "type": "setPlace", "place": { "x": 0.5, "y": 0.25 } }),
+        );
+        assert_eq!(place(&view), json!({ "x": 0.5, "y": 0.25 }));
+        let view = send(&mut backend, json!({ "type": "nextPage" }));
+        assert_eq!(place(&view), json!(null));
+    }
+
+    #[test]
+    fn a_place_off_the_page_is_refused() {
+        let action = json!({ "type": "setPlace", "place": { "x": 1.5, "y": 0 } });
+        assert!(serde_json::from_value::<Action>(action).is_err());
+    }
+
+    #[test]
+    fn back_shows_each_score_where_it_was_left() {
+        let (mut backend, _) = backend();
+        send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        let middle = json!({ "x": 0.5, "y": 0.5 });
+        send(&mut backend, json!({ "type": "setPlace", "place": middle }));
+        send(
+            &mut backend,
+            json!({ "type": "chooseTool", "tool": "library" }),
+        );
+        let view = send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        assert_eq!(place(&view), json!(null), "opened from the top");
+        let low = json!({ "x": 0.5, "y": 0.9 });
+        send(&mut backend, json!({ "type": "setPlace", "place": low }));
+        let walked: Vec<_> = ["back", "back", "forward", "forward"]
+            .into_iter()
+            .map(|action| {
+                let view = send(&mut backend, json!({ "type": action }));
+                view.viewer.is_some().then(|| place(&view))
+            })
+            .collect();
+        assert_eq!(walked, [None, Some(middle), None, Some(low)]);
     }
 
     #[test]

@@ -29,6 +29,7 @@ export type Action =
   | { type: "nextPage" }
   | { type: "lastPage" }
   | { type: "setZoom"; zoom: Zoom }
+  | { type: "setPlace"; place: Place }
   | LibraryAction;
 
 /** A library gesture. Score ids come from the view. */
@@ -152,6 +153,14 @@ export interface OpenScoreView {
   /** Why the PDF cannot be shown, if so. */
   problem: string | null;
   zoom: Zoom;
+  /** Where on the page to show, as shares of it; null is its top. */
+  place: Place | null;
+}
+
+/** A point of a page, as shares of its width and height. */
+export interface Place {
+  x: number;
+  y: number;
 }
 
 export interface ViewerView {

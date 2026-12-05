@@ -626,3 +626,62 @@ test("a region that fails to arrive leaves the page as it is", async () => {
   expect(sharp(container)).toBeNull();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
+
+test("once scrolling settles, the backend learns where the view is", async () => {
+  vi.useFakeTimers();
+  const { act, container } = setup(openScoreView({ zoom: 200 }));
+  resize(400, 600);
+  await arrive(container);
+  const region = layOut(400, 600);
+  await scrollTo(region, 200, 300);
+  expect(act).toHaveBeenLastCalledWith({
+    type: "setPlace",
+    place: { x: 0.5, y: 0.5 },
+  });
+});
+
+test("a place the backend already has is not sent again", async () => {
+  vi.useFakeTimers();
+  const { act, container } = setup(
+    openScoreView({ zoom: 200, place: { x: 0.5, y: 0.5 } }),
+  );
+  resize(400, 600);
+  await arrive(container);
+  const region = layOut(400, 600);
+  act.mockClear();
+  await scrollTo(region, 200, 300);
+  expect(act).not.toHaveBeenCalled();
+  await scrollTo(region, 200, 2000);
+  expect(act).toHaveBeenLastCalledWith({
+    type: "setPlace",
+    place: { x: 0.5, y: 1 },
+  });
+});
+
+test("a page comes back at the place the backend gives", async () => {
+  const { container } = setup(
+    openScoreView({ zoom: 200, place: { x: 0.5, y: 0.5 } }),
+  );
+  resize(400, 600);
+  // Laid out ahead, as the page must be when it arrives.
+  const region = area();
+  for (const key of ["scrollLeft", "scrollTop"]) {
+    Object.defineProperty(region, key, { value: 0, writable: true });
+  }
+  region.getBoundingClientRect = () =>
+    ({ left: 0, top: 0, width: 400, height: 600 }) as DOMRect;
+  const page = vi
+    .spyOn(HTMLImageElement.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: HTMLImageElement) {
+      const width = parseFloat(this.style.width) || 400;
+      return {
+        left: -region.scrollLeft,
+        top: -region.scrollTop,
+        width,
+        height: width * 1.5,
+      } as DOMRect;
+    });
+  await arrive(container);
+  page.mockRestore();
+  expect([region.scrollLeft, region.scrollTop]).toEqual([200, 300]);
+});

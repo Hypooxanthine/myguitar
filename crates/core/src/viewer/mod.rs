@@ -4,6 +4,7 @@
 
 mod page;
 mod pdf;
+mod place;
 mod state;
 mod zoom;
 
@@ -12,5 +13,6 @@ pub mod testing;
 
 pub use page::{InvalidPage, InvalidRegion, InvalidSize, Page, Region, Size};
 pub use pdf::{Image, NullPdf, Pdf, PdfError};
+pub use place::{InvalidPlace, Place};
 pub use state::{Contents, OpenScore, Viewer};
 pub use zoom::{InvalidZoom, Zoom};

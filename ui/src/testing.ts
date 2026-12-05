@@ -131,6 +131,7 @@ export function openScoreView(
     pages: 7,
     problem: null,
     zoom: "wholePage",
+    place: null,
     ...changes,
   };
 }

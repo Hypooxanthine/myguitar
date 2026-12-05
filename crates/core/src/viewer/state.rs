@@ -2,7 +2,7 @@
 
 use std::num::NonZeroU16;
 
-use super::{Page, Zoom};
+use super::{Page, Place, Zoom};
 use crate::library::ScoreId;
 
 /// What the Viewer knows of a Score's PDF.
@@ -23,6 +23,9 @@ pub struct OpenScore {
     pub contents: Contents,
     /// How large its pages are shown.
     pub zoom: Zoom,
+    /// Where on the page the Viewer was looking, once the UI tells; `None`
+    /// is the top of the page.
+    pub place: Option<Place>,
 }
 
 /// The Viewer: at most one Open score.
@@ -37,7 +40,8 @@ impl Viewer {
     }
 
     /// Opens a Score from the Library at the `zoom` it keeps: the Open score
-    /// again keeps its page, another Score starts at its first page.
+    /// again keeps its page, another Score starts at its first page. Either
+    /// shows from the top of the page.
     pub fn open(&mut self, id: ScoreId, contents: Contents, zoom: Zoom) {
         let page = match &self.open {
             Some(open) if open.id == id => open.page,
@@ -46,16 +50,25 @@ impl Viewer {
         self.restore(id, page, contents, zoom);
     }
 
-    /// Shows a Score at a saved page and zoom, as when myguitar starts: the
-    /// page stays within the pages, if they are known.
+    /// Shows a Score at a saved page and zoom, from the top of the page, as
+    /// when myguitar starts: the page stays within the pages, if they are
+    /// known.
     pub fn restore(&mut self, id: ScoreId, page: Page, contents: Contents, zoom: Zoom) {
         self.open = Some(OpenScore {
             id,
             page,
             contents,
             zoom,
+            place: None,
         });
         self.turn(|page, _| page);
+    }
+
+    /// Records where on the page the Viewer is looking, if a Score is open.
+    pub fn set_place(&mut self, place: Place) {
+        if let Some(open) = &mut self.open {
+            open.place = Some(place);
+        }
     }
 
     /// Reads the Open score's PDF again, after a Reimport: the page stays
@@ -95,7 +108,7 @@ impl Viewer {
     }
 
     /// Moves to the page `to` computes from the current page and the last
-    /// one, kept within the pages. Does nothing without pages.
+    /// one, kept within the pages, from its top. Does nothing without pages.
     fn turn(&mut self, to: impl FnOnce(i32, i32) -> i32) {
         let Some(open) = &mut self.open else { return };
         let Contents::Pages(count) = open.contents else {
@@ -103,7 +116,11 @@ impl Viewer {
         };
         let last = i32::from(count.get());
         let number = to(i32::from(open.page.number()), last).clamp(1, last);
-        open.page = Page::new(number as u16).expect("clamped from 1");
+        let page = Page::new(number as u16).expect("clamped from 1");
+        if page != open.page {
+            open.page = page;
+            open.place = None;
+        }
     }
 }
 
@@ -270,6 +287,39 @@ mod tests {
         assert_eq!(zoom(&viewer), Some(Zoom::Percent(300)));
         viewer.next();
         assert_eq!(zoom(&viewer), Some(Zoom::Percent(300)));
+    }
+
+    /// Where the Viewer looks on the Open score's page.
+    fn place(viewer: &Viewer) -> Option<Place> {
+        viewer.open_score().and_then(|open| open.place)
+    }
+
+    #[test]
+    fn the_place_is_kept_until_the_page_changes() {
+        let mut viewer = Viewer::default();
+        viewer.set_place(Place::new(0.5, 0.5).unwrap());
+        assert_eq!(viewer.open_score(), None);
+        viewer.open(LAYLA, pages(7), Zoom::Percent(200));
+        assert_eq!(place(&viewer), None, "from the top");
+        let middle = Place::new(0.5, 0.5).unwrap();
+        viewer.set_place(middle);
+        viewer.set_zoom(Zoom::Percent(300));
+        viewer.previous();
+        assert_eq!(place(&viewer), Some(middle), "still on page 1");
+        viewer.next();
+        assert_eq!(place(&viewer), None);
+    }
+
+    #[test]
+    fn opening_or_restoring_shows_the_top_of_the_page() {
+        let mut viewer = Viewer::default();
+        viewer.open(LAYLA, pages(7), Zoom::WholePage);
+        viewer.set_place(Place::new(0.5, 0.5).unwrap());
+        viewer.open(LAYLA, pages(7), Zoom::WholePage);
+        assert_eq!(place(&viewer), None);
+        viewer.set_place(Place::new(0.5, 0.5).unwrap());
+        viewer.restore(LAYLA, page(1), pages(7), Zoom::WholePage);
+        assert_eq!(place(&viewer), None);
     }
 
     #[test]
