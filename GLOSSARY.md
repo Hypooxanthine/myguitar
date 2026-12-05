@@ -50,7 +50,7 @@ The first step of an **Import**: myguitar examines the chosen files and folders 
 The file on the computer a **Score** was imported from, as it was named at **Import**.
 
 **Reimport**:
-Replacing the PDF of a **Score** with the current content of its **Source**. Its title, **Tags** and **Zoom** are kept.
+Replacing the PDF of a **Score** with the current content of its **Source**. Its title, **Tags**, **Zoom**, **Scrolling** and **Pages shown** are kept.
 
 **Tag**:
 A label the user attaches to **Scores** to group them. A **Score** can have any number of **Tags**.
@@ -76,7 +76,7 @@ How the **Library** sorts the **Shown scores**: by title from A to Z, or by **La
 _Avoid_: sort, filter
 
 **Viewer**:
-The **Tool** that shows a **Score** inside myguitar, one page at a time.
+The **Tool** that shows a **Score** inside myguitar.
 _Avoid_: reader, stand, player
 
 **Open score**:
@@ -84,16 +84,31 @@ The one **Score** the **Viewer** shows, opened from the **Library**. Opening it 
 _Avoid_: current score, active score
 
 **Zoom**:
-How large the **Viewer** shows the pages of a **Score**: **Whole page**, **Full width**, or a percentage of **Whole page**. Each **Score** keeps its own.
+How large the **Viewer** shows the pages of a **Score**: **Whole page**, **Full width**, or a percentage of **Whole page**. It applies to a page, or to a whole **Spread** with **Two pages**. Each **Score** keeps its own.
 _Avoid_: scale, magnification
 
 **Whole page**:
-The **Zoom** where the whole page fits in the **Viewer**: 100 %. A **Score** never zoomed has it.
+The **Zoom** where the whole page, or the whole **Spread**, fits in the **Viewer**: 100 %. A **Score** never zoomed has it.
 _Avoid_: fit page
 
 **Full width**:
-The **Zoom** where the page fills the width of the **Viewer** and scrolls vertically.
+The **Zoom** where the page, or the **Spread**, fills the width of the **Viewer** and scrolls vertically.
 _Avoid_: fit width
+
+**Scrolling**:
+How the **Viewer** moves from one page to the next: **Page by page**, or continuously through all the pages, either **Vertical** (pages one under the other) or **Horizontal** (pages side by side, the wheel moving sideways). Continuously, the page at the centre of the **Viewer** is the one it is on. Each **Score** keeps its own; a **Score** never set has **Page by page**.
+_Avoid_: mode, layout, flow
+
+**Page by page**:
+The **Scrolling** where the **Viewer** shows one page, or one **Spread**, at a time. The wheel moves through it, and one more notch at its edge turns to the next or previous one.
+
+**Pages shown**:
+Whether the **Viewer** shows **One page** or **Two pages** side by side, and with **Two pages**, whether odd or even pages sit on the left. Each **Score** keeps its own, the side included even while it shows **One page**; a **Score** never set shows **One page**, odd on the left.
+_Avoid_: two-up, book mode
+
+**Spread**:
+Two pages shown side by side with **Two pages**: (1–2), (3–4)… with odd pages on the left, or 1 alone on the right, then (2–3), (4–5)… with even pages on the left. A page without its partner keeps its side, the other half left empty. Turning a page moves by a whole **Spread**.
+_Avoid_: double page
 
 **History**:
 The sequence of **Tools** shown during a session, walked with **Back** and **Forward**. For the **Viewer**, each step also holds its **Open score** and where it was on the page, so **Back** can open a previous **Score** again. Only showing another **Tool**, or opening a **Score**, adds to it; it starts afresh at each launch.
