@@ -299,17 +299,23 @@
     sharp.clear();
     wantedSharp.clear();
     shown = { id: score!.id, first };
+    turnedFrom = null;
     if (area) area.scrollTop = 0;
     const place = score!.place;
     if (opening && place && area) {
       anchor = { ...centreOf(), fx: place.x, fy: place.y, first };
     }
-    void refineLater();
+    void refineLater(fromBottom);
+    fromBottom = false;
   }
 
-  /** Once the sheet is laid out, keeps its anchor and refines it. */
-  async function refineLater() {
+  /** Once the sheet is laid out, keeps its anchor, or shows its bottom,
+   * and refines it. */
+  async function refineLater(bottom = false) {
     await tick();
+    if (bottom && area && shownLayout && size) {
+      area.scrollTop = shownLayout.content.height - size.height;
+    }
     keepAnchor();
     refine();
   }
@@ -428,19 +434,63 @@
   }
 
   /** Ctrl+wheel zooms a step each time the wheel adds up to `WHEEL_STEP`.
-   * The listener is not passive, to keep the gesture from the WebView. */
-  function wheelZoom(area: HTMLElement) {
-    let distance = 0;
+   * Page by page, the wheel turns the page once it adds up to a step past
+   * the edge. The listener is not passive, to keep these gestures from the
+   * WebView. */
+  function wheel(area: HTMLElement) {
+    let zooming = 0;
+    let pushing = 0;
     const onwheel = (event: WheelEvent) => {
-      if (!event.ctrlKey) return;
+      if (event.ctrlKey) {
+        event.preventDefault();
+        zooming += event.deltaY;
+        if (Math.abs(zooming) < WHEEL_STEP) return;
+        zoomBy({ type: zooming < 0 ? "zoomIn" : "zoomOut" }, inArea(event));
+        zooming = 0;
+        return;
+      }
+      const forward = event.deltaY > 0;
+      if (event.shiftKey || event.deltaY === 0 || !atEdge(forward)) {
+        pushing = 0;
+        return;
+      }
       event.preventDefault();
-      distance += event.deltaY;
-      if (Math.abs(distance) < WHEEL_STEP) return;
-      zoomBy({ type: distance < 0 ? "zoomIn" : "zoomOut" }, inArea(event));
-      distance = 0;
+      // A push the other way starts again.
+      if (pushing !== 0 && pushing > 0 !== forward) pushing = 0;
+      pushing += event.deltaY;
+      if (Math.abs(pushing) < WHEEL_STEP) return;
+      pushing = 0;
+      turnByWheel(forward);
     };
     area.addEventListener("wheel", onwheel, { passive: false });
     return () => area.removeEventListener("wheel", onwheel);
+  }
+
+  /** Whether the sheet shown is seen to its bottom (`forward`) or its
+   * top, Page by page. */
+  function atEdge(forward: boolean): boolean {
+    if (score?.scrolling !== "pageByPage" || !shownLayout || !size) {
+      return false;
+    }
+    const top = area!.scrollTop;
+    // A pixel of slack: scrolling stops on fractions.
+    if (!forward) return top <= 1;
+    return top + size.height >= shownLayout.content.height - 1;
+  }
+
+  /** The page the wheel last turned from, until the new one is shown: one
+   * turn at a time. */
+  let turnedFrom: number | null = null;
+  /** Whether the page coming shows from its bottom. */
+  let fromBottom = false;
+
+  function turnByWheel(forward: boolean) {
+    const type = forward ? "nextPage" : "previousPage";
+    if (!score || !enabled({ type }) || turnedFrom === score.page) return;
+    if (shown?.first !== score.page) return;
+    turnedFrom = score.page;
+    fromBottom = !forward;
+    act({ type });
   }
 
   const BUTTONS: [PageCommand["type"], string, string][] = [
@@ -563,7 +613,7 @@
         {onmousedown}
         {onscroll}
         {@attach measure}
-        {@attach wheelZoom}
+        {@attach wheel}
       >
         {#if shownLayout}
           <div

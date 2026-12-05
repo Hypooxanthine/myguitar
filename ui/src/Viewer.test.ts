@@ -1,7 +1,7 @@
 // Drives the viewer as a user would: by accessible names, clicks and keys.
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
-import { flushSync } from "svelte";
+import { flushSync, tick } from "svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import Viewer from "./Viewer.svelte";
 import type { OpenScoreView } from "./backend";
@@ -765,4 +765,80 @@ test("the Two pages buttons choose the pages shown", async () => {
     type: "setPagesShown",
     pagesShown: { count: "one", left: "even" },
   });
+});
+
+/** Turns the wheel over the area by `deltaY`; returns whether the WebView
+ * was kept from scrolling. */
+function wheel(deltaY: number, init: WheelEventInit = {}): boolean {
+  const event = new WheelEvent("wheel", { deltaY, cancelable: true, ...init });
+  area().dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
+test("at Whole page, each notch of the wheel turns a page", async () => {
+  const { act, container, show } = setup();
+  resize(400, 600);
+  layOut(400, 600);
+  await arrive(container);
+  expect(wheel(100)).toBe(true);
+  expect(act).toHaveBeenLastCalledWith({ type: "nextPage" });
+  wheel(100);
+  await show(openScoreView({ page: 4 }));
+  wheel(100);
+  expect(act).toHaveBeenCalledTimes(1);
+  await arrive(container);
+  wheel(-100);
+  expect(act).toHaveBeenLastCalledWith({ type: "previousPage" });
+  expect(act).toHaveBeenCalledTimes(2);
+});
+
+test("a zoomed page scrolls with the wheel, then turns past its edge", async () => {
+  const { act, container } = setup(openScoreView({ zoom: 200 }));
+  resize(400, 600);
+  const region = layOut(400, 600);
+  await arrive(container);
+  // The page is 1200 CSS pixels high.
+  region.scrollTop = 300;
+  expect(wheel(100)).toBe(false);
+  region.scrollTop = 599.5;
+  expect(wheel(30)).toBe(true);
+  expect(wheel(-30)).toBe(false);
+  expect(wheel(30)).toBe(true);
+  expect(act).not.toHaveBeenCalled();
+  expect(wheel(30)).toBe(true);
+  expect(act).toHaveBeenLastCalledWith({ type: "nextPage" });
+  region.scrollTop = 0;
+  wheel(-120);
+  expect(act).toHaveBeenCalledTimes(1);
+});
+
+test("the page before comes from its bottom", async () => {
+  const { act, container, show } = setup(openScoreView({ zoom: 200 }));
+  resize(400, 600);
+  const region = layOut(400, 600);
+  await arrive(container);
+  region.scrollLeft = 50;
+  wheel(-100);
+  expect(act).toHaveBeenLastCalledWith({ type: "previousPage" });
+  await show(openScoreView({ zoom: 200, page: 2 }));
+  await arrive(container);
+  await tick();
+  expect([region.scrollLeft, region.scrollTop]).toEqual([50, 600]);
+  await show(openScoreView({ zoom: 200, page: 3 }));
+  await arrive(container);
+  await tick();
+  expect(region.scrollTop).toBe(0);
+});
+
+test("the wheel turns no page past the ends, sideways or continuously", async () => {
+  const { act, container, show } = setup(openScoreView({ page: 7 }));
+  resize(400, 600);
+  layOut(400, 600);
+  await arrive(container);
+  wheel(100);
+  wheel(100, { shiftKey: true });
+  wheel(0, { deltaX: 100 });
+  await show(openScoreView({ page: 7, scrolling: "vertical" }));
+  expect(wheel(-100)).toBe(false);
+  expect(act).not.toHaveBeenCalled();
 });

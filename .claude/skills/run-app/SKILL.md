@@ -46,6 +46,8 @@ powershell -File .claude/skills/run-app/scripts/input.ps1 -Key Left -Alt
 powershell -File .claude/skills/run-app/scripts/input.ps1 -Key Add -Ctrl
 powershell -File .claude/skills/run-app/scripts/input.ps1 -Button X1          # mouse back
 powershell -File .claude/skills/run-app/scripts/input.ps1 -Button Left -X 300 -Y 200
+powershell -File .claude/skills/run-app/scripts/input.ps1 -Wheel 3           # 3 notches down; -3 up
+powershell -File .claude/skills/run-app/scripts/input.ps1 -Wheel -1 -Ctrl    # zoom in
 ```
 
 - It brings the window to the front, moves the cursor (by default to the window's centre) and sends real input through Windows (`keybd_event`, `mouse_event`), then waits 0.5 s.

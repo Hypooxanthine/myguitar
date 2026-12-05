@@ -2,6 +2,7 @@
 # through the OS and WebView2, unlike events dispatched from the page.
 #   input.ps1 -Key Left -Alt          a key, with optional -Ctrl -Shift -Alt
 #   input.ps1 -Button X1 [-X 300 -Y 200]
+#   input.ps1 -Wheel 3 [-Ctrl] [-Shift]   notches down (negative: up)
 # Keys are System.Windows.Forms.Keys names (Left, PageDown, Space, A, F2...).
 # Buttons: Left, Right, Middle, X1 (back), X2 (forward). -X/-Y are from the
 # window's top left corner; by default its centre.
@@ -11,11 +12,12 @@ param(
     [switch]$Shift,
     [switch]$Alt,
     [ValidateSet("Left", "Right", "Middle", "X1", "X2")][string]$Button,
+    [int]$Wheel = 0,
     [int]$X = -1,
     [int]$Y = -1
 )
 $ErrorActionPreference = "Stop"
-if (-not $Key -and -not $Button) { throw "Give -Key or -Button." }
+if (-not $Key -and -not $Button -and -not $Wheel) { throw "Give -Key, -Button or -Wheel." }
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type @"
 using System;
@@ -48,20 +50,33 @@ function Send-Key([byte]$code, [bool]$extended, [bool]$up) {
     [Input]::keybd_event($code, 0, $flags, [UIntPtr]::Zero)
 }
 
+$modifiers = @()
+if ($Ctrl) { $modifiers += 0x11 }
+if ($Shift) { $modifiers += 0x10 }
+if ($Alt) { $modifiers += 0x12 }
+foreach ($modifier in $modifiers) { Send-Key $modifier $false $false }
+
 if ($Key) {
     $code = [byte][System.Windows.Forms.Keys]$Key
     # Arrows and the navigation block are extended keys.
     $extended = $code -in 33..40 + 45, 46
-    $modifiers = @()
-    if ($Ctrl) { $modifiers += 0x11 }
-    if ($Shift) { $modifiers += 0x10 }
-    if ($Alt) { $modifiers += 0x12 }
-    foreach ($modifier in $modifiers) { Send-Key $modifier $false $false }
     Send-Key $code $extended $false
     Send-Key $code $extended $true
-    [array]::Reverse($modifiers)
-    foreach ($modifier in $modifiers) { Send-Key $modifier $false $true }
 }
+
+if ($Wheel) {
+    # One notch is 120; Windows counts away from the user as positive.
+    $MOUSEEVENTF_WHEEL = 0x800
+    foreach ($notch in 1..[math]::Abs($Wheel)) {
+        $data = [uint32][uint32]::MaxValue + 1 - 120
+        if ($Wheel -lt 0) { $data = 120 }
+        [Input]::mouse_event($MOUSEEVENTF_WHEEL, 0, 0, $data, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 150
+    }
+}
+
+[array]::Reverse($modifiers)
+foreach ($modifier in $modifiers) { Send-Key $modifier $false $true }
 
 if ($Button) {
     # Down and up flags of mouse_event, and the X button number.
