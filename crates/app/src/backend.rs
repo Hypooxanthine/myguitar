@@ -229,9 +229,10 @@ impl<P: Player, F: Files> Backend<P, F> {
         saved: Saved,
         player: P,
         audio_error: Option<String>,
-        library: LibrarySetup<F>,
+        mut library: LibrarySetup<F>,
         pdf: Arc<dyn Pdf + Send + Sync>,
     ) -> Self {
+        library.library.set_order(saved.order);
         let mut viewer = Viewer::default();
         if let Some((id, page)) = saved.open_score {
             viewer::restore(&mut viewer, &library.library, pdf.as_ref(), id, page);
@@ -271,6 +272,7 @@ impl<P: Player, F: Files> Backend<P, F> {
             settings: *self.metronome.settings(),
             layout: self.layout,
             open_score: self.viewer.open_score().map(|open| (open.id, open.page)),
+            order: self.library.library.order(),
         }
     }
 
@@ -489,6 +491,7 @@ impl<P: Player, F: Files> Backend<P, F> {
 pub(crate) mod tests {
     use std::time::Duration;
 
+    use myguitar_core::library::Order;
     use myguitar_core::library::testing::MemoryFiles;
     use myguitar_core::metronome::Settings;
     use myguitar_core::metronome::testing::{PlayerCall, RecordingPlayer};
@@ -747,6 +750,26 @@ pub(crate) mod tests {
             backend.view().audio_error.as_deref(),
             Some("no audio output device found")
         );
+    }
+
+    #[test]
+    fn the_order_is_saved_and_restored() {
+        let mut backend = backend();
+        assert_eq!(backend.saved().order, Order::Title);
+        send(
+            &mut backend,
+            action(json!({ "type": "setOrder", "order": "lastOpened" })),
+        );
+        let saved = backend.saved();
+        assert_eq!(saved.order, Order::LastOpened);
+        let restored = Backend::new(
+            saved,
+            RecordingPlayer::default(),
+            None,
+            library_setup(),
+            Arc::new(FakePdf::default()),
+        );
+        assert_eq!(restored.saved().order, Order::LastOpened);
     }
 
     #[test]
