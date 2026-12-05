@@ -6,7 +6,12 @@
   import Viewer from "./Viewer.svelte";
   import type { Action, Progress, Send, ToolId, View } from "./backend";
   import type { Platform } from "./platform";
-  import { type WalkCommand, walkButton, walkShortcut } from "./shortcuts";
+  import {
+    type WalkCommand,
+    fullscreenShortcut,
+    walkButton,
+    walkShortcut,
+  } from "./shortcuts";
 
   /** How often the beat indicator refreshes while playing. */
   const REFRESH_MS = 15;
@@ -62,6 +67,11 @@
   }
 
   function onkeydown(event: KeyboardEvent) {
+    if (fullscreenShortcut(event)) {
+      event.preventDefault();
+      platform.toggleFullscreen();
+      return;
+    }
     const command = walkShortcut(event);
     if (command) walk(command, event);
   }

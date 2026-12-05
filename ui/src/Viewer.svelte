@@ -1081,7 +1081,7 @@
   }
 
   .link:hover,
-  .link:focus-visible {
+  :global(:root[data-focus-ring]) .link:focus-visible {
     background: color-mix(in srgb, var(--focus) 15%, transparent);
   }
 

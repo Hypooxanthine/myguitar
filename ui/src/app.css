@@ -285,7 +285,12 @@ button[aria-pressed="true"]:hover:not(:disabled),
   color: var(--selected-fg);
 }
 
+/* The ring shows only where the keyboard moved the focus: focus-ring.ts. */
 :focus-visible {
+  outline: none;
+}
+
+:where(:root[data-focus-ring]) :focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }

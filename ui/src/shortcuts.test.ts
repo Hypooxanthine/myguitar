@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   commandKey,
+  fullscreenShortcut,
   ownsKey,
   pageShortcut,
   shortcut,
@@ -189,5 +190,24 @@ describe("walkButton", () => {
 
   test("the other buttons do not walk", () => {
     for (const button of [0, 1, 2]) expect(walkButton(button)).toBeNull();
+  });
+});
+
+describe("fullscreenShortcut", () => {
+  test("F11 alone toggles full screen", () => {
+    expect(fullscreenShortcut(keys("F11"))).toBe(true);
+  });
+
+  test("other keys, combinations and held F11 do not", () => {
+    expect(fullscreenShortcut(keys("F10"))).toBe(false);
+    for (const modifier of [
+      "shiftKey",
+      "ctrlKey",
+      "altKey",
+      "metaKey",
+      "repeat",
+    ]) {
+      expect(fullscreenShortcut(keys("F11", { [modifier]: true }))).toBe(false);
+    }
   });
 });

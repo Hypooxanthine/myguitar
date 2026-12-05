@@ -1,6 +1,7 @@
 // What the UI needs from the desktop: native pickers and dropped files.
 // Thin glue over Tauri, excluded from coverage like main.ts; tests pass a fake.
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 
 /** Where a drag of files over the window is, in CSS pixels from the
@@ -18,6 +19,8 @@ export interface Platform {
   /** Calls `handler` as files are dragged over the window; resolves to a
    * function that stops listening. */
   onDrag(handler: (drag: Drag) => void): Promise<() => void>;
+  /** Puts the window in full screen, or out of it. */
+  toggleFullscreen(): Promise<void>;
 }
 
 function list(picked: string | string[] | null): string[] {
@@ -42,5 +45,9 @@ export const platform: Platform = {
         handler({ type: "drop", x, y, paths: payload.paths });
       else handler({ type: "over", x, y });
     });
+  },
+  async toggleFullscreen() {
+    const window = getCurrentWindow();
+    await window.setFullscreen(!(await window.isFullscreen()));
   },
 };

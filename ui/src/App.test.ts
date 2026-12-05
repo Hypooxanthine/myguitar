@@ -317,3 +317,18 @@ test("the progress keeps the History from walking", async () => {
   expect(backend.actions()).not.toContainEqual({ type: "forward" });
   finish();
 });
+
+test("F11 puts the window in full screen or out of it", async () => {
+  const fake = fakePlatform();
+  render(App, {
+    send: fakeBackend(view()).send,
+    platform: fake.platform,
+  });
+  await screen.findByRole("main");
+  const event = new KeyboardEvent("keydown", { key: "F11", cancelable: true });
+  window.dispatchEvent(event);
+  expect(fake.platform.toggleFullscreen).toHaveBeenCalledOnce();
+  expect(event.defaultPrevented).toBe(true);
+  await fireEvent.keyDown(window, { key: "F11", ctrlKey: true });
+  expect(fake.platform.toggleFullscreen).toHaveBeenCalledOnce();
+});

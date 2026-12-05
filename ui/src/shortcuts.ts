@@ -125,3 +125,10 @@ export function walkButton(button: number): WalkCommand | null {
   if (button === 4) return { type: "forward" };
   return null;
 }
+
+/** Whether a key press puts the window in full screen or out of it: F11
+ * alone, not held. */
+export function fullscreenShortcut(event: Keys): boolean {
+  if (combined(event) || event.shiftKey || event.repeat) return false;
+  return event.key === "F11";
+}
