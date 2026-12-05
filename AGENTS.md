@@ -27,7 +27,7 @@
 ## Commands
 
 - Setup, once: `npm install` (needs Node.js LTS), then `powershell -File scripts/fetch-pdfium.ps1` (the PDFium DLL, needed to build the app)
-- Run: `npm run tauri dev` (Vite dev server with hot reload, then the app)
+- Run: `npm run tauri dev` (Vite dev server with hot reload, then the app). To drive it and check a change: the `run-app` skill, which backs up and restores the user's data.
 - Release build (MSI): `npm run tauri build`
 - Test: `cargo test --workspace` and `npm test`
 - All checks (format, clippy, types, tests, coverage >= 95% for Rust and for the UI): `powershell -File scripts/check.ps1`. Run it before every commit.
@@ -38,6 +38,7 @@
 - Line coverage: 95% minimum. Only startup and hardware glue is excluded (`app/src/main.rs`, `audio/src/output.rs`, `pdf/src/binding.rs`, `ui/src/main.ts`, `ui/src/platform.ts`): keep it thin.
 - Rust unit tests sit next to the code (`#[cfg(test)]`). UI tests (`ui/src/*.test.ts`) use Vitest and Testing Library: drive components by accessible role and name, with a fake `send`.
 - Never sacrifice input validation, error handling, security or accessibility.
+- Check every user-visible change in the real app, driven with real input: the `run-app` skill. jsdom has no WebView2, layout or OS input. Report what could not be checked there.
 
 ## Working style
 
