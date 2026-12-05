@@ -103,7 +103,7 @@ _Avoid_: mode, layout, flow
 The **Scrolling** where the **Viewer** shows one page, or one **Spread**, at a time. The wheel moves through it, and one more notch at its edge turns to the next or previous one.
 
 **Pages shown**:
-Whether the **Viewer** shows **One page** or **Two pages** side by side, and with **Two pages**, whether odd or even pages sit on the left. Each **Score** keeps its own, the side included even while it shows **One page**; a **Score** never set shows **One page**, odd on the left.
+Whether the **Viewer** shows **One page** or **Two pages** side by side, and with **Two pages**, whether odd or even pages sit on the left. Each **Score** keeps its own, the side included even while it shows **One page**; a **Score** never set shows **Two pages**, odd on the left.
 _Avoid_: two-up, book mode
 
 **Spread**:

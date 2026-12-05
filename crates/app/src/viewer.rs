@@ -197,7 +197,7 @@ mod tests {
             json!({ "score": {
                 "id": 1, "title": "Layla", "page": 1, "pages": 7, "sizes": vec![a4; 7],
                 "problem": null,
-                "zoom": "wholePage", "pagesShown": { "count": "one", "left": "odd" },
+                "zoom": "wholePage", "pagesShown": { "count": "two", "left": "odd" },
                 "scrolling": "pageByPage", "place": null, "links": []
             } })
         );
@@ -249,7 +249,7 @@ mod tests {
             json!({ "score": {
                 "id": 2, "title": "Blackbird", "page": 1, "pages": null, "sizes": [],
                 "problem": "damaged",
-                "zoom": "wholePage", "pagesShown": { "count": "one", "left": "odd" },
+                "zoom": "wholePage", "pagesShown": { "count": "two", "left": "odd" },
                 "scrolling": "pageByPage", "place": null, "links": []
             } })
         );
@@ -277,10 +277,10 @@ mod tests {
         send(&mut backend, json!({ "type": "openScore", "id": 1 }));
         for (action, expected) in [
             ("previousPage", 1),
-            ("nextPage", 2),
+            ("nextPage", 3),
             ("lastPage", 7),
             ("nextPage", 7),
-            ("previousPage", 6),
+            ("previousPage", 5),
             ("firstPage", 1),
         ] {
             let view = send(&mut backend, json!({ "type": action }));
@@ -336,7 +336,7 @@ mod tests {
             json!({ "type": "chooseTool", "tool": "viewer" }),
         );
         let score = view.viewer.unwrap().score.unwrap();
-        assert_eq!((score.page, score.pages), (4, Some(4)));
+        assert_eq!((score.page, score.pages), (3, Some(4)), "the last Spread");
     }
 
     fn saved_viewer(id: u64, page: u16) -> Saved {
@@ -358,7 +358,7 @@ mod tests {
         send(&mut backend, json!({ "type": "nextPage" }));
         assert_eq!(
             backend.saved().open_score,
-            Some((ScoreId(1), Page::new(2).unwrap()))
+            Some((ScoreId(1), Page::new(3).unwrap()))
         );
     }
 
@@ -468,16 +468,17 @@ mod tests {
     fn two_pages_turn_by_spread_and_each_score_keeps_them() {
         let (mut backend, _) = backend();
         send(&mut backend, json!({ "type": "openScore", "id": 1 }));
-        send(&mut backend, json!({ "type": "nextPage" }));
-        let two = json!({ "count": "two", "left": "odd" });
+        let view = send(&mut backend, json!({ "type": "nextPage" }));
+        assert_eq!(page(&view), 3, "Two pages, odd on the left, by default");
+        let even = json!({ "count": "two", "left": "even" });
         let view = send(
             &mut backend,
-            json!({ "type": "setPagesShown", "pagesShown": two }),
+            json!({ "type": "setPagesShown", "pagesShown": even }),
         );
-        assert_eq!(shown(&view)["score"]["pagesShown"], two);
-        assert_eq!(page(&view), 1, "the first page of its Spread");
+        assert_eq!(shown(&view)["score"]["pagesShown"], even);
+        assert_eq!(page(&view), 2, "the first page of its Spread");
         let view = send(&mut backend, json!({ "type": "nextPage" }));
-        assert_eq!(page(&view), 3);
+        assert_eq!(page(&view), 4);
         send(
             &mut backend,
             json!({ "type": "chooseTool", "tool": "library" }),
@@ -485,10 +486,10 @@ mod tests {
         let view = send(&mut backend, json!({ "type": "openScore", "id": 2 }));
         assert_eq!(
             shown(&view)["score"]["pagesShown"],
-            json!({ "count": "one", "left": "odd" })
+            json!({ "count": "two", "left": "odd" })
         );
         let view = send(&mut backend, json!({ "type": "openScore", "id": 1 }));
-        assert_eq!(shown(&view)["score"]["pagesShown"], two);
+        assert_eq!(shown(&view)["score"]["pagesShown"], even);
     }
 
     #[test]
@@ -534,12 +535,12 @@ mod tests {
             .into_iter()
             .map(|action| spot(&send(&mut backend, json!({ "type": action }))))
             .collect();
-        assert_eq!(walked, [None, Some((1, 3)), None, Some((2, 1))]);
+        assert_eq!(walked, [None, Some((1, 5)), None, Some((2, 1))]);
         send(&mut backend, json!({ "type": "back" }));
         send(&mut backend, json!({ "type": "back" }));
         assert_eq!(
             backend.saved().open_score,
-            Some((ScoreId(1), Page::new(3).unwrap())),
+            Some((ScoreId(1), Page::new(5).unwrap())),
             "the Open score again"
         );
     }
@@ -711,11 +712,11 @@ mod tests {
             &mut backend,
             json!({ "type": "followLink", "page": 6, "place": song }),
         );
-        assert_eq!((page(&view), place(&view)), (6, song.clone()));
+        assert_eq!((page(&view), place(&view)), (5, song.clone()), "its Spread");
         let view = send(&mut backend, json!({ "type": "back" }));
-        assert_eq!((page(&view), place(&view)), (2, contents.clone()));
+        assert_eq!((page(&view), place(&view)), (1, contents.clone()));
         let view = send(&mut backend, json!({ "type": "forward" }));
-        assert_eq!((page(&view), place(&view)), (6, song.clone()));
+        assert_eq!((page(&view), place(&view)), (5, song.clone()));
         let action = json!({ "type": "followLink", "page": 0, "place": song });
         assert!(serde_json::from_value::<Action>(action).is_err());
     }

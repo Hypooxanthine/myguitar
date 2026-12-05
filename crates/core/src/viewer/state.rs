@@ -237,7 +237,7 @@ mod tests {
     #[test]
     fn navigation_stays_within_the_pages() {
         let mut viewer = Viewer::default();
-        viewer.open(LAYLA, pages(3), Settings::default());
+        viewer.open(LAYLA, pages(3), one_page());
         viewer.previous();
         assert_eq!(shown(&viewer), Some((LAYLA, 1)));
         viewer.next();
@@ -273,11 +273,11 @@ mod tests {
     #[test]
     fn opening_the_open_score_again_keeps_its_page() {
         let mut viewer = Viewer::default();
-        viewer.open(LAYLA, pages(7), Settings::default());
+        viewer.open(LAYLA, pages(7), one_page());
         viewer.last();
-        viewer.open(LAYLA, pages(7), Settings::default());
+        viewer.open(LAYLA, pages(7), one_page());
         assert_eq!(shown(&viewer), Some((LAYLA, 7)));
-        viewer.open(LAYLA, pages(4), Settings::default());
+        viewer.open(LAYLA, pages(4), one_page());
         assert_eq!(shown(&viewer), Some((LAYLA, 4)));
     }
 
@@ -293,7 +293,7 @@ mod tests {
     #[test]
     fn a_reimport_keeps_the_page_within_the_new_pages() {
         let mut viewer = Viewer::default();
-        viewer.open(LAYLA, pages(7), Settings::default());
+        viewer.open(LAYLA, pages(7), one_page());
         viewer.last();
         viewer.refresh(pages(4));
         assert_eq!(shown(&viewer), Some((LAYLA, 4)));
@@ -400,6 +400,17 @@ mod tests {
         assert_eq!(place(&viewer), None);
     }
 
+    /// The settings of a Score shown as One page.
+    fn one_page() -> Settings {
+        Settings {
+            pages_shown: PagesShown {
+                count: PageCount::One,
+                left: LeftPages::Odd,
+            },
+            ..Settings::default()
+        }
+    }
+
     /// The settings of a Score shown as Two pages, `left` on the left.
     fn two(left: LeftPages) -> Settings {
         Settings {
@@ -462,7 +473,7 @@ mod tests {
         let mut viewer = Viewer::default();
         viewer.set_pages_shown(two(LeftPages::Odd).pages_shown);
         assert_eq!(viewer.open_score(), None);
-        viewer.open(LAYLA, pages(7), Settings::default());
+        viewer.open(LAYLA, pages(7), one_page());
         viewer.last();
         viewer.previous();
         viewer.set_place(here(&viewer), Place::new(0.5, 0.5).unwrap());
@@ -474,10 +485,10 @@ mod tests {
         viewer.set_place(here(&viewer), Place::new(0.5, 0.5).unwrap());
         viewer.set_pages_shown(two(LeftPages::Odd).pages_shown);
         assert!(place(&viewer).is_some(), "unchanged");
-        viewer.set_pages_shown(PagesShown::default());
+        viewer.set_pages_shown(one_page().pages_shown);
         assert_eq!(shown(&viewer), Some((LAYLA, 5)));
         let open = viewer.open_score().unwrap();
-        assert_eq!(open.settings.pages_shown, PagesShown::default());
+        assert_eq!(open.settings.pages_shown, one_page().pages_shown);
     }
 
     #[test]

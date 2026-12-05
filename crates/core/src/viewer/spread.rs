@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PageCount {
-    #[default]
     One,
+    #[default]
     Two,
 }
 
@@ -85,8 +85,8 @@ mod tests {
     }
 
     #[test]
-    fn a_score_never_set_shows_one_page_odd_on_the_left() {
-        assert_eq!(PagesShown::default(), ONE);
+    fn a_score_never_set_shows_two_pages_odd_on_the_left() {
+        assert_eq!(PagesShown::default(), ODD);
     }
 
     #[test]
