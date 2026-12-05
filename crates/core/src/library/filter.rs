@@ -116,8 +116,9 @@ impl Filter {
         shown
     }
 
-    /// Every tag carried by a score, with its count: those counting at
-    /// least one score first, then the others, each group sorted by name.
+    /// Every tag carried by a score, with its count, in three groups: the
+    /// selected tags, then those counting at least one score, then the
+    /// others, each group sorted by name.
     pub fn tag_counts(&self, scores: &[Score]) -> Vec<TagCount> {
         let mut tags: Vec<TagName> = Vec::new();
         for tag in scores.iter().flat_map(|score| &score.tags) {
@@ -141,8 +142,12 @@ impl Filter {
                 }
             })
             .collect();
-        // Stable: each group stays sorted by name (`false < true`).
-        counts.sort_by_key(|tag| tag.count == 0);
+        // Stable: each group stays sorted by name.
+        counts.sort_by_key(|tag| match (tag.selected, tag.count) {
+            (true, _) => 0,
+            (false, 1..) => 1,
+            (false, 0) => 2,
+        });
         counts
     }
 }
@@ -317,8 +322,8 @@ mod tests {
         assert_eq!(
             counts(&filter(&["Clapton"])),
             [
-                ("Blues".into(), 1, false),
                 ("Clapton".into(), 2, true),
+                ("Blues".into(), 1, false),
                 ("Fingerstyle".into(), 1, false),
                 ("Folk".into(), 1, false),
             ]
@@ -326,13 +331,13 @@ mod tests {
     }
 
     #[test]
-    fn tags_counting_no_score_come_last() {
+    fn selected_tags_come_first_and_tags_counting_no_score_last() {
         assert_eq!(
             counts(&filter(&["Folk"])),
             [
+                ("Folk".into(), 2, true),
                 ("Clapton".into(), 1, false),
                 ("Fingerstyle".into(), 2, false),
-                ("Folk".into(), 2, true),
                 ("Blues".into(), 0, false),
             ]
         );
@@ -345,10 +350,25 @@ mod tests {
         assert_eq!(
             counts(&filter),
             [
-                ("Fingerstyle".into(), 1, false),
                 ("Folk".into(), 1, true),
+                ("Fingerstyle".into(), 1, false),
                 ("Blues".into(), 0, false),
                 ("Clapton".into(), 0, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn selected_tags_stay_first_when_they_count_no_score() {
+        let mut filter = filter(&["Folk"]);
+        filter.search = "nothing like this".into();
+        assert_eq!(
+            counts(&filter),
+            [
+                ("Folk".into(), 0, true),
+                ("Blues".into(), 0, false),
+                ("Clapton".into(), 0, false),
+                ("Fingerstyle".into(), 0, false),
             ]
         );
     }

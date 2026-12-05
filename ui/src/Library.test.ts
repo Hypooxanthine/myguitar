@@ -127,6 +127,30 @@ test("tags filter the scores", async () => {
   expect(act).toHaveBeenLastCalledWith({ type: "clearTags" });
 });
 
+test("a line sets apart the tags that no shown score carries", () => {
+  const separator = () =>
+    screen.queryByRole("separator", { hidden: true }) as HTMLElement | null;
+  const { show } = setup(
+    libraryView({
+      tags: [
+        { name: "Folk", count: 0, selected: true },
+        { name: "Blues", count: 1, selected: false },
+        { name: "Clapton", count: 0, selected: false },
+        { name: "Jazz", count: 0, selected: false },
+      ],
+    }),
+  );
+  // Decorative: each tag already tells its count.
+  expect(separator()).toHaveAttribute("aria-hidden", "true");
+  expect(separator()?.previousElementSibling).toBe(button("Blues 1"));
+  expect(separator()?.nextElementSibling).toBe(button("Clapton 0"));
+  // Nothing to set apart: every tag counts a score, or none does.
+  show(libraryView({ tags: [{ name: "Blues", count: 1, selected: false }] }));
+  expect(separator()).toBeNull();
+  show(libraryView({ tags: [{ name: "Blues", count: 0, selected: false }] }));
+  expect(separator()).toBeNull();
+});
+
 test("picked files and folders are prepared for import", async () => {
   const { act, fake, user } = setup();
   await user.click(button("Import files"));

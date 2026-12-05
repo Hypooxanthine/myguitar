@@ -59,6 +59,10 @@
   let readOnly = $derived(view.broken !== null);
   let known = $derived(view.tags.map((tag) => tag.name));
   let anySelected = $derived(view.tags.some((tag) => tag.selected));
+  /** Where the tags that no shown score carries start: the view sends them last. */
+  let uncounted = $derived(
+    view.tags.findIndex((tag) => !tag.selected && tag.count === 0),
+  );
   let selected = $derived(view.scores.filter((score) => score.selected));
   let selectedCount = $derived(selected.length);
   /** The score the list's single tab stop is on: the focused one if shown. */
@@ -399,7 +403,10 @@
           </button>
         </div>
         <div class="tag-list" role="group" aria-label="Tags">
-          {#each view.tags as tag (tag.name)}
+          {#each view.tags as tag, index (tag.name)}
+            {#if index > 0 && index === uncounted}
+              <hr aria-hidden="true" />
+            {/if}
             <button
               class="tag"
               aria-pressed={tag.selected}
@@ -749,6 +756,14 @@
     min-height: 0;
     /* A scrollbar only when the tags overflow. */
     overflow-y: auto;
+  }
+
+  .tag-list > hr {
+    flex-shrink: 0;
+    width: 100%;
+    margin: 4px 0;
+    border: none;
+    border-top: 1px solid var(--border);
   }
 
   .tag {

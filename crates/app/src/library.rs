@@ -584,8 +584,8 @@ pub(crate) mod tests {
                 "search": "lay",
                 "order": "title",
                 "tags": [
-                    { "name": "Blues", "count": 1, "selected": false },
                     { "name": "Clapton", "count": 1, "selected": true },
+                    { "name": "Blues", "count": 1, "selected": false },
                     { "name": "Folk", "count": 0, "selected": false },
                 ],
                 "total": 2,
