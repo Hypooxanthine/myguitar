@@ -34,7 +34,7 @@ export function metronomeView(
 }
 
 export function score(changes: Partial<ScoreView> = {}): ScoreView {
-  return {
+  const base = {
     id: 1,
     title: "Layla",
     tags: ["Blues", "Clapton"],
@@ -42,6 +42,12 @@ export function score(changes: Partial<ScoreView> = {}): ScoreView {
     missing: false,
     selected: false,
     ...changes,
+  };
+  // Nothing marked, as without a search.
+  return {
+    markedTitle: [{ text: base.title, marked: false }],
+    markedTags: base.tags.map((tag) => [{ text: tag, marked: false }]),
+    ...base,
   };
 }
 

@@ -7,6 +7,7 @@
     LibraryView,
     Match,
     Order,
+    PartView,
     ScoreView,
     SelectMode,
     TagView,
@@ -355,6 +356,13 @@
   }
 </script>
 
+<!-- A text, with <mark> where the search is found. -->
+{#snippet marked(
+  parts: PartView[],
+)}{#each parts as part, i (i)}{#if part.marked}<mark>
+        {part.text}
+      </mark>{:else}{part.text}{/if}{/each}{/snippet}
+
 <section class="library" aria-label="Library">
   <h1>Library</h1>
 
@@ -380,8 +388,8 @@
         </svg>
         <input
           type="search"
-          aria-label="Search titles"
-          placeholder="Search titles"
+          aria-label="Search titles and tags"
+          placeholder="Search titles and tags"
           bind:value={search}
           oninput={() => act({ type: "setSearch", text: search })}
         />
@@ -509,12 +517,18 @@
               oncontextmenu={(event) => onScoreMenu(event, score)}
             >
               <span class="title" id="score-{score.id}">
-                <span class="text" title={score.title}>{score.title}</span>
+                <span class="text" title={score.title}>
+                  {@render marked(score.markedTitle)}
+                </span>
                 {#if score.missing}<span class="missing">
                     Missing file
                   </span>{/if}
               </span>
-              <span class="tags">{score.tags.join(" · ")}</span>
+              <span class="tags">
+                {#each score.markedTags as tag, i (i)}{#if i > 0}{" · "}{/if}{@render marked(
+                    tag,
+                  )}{/each}
+              </span>
               <!-- For the mouse: from the keyboard, the context menu key opens
                    the same menu. -->
               <button
@@ -890,6 +904,17 @@
     min-width: 0;
     padding: 8px 0;
     font-weight: 500;
+  }
+
+  /* Where the search is found. No weight change: the width stays. */
+  mark {
+    background: color-mix(in srgb, var(--accent) 35%, transparent);
+    color: inherit;
+    border-radius: 2px;
+  }
+
+  .scores li[aria-selected="true"] mark {
+    background: rgb(255 255 255 / 0.3);
   }
 
   .title .text,

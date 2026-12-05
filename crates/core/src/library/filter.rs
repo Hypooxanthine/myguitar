@@ -1,9 +1,34 @@
-//! Which scores are shown: a title search and a selection of tags.
+//! Which scores are shown: a search over titles and tag names, and a
+//! selection of tags.
+
+use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
 
-use super::name::{TagName, fold};
+use super::name::TagName;
 use super::score::Score;
+
+/// `text` without case nor accents, and for each of its bytes, the
+/// character of `text` it comes from. Folds character by character, so
+/// that every place found in the folded text leads back to `text`.
+fn folded(text: &str) -> (String, Vec<Range<usize>>) {
+    let mut folded = String::new();
+    let mut origins = Vec::new();
+    for (start, c) in text.char_indices() {
+        let origin = start..start + c.len_utf8();
+        for d in c
+            .nfd()
+            .filter(|d| !is_combining_mark(*d))
+            .flat_map(char::to_lowercase)
+        {
+            folded.push(d);
+            origins.extend(std::iter::repeat_n(origin.clone(), d.len_utf8()));
+        }
+    }
+    (folded, origins)
+}
 
 /// How the selected tags combine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -37,8 +62,42 @@ pub struct Filter {
 }
 
 impl Filter {
+    /// The byte ranges of `text` where the search is found, ignoring case
+    /// and accents. None without a search.
+    pub fn marks(&self, text: &str) -> Vec<Range<usize>> {
+        let (needle, _) = folded(self.search.trim());
+        if needle.is_empty() {
+            return Vec::new();
+        }
+        let (haystack, origins) = folded(text);
+        haystack
+            .match_indices(&needle)
+            .map(|(at, found)| {
+                let after = at + found.len();
+                // Up to the next character that folds to something, to take
+                // along what folds to nothing, such as a decomposed accent.
+                let end = origins.get(after).map_or(text.len(), |next| next.start);
+                origins[at].start..end
+            })
+            .collect()
+    }
+
+    /// `tags` with their marks, those where the search is found first.
+    pub fn marked_tags<'a>(&self, tags: &'a [TagName]) -> Vec<(&'a TagName, Vec<Range<usize>>)> {
+        let mut marked: Vec<_> = tags
+            .iter()
+            .map(|tag| (tag, self.marks(tag.as_str())))
+            .collect();
+        // Stable: each group keeps the order of `tags` (`false < true`).
+        marked.sort_by_key(|(_, marks)| marks.is_empty());
+        marked
+    }
+
     fn matches_search(&self, score: &Score) -> bool {
-        fold(score.title.as_str()).contains(fold(self.search.trim()).as_str())
+        let found = |text: &str| !self.marks(text).is_empty();
+        self.search.trim().is_empty()
+            || found(score.title.as_str())
+            || score.tags.iter().any(|tag| found(tag.as_str()))
     }
 
     fn matches_tags(&self, score: &Score) -> bool {
@@ -111,9 +170,14 @@ impl Filter {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::single_range_in_vec_init,
+    reason = "marks are lists of ranges, some of one range"
+)]
 mod tests {
     use super::super::score::tests::score;
     use super::*;
+    use std::ops::Range;
 
     fn tag(name: &str) -> TagName {
         TagName::new(name).unwrap()
@@ -163,8 +227,19 @@ mod tests {
             ..Filter::default()
         };
         assert_eq!(titles(&search(" ELEA ")), ["Éléanor"]);
-        assert_eq!(titles(&search("in")), ["Tears in Heaven"]);
         assert!(titles(&search("zzz")).is_empty());
+    }
+
+    #[test]
+    fn the_search_finds_titles_and_tag_names() {
+        let search = |text: &str| Filter {
+            search: text.into(),
+            ..Filter::default()
+        };
+        assert_eq!(titles(&search("in")), ["Blackbird", "Tears in Heaven"]);
+        assert_eq!(titles(&search("CLAP")), ["Layla", "Tears in Heaven"]);
+        // The whole text must be in one title or one tag.
+        assert!(titles(&search("blues clapton")).is_empty());
     }
 
     #[test]
@@ -184,6 +259,72 @@ mod tests {
         let mut both = filter(&["Folk"], Match::Any);
         both.search = "black".into();
         assert_eq!(titles(&both), ["Blackbird"]);
+        let mut by_tag = filter(&["Fingerstyle"], Match::All);
+        by_tag.search = "clapton".into();
+        assert_eq!(titles(&by_tag), ["Tears in Heaven"]);
+    }
+
+    fn marks(search: &str, text: &str) -> Vec<Range<usize>> {
+        Filter {
+            search: search.into(),
+            ..Filter::default()
+        }
+        .marks(text)
+    }
+
+    #[test]
+    fn marks_are_every_place_the_search_is_found() {
+        assert_eq!(marks("a", "Banana"), [1..2, 3..4, 5..6]);
+        assert_eq!(marks(" NA ", "Banana"), [2..4, 4..6]);
+        assert!(marks("zzz", "Banana").is_empty());
+    }
+
+    #[test]
+    fn nothing_is_marked_without_a_search() {
+        assert!(marks("", "Banana").is_empty());
+        assert!(marks("  ", "Banana").is_empty());
+    }
+
+    #[test]
+    fn marks_cover_the_original_text_accents_included() {
+        // "É" and "é" take two bytes.
+        assert_eq!(marks("ele", "Éléanor"), [0..5]);
+        // A decomposed accent goes with its letter.
+        assert_eq!(marks("e", "Cafe\u{301}!"), [3..6]);
+        assert_eq!(marks("É", "e\u{301}e"), [0..3, 3..4]);
+    }
+
+    #[test]
+    fn marked_tags_put_those_the_search_finds_first() {
+        let mut filter = Filter {
+            search: "f".into(),
+            ..Filter::default()
+        };
+        let tags = [tag("Clapton"), tag("Fingerstyle"), tag("Folk")];
+        let marked = |filter: &Filter| -> Vec<(String, Vec<Range<usize>>)> {
+            filter
+                .marked_tags(&tags)
+                .into_iter()
+                .map(|(tag, marks)| (tag.to_string(), marks))
+                .collect()
+        };
+        assert_eq!(
+            marked(&filter),
+            [
+                ("Fingerstyle".into(), vec![0..1]),
+                ("Folk".into(), vec![0..1]),
+                ("Clapton".into(), vec![]),
+            ]
+        );
+        filter.search.clear();
+        assert_eq!(
+            marked(&filter),
+            [
+                ("Clapton".into(), vec![]),
+                ("Fingerstyle".into(), vec![]),
+                ("Folk".into(), vec![]),
+            ]
+        );
     }
 
     #[test]

@@ -95,10 +95,20 @@ export interface TagView {
   selected: boolean;
 }
 
+/** A piece of a text, marked if the search is found there. */
+export interface PartView {
+  text: string;
+  marked: boolean;
+}
+
 export interface ScoreView {
   id: number;
   title: string;
   tags: string[];
+  /** The title, cut where the search is found. */
+  markedTitle: PartView[];
+  /** The tags cut the same way, those where the search is found first. */
+  markedTags: PartView[][];
   source: string;
   /** Its stored PDF is gone. */
   missing: boolean;

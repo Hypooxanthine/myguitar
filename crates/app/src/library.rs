@@ -1,5 +1,6 @@
 //! The library as the UI sees it: its actions and its view.
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -238,10 +239,22 @@ pub struct ScoreView {
     pub id: u64,
     pub title: String,
     pub tags: Vec<String>,
+    /// The title, cut where the search is found.
+    pub marked_title: Vec<PartView>,
+    /// The tags cut the same way, those where the search is found first.
+    pub marked_tags: Vec<Vec<PartView>>,
     pub source: String,
     /// Its stored PDF is gone.
     pub missing: bool,
     pub selected: bool,
+}
+
+/// A piece of a text, marked if the search is found there.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartView {
+    pub text: String,
+    pub marked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -322,6 +335,28 @@ pub struct ProposalView {
     pub choice: Option<String>,
 }
 
+/// `text` cut at the edges of `marks`, sorted and apart, with no empty
+/// part.
+fn parts(text: &str, marks: &[Range<usize>]) -> Vec<PartView> {
+    let mut parts = Vec::new();
+    let mut push = |range: Range<usize>, marked| {
+        if !range.is_empty() {
+            parts.push(PartView {
+                text: text[range].to_owned(),
+                marked,
+            });
+        }
+    };
+    let mut done = 0;
+    for mark in marks {
+        push(done..mark.start, false);
+        push(mark.clone(), true);
+        done = mark.end;
+    }
+    push(done..text.len(), false);
+    parts
+}
+
 fn names(tags: &[TagName]) -> Vec<String> {
     tags.iter().map(ToString::to_string).collect()
 }
@@ -383,6 +418,12 @@ pub fn view<F: Files>(library: &Library<F>, location: &str) -> LibraryView {
                 id: score.id.0,
                 title: score.title.to_string(),
                 tags: names(&score.tags),
+                marked_title: parts(score.title.as_str(), &filter.marks(score.title.as_str())),
+                marked_tags: filter
+                    .marked_tags(&score.tags)
+                    .into_iter()
+                    .map(|(tag, marks)| parts(tag.as_str(), &marks))
+                    .collect(),
                 source: score.source.display().to_string(),
                 missing: library.is_missing(score.id),
                 selected: library.selection().contains(score.id),
@@ -558,6 +599,14 @@ pub(crate) mod tests {
                 "total": 2,
                 "scores": [{
                     "id": 1, "title": "Layla", "tags": ["Blues", "Clapton"],
+                    "markedTitle": [
+                        { "text": "Lay", "marked": true },
+                        { "text": "la", "marked": false },
+                    ],
+                    "markedTags": [
+                        [{ "text": "Blues", "marked": false }],
+                        [{ "text": "Clapton", "marked": false }],
+                    ],
                     "source": "C:/In/Blues/Layla.pdf", "missing": false,
                     "selected": false,
                 }],
@@ -568,6 +617,26 @@ pub(crate) mod tests {
         );
         act(&mut library, json!({ "type": "clearTags" })).unwrap();
         assert!(library.filter().tags.is_empty());
+    }
+
+    #[test]
+    fn the_search_marks_tags_and_puts_those_found_first() {
+        let mut library = sample();
+        act(&mut library, json!({ "type": "setSearch", "text": "LAP" })).unwrap();
+        let shown = view(&library, "").scores;
+        assert_eq!(shown.len(), 1);
+        let part = |text: &str, marked| PartView {
+            text: text.into(),
+            marked,
+        };
+        assert_eq!(shown[0].tags, ["Blues", "Clapton"]);
+        assert_eq!(
+            shown[0].marked_tags,
+            [
+                vec![part("C", false), part("lap", true), part("ton", false)],
+                vec![part("Blues", false)],
+            ]
+        );
     }
 
     #[test]

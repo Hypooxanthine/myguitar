@@ -70,13 +70,46 @@ test("a missing file is shown on its score", () => {
   expect(title("Layla Missing file")).toBeInTheDocument();
 });
 
-test("typing searches the titles", async () => {
+test("typing searches the titles and the tags", async () => {
   const { act, user } = setup();
   await user.type(
-    screen.getByRole("searchbox", { name: "Search titles" }),
+    screen.getByRole("searchbox", { name: "Search titles and tags" }),
     "la",
   );
   expect(act).toHaveBeenLastCalledWith({ type: "setSearch", text: "la" });
+});
+
+test("the search is marked in the title and the tags", () => {
+  setup(
+    libraryView({
+      search: "la",
+      scores: [
+        score({
+          markedTitle: [
+            { text: "La", marked: true },
+            { text: "y", marked: false },
+            { text: "la", marked: true },
+          ],
+          markedTags: [
+            [
+              { text: "C", marked: false },
+              { text: "la", marked: true },
+              { text: "pton", marked: false },
+            ],
+            [{ text: "Blues", marked: false }],
+          ],
+        }),
+      ],
+    }),
+  );
+  const row = title("Layla");
+  expect(
+    within(row)
+      .getAllByRole("mark")
+      .map((mark) => mark.textContent),
+  ).toEqual(["La", "la", "la"]);
+  // Tags where the search is found come first, as the view sends them.
+  expect(row).toHaveTextContent(/^Layla Clapton · Blues/);
 });
 
 test("tags filter the scores, all or any of them", async () => {
@@ -167,7 +200,7 @@ test("files dragged outside the score column are not imported", async () => {
 test("the filter sits apart from the score list", () => {
   setup();
   const filter = screen.getByRole("complementary", { name: "Filter" });
-  within(filter).getByRole("searchbox", { name: "Search titles" });
+  within(filter).getByRole("searchbox", { name: "Search titles and tags" });
   within(filter).getByRole("group", { name: "Tags" });
   within(filter).getByRole("radio", { name: "Any tag" });
   const column = screen.getByRole("region", { name: "Score list" });
@@ -306,7 +339,7 @@ test("the keyboard stays on a renamed score that moves in the list", async () =>
     libraryView({ total: 3, scores: [layla, tears, wonderful] }),
   );
   // Renamed “A Wonderful Tonight”, it moves from last to first.
-  const renamed = { ...wonderful, title: "A Wonderful Tonight" };
+  const renamed = score({ id: 3, title: "A Wonderful Tonight", tags: [] });
   act.mockImplementation(async () =>
     show(libraryView({ total: 3, scores: [renamed, layla, tears] })),
   );

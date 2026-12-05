@@ -72,7 +72,7 @@ Two different **Tags** whose names look like a typo of each other, such as Bules
 _Avoid_: close tags, near tags
 
 **Filter**:
-The title search and the selected **Tags** that decide which **Scores** the **Library** shows.
+The search, over the titles and the **Tag** names, and the selected **Tags**, that decide which **Scores** the **Library** shows.
 
 **Shown score**:
 A **Score** that matches the **Filter**.
