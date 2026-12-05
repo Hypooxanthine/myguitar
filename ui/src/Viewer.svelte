@@ -197,9 +197,24 @@
     return `${score!.id}/${page}`;
   }
 
-  /** Follows the size of the page area. The first size counts at once; a
-   * resize waits until it settles, so as not to render every step. */
+  /** Follows the size of the page area. A size after a quiet moment counts
+   * at once, so that showing or hiding the tools moves the page in one
+   * go; the steps that follow it wait until the size settles, so as not to
+   * render every step of a window being resized. */
   function measure(area: HTMLElement) {
+    /** The last size of a resize going on, and the centre of the view
+     * from its start: the content is still laid out for the size before. */
+    let later: {
+      next: { width: number; height: number };
+      centre: ReturnType<typeof holdAt>;
+    } | null = null;
+    const resizeTo = (
+      next: { width: number; height: number },
+      centre: ReturnType<typeof holdAt>,
+    ) => {
+      size = next;
+      anchor = centre && { ...centre, ...centreOf() };
+    };
     const observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
       if (width <= 0 || height <= 0) return;
@@ -208,14 +223,13 @@
         size = next;
         return;
       }
-      // The centre of the view is kept from the start of a resize: the
-      // content is still laid out for the size before.
-      const centre = settling === undefined ? holdAt(centreOf()) : anchor;
+      if (settling === undefined) resizeTo(next, holdAt(centreOf()));
+      else later = { next, centre: later?.centre ?? holdAt(centreOf()) };
       clearTimeout(settling);
       settling = setTimeout(() => {
         settling = undefined;
-        size = next;
-        anchor = centre && { ...centre, ...centreOf() };
+        if (later) resizeTo(later.next, later.centre);
+        later = null;
       }, SETTLE_MS);
     });
     observer.observe(area);

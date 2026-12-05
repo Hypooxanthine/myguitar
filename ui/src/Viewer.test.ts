@@ -148,11 +148,28 @@ test("the page shown stays until the next one arrives", async () => {
   ).toBeInTheDocument();
 });
 
-test("after a resize, the page is asked again once the size settles", async () => {
+test("a lone resize, such as the tools shown, centres the page at once", async () => {
+  vi.useFakeTimers();
+  const { container } = setup();
+  resize(800, 600);
+  await arrive(container);
+  const page = screen.getByRole("img", { name: "Layla, page 3 of 7" });
+  expect(page.style.left).toBe("200px");
+  resize(600, 600);
+  flushSync();
+  expect(page.style.left).toBe("100px");
+  // The page keeps its size: nothing to render again.
+  expect(loading(container)).toBeNull();
+});
+
+test("during a resize, the page is asked again once the size settles", async () => {
   vi.useFakeTimers();
   const { container } = setup();
   resize(400, 600);
   await arrive(container);
+  resize(450, 650);
+  flushSync();
+  await arrive(container, 433, 650);
   resize(500, 700);
   resize(800, 1000);
   expect(loading(container)).toBeNull();
