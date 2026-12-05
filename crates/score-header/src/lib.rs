@@ -5,9 +5,53 @@
 //! The rules rely on layout and on language markers kept as data, never on
 //! names of people or works.
 
+mod layout;
+mod markers;
 mod music;
+mod reader;
+mod text;
 
 pub use music::holds_music;
+pub use reader::read;
+
+/// What a Score header says: its title, if it has one, and its other
+/// units of information, the title left out.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Header {
+    pub title: Option<Title>,
+    pub units: Vec<Unit>,
+}
+
+/// The title printed in a Score header.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Title {
+    pub text: String,
+    /// From 0 to 1: how sure the reader is.
+    pub confidence: f32,
+}
+
+/// A unit of information of a Score header: a name, a work, a tuning…
+#[derive(Debug, Clone, PartialEq)]
+pub struct Unit {
+    pub text: String,
+    /// What it is, when the reader can tell.
+    pub category: Option<Category>,
+    /// From 0 to 1: how sure the reader is that it is a unit, of this
+    /// category.
+    pub confidence: f32,
+}
+
+/// What a unit of information is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Category {
+    Work,
+    Composer,
+    Arranger,
+    Lyricist,
+    Transcriber,
+    Tuning,
+    Capo,
+}
 
 /// A character of a page, as a PDF reader (or, one day, OCR) gives it.
 #[derive(Debug, Clone, PartialEq)]
