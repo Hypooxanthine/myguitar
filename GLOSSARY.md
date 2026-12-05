@@ -37,7 +37,7 @@ A piece of written music kept as a PDF document, whether standard notation, tabl
 _Avoid_: sheet, tab, partition
 
 **Score header**:
-The top of the first page of music of a **Score**, past any cover pages: its title, its credits (the work it comes from, composers, arrangers, lyricists, transcribers) and how to play it, such as the tuning or the capo.
+The top of the **First page of music** of a **Score**: its title, its credits (the work it comes from, composers, arrangers, lyricists, transcribers) and how to play it, such as the tuning or the capo.
 _Avoid_: page header, running header, title block
 
 **Library**:
@@ -54,7 +54,7 @@ The first step of an **Import**: myguitar examines the chosen files and folders 
 The file on the computer a **Score** was imported from, as it was named at **Import**.
 
 **Reimport**:
-Replacing the PDF of a **Score** with the current content of its **Source**. Its title, **Tags**, **Zoom**, **Scrolling** and **Pages shown** are kept.
+Replacing the PDF of a **Score** with the current content of its **Source**. Its title, **Tags**, **Zoom**, **Scrolling** and **Pages per spread** are kept; its **First page of music** is found again.
 
 **Tag**:
 A label the user attaches to **Scores** to group them. A **Score** can have any number of **Tags**.
@@ -95,19 +95,19 @@ The **Tool** that shows a **Score** inside myguitar.
 _Avoid_: reader, stand, player
 
 **Open score**:
-The one **Score** the **Viewer** shows, opened from the **Library**. Opening it again keeps its page; opening another **Score** starts at the first page. It stays open across restarts, until another **Score** replaces it or it leaves the **Library**.
+The one **Score** the **Viewer** shows, opened from the **Library**. Opening it again keeps its page; opening another **Score** starts at its **First page of music**. It stays open across restarts, until another **Score** replaces it or it leaves the **Library**.
 _Avoid_: current score, active score
 
 **Zoom**:
-How large the **Viewer** shows the pages of a **Score**: **Whole page**, **Full width**, or a percentage of **Whole page**. It applies to a page, or to a whole **Spread** with **Two pages**. Each **Score** keeps its own.
+How large the **Viewer** shows the pages of a **Score**: **Whole page**, **Full width**, or a percentage of **Whole page**. It applies to a whole **Spread**. Each **Score** keeps its own.
 _Avoid_: scale, magnification
 
 **Whole page**:
-The **Zoom** where the whole page, or the whole **Spread**, fits in the **Viewer**: 100 %. A **Score** never zoomed has it.
+The **Zoom** where the whole **Spread** fits in the **Viewer**: 100 %. A **Score** never zoomed has it.
 _Avoid_: fit page
 
 **Full width**:
-The **Zoom** where the page, or the **Spread**, fills the width of the **Viewer** and scrolls vertically.
+The **Zoom** where the **Spread** fills the width of the **Viewer** and scrolls vertically.
 _Avoid_: fit width
 
 **Scrolling**:
@@ -115,15 +115,23 @@ How the **Viewer** moves from one page to the next: **Page by page**, or continu
 _Avoid_: mode, layout, flow
 
 **Page by page**:
-The **Scrolling** where the **Viewer** shows one page, or one **Spread**, at a time. The wheel moves through it, and one more notch at its edge turns to the next or previous one.
+The **Scrolling** where the **Viewer** shows one **Spread** at a time. The wheel moves through it, and one more notch at its edge turns to the next or previous one.
 
-**Pages shown**:
-Whether the **Viewer** shows **One page** or **Two pages** side by side, and with **Two pages**, whether odd or even pages sit on the left. Each **Score** keeps its own, the side included even while it shows **One page**; a **Score** never set shows **Two pages**, odd on the left.
-_Avoid_: two-up, book mode
+**First page of music**:
+The page of a **Score** where the music starts, past any **Cover pages**. myguitar finds it at **Import** and **Reimport** among the first three pages, or takes page 1; the user can change it.
+_Avoid_: start page, first page
+
+**Cover page**:
+A page of a **Score** before its **First page of music**, such as a presentation page.
+_Avoid_: intro page, title page
+
+**Pages per spread**:
+How many pages, from 1 to 4, the **Viewer** shows side by side. Each **Score** keeps its own; a **Score** never set shows 2.
+_Avoid_: pages shown, two-up, book mode
 
 **Spread**:
-Two pages shown side by side with **Two pages**: (1–2), (3–4)… with odd pages on the left, or 1 alone on the right, then (2–3), (4–5)… with even pages on the left. A page without its partner keeps its side, the other half left empty. Turning a page moves by a whole **Spread**.
-_Avoid_: double page
+The pages the **Viewer** shows side by side, as many as **Pages per spread**. The **First page of music** always starts one; the **Cover pages** are grouped back from it, so the first **Spread** may lack pages, which leaves its left side empty. The last **Spread** may lack pages too, which leaves its right side empty. Turning a page moves by a whole **Spread**.
+_Avoid_: double page, block
 
 **Link**:
 An area of a page of a **Score** that leads to another place in the same **Score** when followed. Following it keeps the **Zoom**, and puts that place at the top of the **Viewer** as far as it can scroll.
