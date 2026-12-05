@@ -7,7 +7,12 @@
 use std::fs;
 use std::path::Path;
 
+use myguitar_core::saved::{self, Step, VERSION_KEY};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// The migrations of `window.json`, from version 1 (ADR 0009).
+const STEPS: &[Step<'static>] = &[];
 
 /// A rectangle on the desktop: top-left corner and size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,17 +134,22 @@ impl Placement {
         })
     }
 
-    /// Reads the file at `path`; `None` if it is missing or unreadable.
+    /// Reads the file at `path`; `None` if it is missing, unreadable or of
+    /// a newer version.
     pub fn load(path: &Path) -> Option<Self> {
         let text = fs::read_to_string(path).ok()?;
-        let placement: Self = serde_json::from_str(&text).ok()?;
+        let value = saved::upgrade(serde_json::from_str(&text).ok()?, STEPS).ok()?;
+        let placement: Self = serde_json::from_value(value).ok()?;
         (placement.frame.width > 0 && placement.frame.height > 0).then_some(placement)
     }
 
     /// Writes the file at `path`, safely: see [`crate::storage::write_safely`].
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        let text = serde_json::to_string(self).map_err(std::io::Error::other)?;
-        crate::storage::write_safely(path, &text)
+        let mut value = serde_json::to_value(self).map_err(std::io::Error::other)?;
+        if let Value::Object(fields) = &mut value {
+            fields.insert(VERSION_KEY.to_owned(), saved::current(STEPS).into());
+        }
+        crate::storage::write_safely(path, &value.to_string())
     }
 }
 
@@ -436,6 +446,25 @@ mod tests {
         };
         placement.save(&path).unwrap();
         assert_eq!(Placement::load(&path), Some(placement));
+    }
+
+    #[test]
+    fn the_file_carries_its_version() {
+        let path = temp_path("version");
+        windowed().unwrap().save(&path).unwrap();
+        let value: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(value[VERSION_KEY], 1);
+    }
+
+    #[test]
+    fn a_file_without_version_is_read_as_version_one() {
+        let path = temp_path("unversioned");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let frame = r#""frame":{"x":100,"y":80,"width":1200,"height":800},"maximized":false"#;
+        fs::write(&path, format!("{{{frame}}}")).unwrap();
+        assert_eq!(Placement::load(&path), windowed());
+        fs::write(&path, format!(r#"{{"version":2,{frame}}}"#)).unwrap();
+        assert_eq!(Placement::load(&path), None, "newer");
     }
 
     #[test]

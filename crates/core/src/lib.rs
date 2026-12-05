@@ -6,4 +6,5 @@
 pub mod history;
 pub mod library;
 pub mod metronome;
+pub mod saved;
 pub mod viewer;

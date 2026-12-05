@@ -15,6 +15,7 @@ use super::name::{InvalidName, TagName, Title};
 use super::order::{Order, TagOrder};
 use super::score::{Fingerprint, Score, ScoreId, is_pdf};
 use super::selection::{SelectMode, Selection};
+use crate::saved::{self, Step};
 use crate::viewer::{Pdf, Settings};
 
 /// Why a change of the library was refused. Nothing changed.
@@ -54,7 +55,13 @@ pub enum LibraryError {
 
 type Result<T> = std::result::Result<T, LibraryError>;
 
+/// The version of `library.json` this myguitar writes.
 const INDEX_VERSION: u32 = 1;
+
+/// The migrations of `library.json`, from version 1 (ADR 0009).
+fn index_steps() -> Vec<Step<'static>> {
+    Vec::new()
+}
 
 /// What `library.json` holds.
 #[derive(Debug, Serialize, Deserialize)]
@@ -840,14 +847,11 @@ fn has_pdf_name(path: &Path) -> bool {
 
 /// Reads `library.json`, refusing anything doubtful.
 fn parse_index(text: &str) -> std::result::Result<(Vec<Score>, u64), String> {
-    let index: Index =
-        serde_json::from_str(text).map_err(|error| format!("its index is damaged ({error})"))?;
-    if index.version != INDEX_VERSION {
-        return Err(format!(
-            "its index has version {}, this myguitar reads version {INDEX_VERSION}",
-            index.version
-        ));
-    }
+    let damaged = |error: &dyn std::fmt::Display| format!("its index is damaged ({error})");
+    let value: serde_json::Value = serde_json::from_str(text).map_err(|e| damaged(&e))?;
+    let value =
+        saved::upgrade(value, &index_steps()).map_err(|error| format!("its index {error}"))?;
+    let index: Index = serde_json::from_value(value).map_err(|e| damaged(&e))?;
     let mut ids = HashSet::new();
     let mut scores = index.scores;
     for score in &mut scores {
@@ -1047,7 +1051,16 @@ mod tests {
     fn a_damaged_index_makes_the_library_read_only_and_is_kept() {
         for (text, reason) in [
             ("{oops", "its index is damaged"),
-            (r#"{"version": 2, "nextId": 1, "scores": []}"#, "version 2"),
+            (
+                r#"{"version": 2, "nextId": 1, "scores": []}"#,
+                "its index has version 2, this myguitar reads up to version 1",
+            ),
+            (
+                r#"{"version": "1", "nextId": 1, "scores": []}"#,
+                "its index has a version that is not a whole number",
+            ),
+            ("[]", "its index holds no fields"),
+            (r#"{"version": 1, "scores": []}"#, "its index is damaged"),
         ] {
             let files = MemoryFiles {
                 index: Some(text.into()),
@@ -1073,6 +1086,27 @@ mod tests {
                 .unwrap()
                 .contains("bad sector")
         );
+    }
+
+    #[test]
+    fn the_index_is_written_at_the_version_its_migrations_reach() {
+        assert_eq!(saved::current(&index_steps()), u64::from(INDEX_VERSION));
+        let library = sample();
+        let index: serde_json::Value =
+            serde_json::from_str(library.files().index.as_ref().unwrap()).unwrap();
+        assert_eq!(index["version"], INDEX_VERSION);
+    }
+
+    #[test]
+    fn an_index_without_version_reads_as_version_one() {
+        let mut library = sample();
+        let mut index: serde_json::Value =
+            serde_json::from_str(library.files().index.as_ref().unwrap()).unwrap();
+        index.as_object_mut().unwrap().remove("version");
+        library.files.index = Some(index.to_string());
+        let reopened = reopened(library);
+        assert_eq!(reopened.broken(), None);
+        assert_eq!(id_of(&reopened, "Layla"), ScoreId(1));
     }
 
     #[test]
