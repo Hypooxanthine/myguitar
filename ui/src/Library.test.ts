@@ -70,6 +70,61 @@ test("a missing file is shown on its score", () => {
   expect(title("Layla Missing file")).toBeInTheDocument();
 });
 
+test("typing a character out of a text field searches with it", async () => {
+  const { act, user } = setup(libraryView({ search: "la" }));
+  const search = screen.getByRole("searchbox", {
+    name: "Search titles and tags",
+  });
+  await user.click(title("Layla"));
+  await user.keyboard("y");
+  expect(search).toHaveFocus();
+  expect(search).toHaveValue("lay");
+  expect(act).toHaveBeenLastCalledWith({ type: "setSearch", text: "lay" });
+});
+
+test("a dead key moves to the search, which composes its character", () => {
+  setup();
+  const search = screen.getByRole("searchbox", {
+    name: "Search titles and tags",
+  });
+  const event = new KeyboardEvent("keydown", {
+    key: "Dead",
+    bubbles: true,
+    cancelable: true,
+  });
+  title("Layla").dispatchEvent(event);
+  expect(search).toHaveFocus();
+  expect(event.defaultPrevented).toBe(false);
+});
+
+test("keys that type no text keep their place", async () => {
+  const { user } = setup();
+  await user.click(title("Layla"));
+  await user.keyboard("{Control>}f{/Control}");
+  expect(title("Layla")).toHaveFocus();
+  // Space keeps clicking the focused button.
+  button("Clapton 2").focus();
+  await user.keyboard(" ");
+  expect(button("Clapton 2")).toHaveFocus();
+});
+
+test("a text field, a dialog or a menu keeps the typed text", async () => {
+  const { user } = setup();
+  const search = screen.getByRole("searchbox", {
+    name: "Search titles and tags",
+  });
+  await user.pointer({ keys: "[MouseRight]", target: title("Layla") });
+  await user.keyboard("r");
+  expect(search).not.toHaveFocus();
+  await user.keyboard("{Escape}");
+  title("Layla").focus();
+  await user.keyboard("{F2}");
+  const field = screen.getByRole("textbox", { name: "Title" });
+  await user.keyboard("x");
+  expect(field).toHaveFocus();
+  expect(search).toHaveValue("");
+});
+
 test("typing searches the titles and the tags", async () => {
   const { act, user } = setup();
   await user.type(

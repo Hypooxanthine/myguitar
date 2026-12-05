@@ -16,6 +16,7 @@
   import Menu, { type MenuItem } from "./Menu.svelte";
   import Modal from "./Modal.svelte";
   import type { Platform } from "./platform";
+  import { held, ownsKey, typesText } from "./shortcuts";
   import TagInput from "./TagInput.svelte";
 
   let {
@@ -54,6 +55,7 @@
   /** The score last focused in the list; the selection itself is the view's. */
   let focused = $state<number | null>(null);
   let list = $state<HTMLElement>();
+  let searchField = $state<HTMLInputElement>();
   /** The score column, the only place that takes dropped files. */
   let column = $state<HTMLElement>();
 
@@ -307,6 +309,16 @@
     event.preventDefault();
   }
 
+  /** Text typed out of a text field goes to the search, at its end. The
+   * key is not prevented: the WebView then types it in the search. */
+  function onWindowKey(event: KeyboardEvent) {
+    if (event.defaultPrevented || !typesText(event)) return;
+    if (held() || ownsKey(event.target, event.key)) return;
+    const end = search.length;
+    searchField!.focus();
+    searchField!.setSelectionRange(end, end);
+  }
+
   /** What a confirmation dialog says and does. */
   function confirmation(open: Dialog) {
     switch (open.kind) {
@@ -356,6 +368,8 @@
   }
 </script>
 
+<svelte:window onkeydown={onWindowKey} />
+
 <!-- A text, with <mark> where the search is found. -->
 {#snippet marked(
   parts: PartView[],
@@ -388,6 +402,7 @@
         </svg>
         <input
           type="search"
+          bind:this={searchField}
           aria-label="Search titles and tags"
           placeholder="Search titles and tags"
           bind:value={search}

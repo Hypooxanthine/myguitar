@@ -98,6 +98,20 @@ export function ownsKey(target: EventTarget | null, key: string): boolean {
   return false;
 }
 
+/** Whether a dialog or a menu holds the window. */
+export function held(): boolean {
+  return document.querySelector('[aria-modal="true"], [role="menu"]') !== null;
+}
+
+/** Whether a key press types text: a character, Shift or AltGr allowed
+ * (Windows sends AltGr as Ctrl and Alt), or a dead key that starts one.
+ * Space is not: it clicks the focused button. */
+export function typesText(event: Keys): boolean {
+  if (event.metaKey || event.ctrlKey !== event.altKey) return false;
+  if (event.key === "Dead") return true;
+  return [...event.key].length === 1 && event.key !== " ";
+}
+
 /** What a History shortcut does: Back or Forward. */
 export type WalkCommand = { type: "back" | "forward" };
 

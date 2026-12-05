@@ -9,6 +9,7 @@
   import {
     type WalkCommand,
     fullscreenShortcut,
+    held,
     ownsKey,
     walkButton,
     walkShortcut,
@@ -61,10 +62,6 @@
   }
 
   act({ type: "refresh" });
-
-  /** Whether a dialog or a menu holds the window. */
-  const held = () =>
-    document.querySelector('[aria-modal="true"], [role="menu"]') !== null;
 
   /** Walks the History, unless a dialog, a menu or a long action holds
    * the window. The WebView never walks its own history. */

@@ -5,6 +5,7 @@ import {
   ownsKey,
   pageShortcut,
   shortcut,
+  typesText,
   walkButton,
   walkShortcut,
   zoomShortcut,
@@ -209,5 +210,37 @@ describe("fullscreenShortcut", () => {
     ]) {
       expect(fullscreenShortcut(keys("F11", { [modifier]: true }))).toBe(false);
     }
+  });
+});
+
+describe("typesText", () => {
+  test.each([
+    ["a", {}],
+    ["A", { shiftKey: true }],
+    ["7", {}],
+    ["é", {}],
+    ["?", { shiftKey: true }],
+    // AltGr, as Windows sends it: Ctrl and Alt together.
+    ["@", { ctrlKey: true, altKey: true }],
+    // A dead key, such as ^ before e on a French layout.
+    ["Dead", {}],
+  ])("%s with %o types text", (key, modifiers) => {
+    expect(typesText(keys(key, modifiers))).toBe(true);
+  });
+
+  test.each([
+    // Space clicks the focused button.
+    [" ", {}],
+    ["Backspace", {}],
+    ["Delete", {}],
+    ["Enter", {}],
+    ["ArrowDown", {}],
+    ["F2", {}],
+    ["a", { ctrlKey: true }],
+    ["a", { altKey: true }],
+    ["a", { metaKey: true }],
+    ["@", { ctrlKey: true, altKey: true, metaKey: true }],
+  ])("%s with %o types no text", (key, modifiers) => {
+    expect(typesText(keys(key, modifiers))).toBe(false);
   });
 });
