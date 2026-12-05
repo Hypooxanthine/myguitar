@@ -44,6 +44,21 @@ test("an empty library invites to import", () => {
   expect(screen.queryByRole("group", { name: "Tags" })).toBeNull();
 });
 
+test("a read-only library never invites to import", () => {
+  // Its index is unreadable: it shows no score, but it is not empty.
+  setup(
+    libraryView({
+      broken: "its index is damaged",
+      total: 0,
+      scores: [],
+      tags: [],
+    }),
+  );
+  expect(screen.getByRole("alert")).toHaveTextContent(/read-only/);
+  expect(screen.queryByText(/Your library is empty/)).toBeNull();
+  expect(button("Import files")).toBeDisabled();
+});
+
 test("says when no score matches the filter", () => {
   setup(libraryView({ scores: [] }));
   expect(screen.getByText("No score matches.")).toBeInTheDocument();

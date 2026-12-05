@@ -468,10 +468,13 @@
         </button>
       </div>
       {#if view.total === 0}
-        <p class="empty zone">
-          Your library is empty. Import PDF files, or drop files and folders
-          here.
-        </p>
+        <!-- Read-only, it may only seem empty: the banner says why. -->
+        {#if !readOnly}
+          <p class="empty zone">
+            Your library is empty. Import PDF files, or drop files and folders
+            here.
+          </p>
+        {/if}
       {:else}
         {#if view.scores.length === 0}
           <p class="empty none">No score matches.</p>
