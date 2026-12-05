@@ -12,7 +12,7 @@ use myguitar_core::library::{Files, Library, Progress, ScoreId};
 use myguitar_core::metronome::{
     BeatUnit, InvalidSetting, Metronome, Player, Subdivision, Tempo, TimeSignature, Volume,
 };
-use myguitar_core::viewer::{Page, Pdf, Place, Viewer, Zoom};
+use myguitar_core::viewer::{Page, PagesShown, Pdf, Place, Viewer, Zoom};
 use serde::{Deserialize, Serialize};
 
 use crate::library::{self, Desktop, LibraryAction, LibraryFailure, LibraryView};
@@ -126,6 +126,10 @@ pub enum Action {
     /// Shows the Open score at `zoom`, which it keeps.
     SetZoom {
         zoom: Zoom,
+    },
+    /// Shows the Open score as One page or Two pages, which it keeps.
+    SetPagesShown {
+        pages_shown: PagesShown,
     },
     /// Tells where on the page the Viewer is looking, once scrolling settles.
     SetPlace {
@@ -292,7 +296,10 @@ impl<P: Player, F: Files> Backend<P, F> {
             Action::PreviousPage => self.viewer.previous(),
             Action::NextPage => self.viewer.next(),
             Action::LastPage => self.viewer.last(),
-            Action::SetZoom { zoom } => self.set_zoom(zoom)?,
+            Action::SetZoom { zoom } => self.change_settings(|viewer| viewer.set_zoom(zoom))?,
+            Action::SetPagesShown { pages_shown } => {
+                self.change_settings(|viewer| viewer.set_pages_shown(pages_shown))?;
+            }
             Action::SetPlace { place } => self.viewer.set_place(place),
             Action::Library(action) => {
                 let reimport = action == LibraryAction::ReimportSelected;
@@ -315,9 +322,9 @@ impl<P: Player, F: Files> Backend<P, F> {
         library.path_of(id)?;
         let contents = viewer::contents(library, self.pdf.as_ref(), id);
         library.opened(id, library::unix_now())?;
-        let zoom = library.score(id)?.zoom;
+        let settings = library.score(id)?.settings;
         let now = self.step();
-        self.viewer.open(id, contents, zoom);
+        self.viewer.open(id, contents, settings);
         self.show_tool(ToolId::Viewer);
         self.visited(now);
         Ok(())
@@ -386,21 +393,22 @@ impl<P: Player, F: Files> Backend<P, F> {
                 viewer::contents(library, self.pdf.as_ref(), id)
             }
         };
-        let zoom = library.score(id)?.zoom;
-        self.viewer.restore(id, page, contents, zoom);
+        let settings = library.score(id)?.settings;
+        self.viewer.restore(id, page, contents, settings);
         if let Some(place) = place {
             self.viewer.set_place(place);
         }
         Ok(())
     }
 
-    /// Zooms the Open score, if any, and has its Score keep the zoom.
-    fn set_zoom(&mut self, zoom: Zoom) -> Result<(), LibraryFailure> {
-        let Some(id) = self.viewer.open_score().map(|open| open.id) else {
+    /// Changes how the Open score, if any, is shown, and has its Score keep
+    /// the settings.
+    fn change_settings(&mut self, change: impl FnOnce(&mut Viewer)) -> Result<(), LibraryFailure> {
+        change(&mut self.viewer);
+        let Some(open) = self.viewer.open_score() else {
             return Ok(());
         };
-        self.viewer.set_zoom(zoom);
-        Ok(self.library.library.set_zoom(id, zoom)?)
+        Ok(self.library.library.set_settings(open.id, open.settings)?)
     }
 
     pub fn view(&self) -> View {

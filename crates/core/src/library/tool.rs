@@ -14,7 +14,7 @@ use super::name::{InvalidName, TagName, Title};
 use super::order::Order;
 use super::score::{Fingerprint, Score, ScoreId, is_pdf};
 use super::selection::{SelectMode, Selection};
-use crate::viewer::Zoom;
+use crate::viewer::Settings;
 
 /// Why a change of the library was refused. Nothing changed.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -351,13 +351,13 @@ impl<F: Files> Library<F> {
         self.change_score(id, |score| score.last_opened = Some(now))
     }
 
-    /// Records how large the Viewer shows a score. A read-only library
-    /// zooms without recording; an unchanged zoom is not written again.
-    pub fn set_zoom(&mut self, id: ScoreId, zoom: Zoom) -> Result<()> {
-        if self.broken.is_some() || self.score(id)?.zoom == zoom {
+    /// Records how the Viewer shows a score. A read-only library shows it
+    /// so without recording; unchanged settings are not written again.
+    pub fn set_settings(&mut self, id: ScoreId, settings: Settings) -> Result<()> {
+        if self.broken.is_some() || self.score(id)?.settings == settings {
             return self.score(id).map(|_| ());
         }
-        self.change_score(id, |score| score.zoom = zoom)
+        self.change_score(id, |score| score.settings = settings)
     }
 
     pub fn rename(&mut self, id: ScoreId, title: &str) -> Result<()> {
@@ -747,7 +747,7 @@ impl<F: Files> Library<F> {
                 tags: Vec::new(),
                 imported: now,
                 last_opened: None,
-                zoom: Zoom::WholePage,
+                settings: Settings::default(),
                 source: item.source.clone(),
                 fingerprint,
             };
@@ -863,6 +863,7 @@ fn summary(plan: &Plan, imported: usize, changed: usize) -> String {
 mod tests {
     use super::super::testing::MemoryFiles;
     use super::*;
+    use crate::viewer::{LeftPages, PageCount, PagesShown, Zoom};
 
     const PDF: &[u8] = b"%PDF-1.7 layla";
     const NOW: u64 = 1_750_000_000;
@@ -1085,32 +1086,54 @@ mod tests {
         assert_eq!(library.score(layla).unwrap().last_opened, None);
     }
 
+    /// The settings of a Score shown at `zoom`, as Two pages, even pages on
+    /// the left.
+    fn settings(zoom: Zoom) -> Settings {
+        Settings {
+            zoom,
+            pages_shown: PagesShown {
+                count: PageCount::Two,
+                left: LeftPages::Even,
+            },
+        }
+    }
+
     #[test]
-    fn the_zoom_of_a_score_is_saved() {
+    fn the_viewer_settings_of_a_score_are_saved() {
         let mut library = sample();
         let layla = id_of(&library, "Layla");
-        assert_eq!(library.score(layla).unwrap().zoom, Zoom::WholePage);
-        assert!(!library.files().index.as_ref().unwrap().contains("zoom"));
-        library.set_zoom(layla, Zoom::Percent(150)).unwrap();
+        assert_eq!(library.score(layla).unwrap().settings, Settings::default());
+        let index = library.files().index.clone().unwrap();
+        assert!(!index.contains("zoom") && !index.contains("pagesShown"));
+        library
+            .set_settings(layla, settings(Zoom::Percent(150)))
+            .unwrap();
         let mut library = reopened(library);
-        assert_eq!(library.score(layla).unwrap().zoom, Zoom::Percent(150));
+        assert_eq!(
+            library.score(layla).unwrap().settings,
+            settings(Zoom::Percent(150))
+        );
         let writes = library.files().index_writes;
-        library.set_zoom(layla, Zoom::Percent(150)).unwrap();
+        library
+            .set_settings(layla, settings(Zoom::Percent(150)))
+            .unwrap();
         assert_eq!(library.files().index_writes, writes, "unchanged");
         assert_eq!(
-            library.set_zoom(ScoreId(99), Zoom::FullWidth),
+            library.set_settings(ScoreId(99), Settings::default()),
             Err(LibraryError::UnknownScore)
         );
     }
 
     #[test]
-    fn a_missing_or_corrupt_zoom_reads_as_the_whole_page() {
+    fn missing_or_corrupt_settings_read_as_the_defaults() {
         for zoom in [
             r#""#,
             r#""zoom": 100,"#,
             r#""zoom": 110,"#,
             r#""zoom": "huge","#,
             r#""zoom": null,"#,
+            r#""pagesShown": "two","#,
+            r#""pagesShown": {"count": "three", "left": "odd"},"#,
         ] {
             let files = MemoryFiles {
                 index: Some(format!(
@@ -1122,7 +1145,8 @@ mod tests {
             };
             let library = Library::open(files);
             assert_eq!(library.broken(), None, "{zoom}");
-            assert_eq!(library.scores()[0].zoom, Zoom::WholePage, "{zoom}");
+            let read = library.scores()[0].settings;
+            assert_eq!(read, Settings::default(), "{zoom}");
         }
     }
 
@@ -1131,8 +1155,11 @@ mod tests {
         let mut library = sample();
         let layla = id_of(&library, "Layla");
         library.broken = Some("damaged".into());
-        assert_eq!(library.set_zoom(layla, Zoom::FullWidth), Ok(()));
-        assert_eq!(library.score(layla).unwrap().zoom, Zoom::WholePage);
+        assert_eq!(
+            library.set_settings(layla, settings(Zoom::FullWidth)),
+            Ok(())
+        );
+        assert_eq!(library.score(layla).unwrap().settings, Settings::default());
     }
 
     #[test]
@@ -1809,7 +1836,9 @@ mod tests {
     fn reimport_replaces_the_content_and_keeps_the_rest() {
         let mut library = sample();
         let layla = id_of(&library, "Layla");
-        library.set_zoom(layla, Zoom::Percent(200)).unwrap();
+        library
+            .set_settings(layla, settings(Zoom::Percent(200)))
+            .unwrap();
         library.files.add("C:/In/Layla.pdf", &pdf("layla v2"));
         reimport(&mut library, &["Layla"]).unwrap();
         assert_eq!(library.notice(), Some("“Layla” reimported"));
@@ -1817,7 +1846,7 @@ mod tests {
         let score = library.score(layla).unwrap();
         assert_eq!(score.fingerprint, Fingerprint::of(&pdf("layla v2")));
         assert_eq!(names(&score.tags), ["Blues", "Clapton"]);
-        assert_eq!(score.zoom, Zoom::Percent(200));
+        assert_eq!(score.settings, settings(Zoom::Percent(200)));
         reimport(&mut library, &["Layla"]).unwrap();
         assert_eq!(library.notice(), Some("“Layla” is already up to date"));
         assert_eq!(selected_titles(&library), ["Layla"]);

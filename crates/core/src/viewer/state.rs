@@ -1,6 +1,6 @@
 //! The Viewer's state: the Open score and the page shown.
 
-use super::{Page, PageSizes, Place, Zoom};
+use super::{Page, PageSizes, PagesShown, Place, Settings, Zoom};
 use crate::library::ScoreId;
 
 /// What the Viewer knows of a Score's PDF.
@@ -19,10 +19,10 @@ pub struct OpenScore {
     /// Always within the pages, if they are known.
     pub page: Page,
     pub contents: Contents,
-    /// How large its pages are shown.
-    pub zoom: Zoom,
-    /// Where on the page the Viewer was looking, once the UI tells; `None`
-    /// is the top of the page.
+    /// How its pages are shown.
+    pub settings: Settings,
+    /// Where on the page, or the Spread, the Viewer was looking, once the
+    /// UI tells; `None` is its top.
     pub place: Option<Place>,
 }
 
@@ -37,29 +37,29 @@ impl Viewer {
         self.open.as_ref()
     }
 
-    /// Opens a Score from the Library at the `zoom` it keeps: the Open score
-    /// again keeps its page, another Score starts at its first page. Either
-    /// shows from the top of the page.
-    pub fn open(&mut self, id: ScoreId, contents: Contents, zoom: Zoom) {
+    /// Opens a Score from the Library with the `settings` it keeps: the
+    /// Open score again keeps its page, another Score starts at its first
+    /// page. Either shows from the top of the page.
+    pub fn open(&mut self, id: ScoreId, contents: Contents, settings: Settings) {
         let page = match &self.open {
             Some(open) if open.id == id => open.page,
             _ => Page::FIRST,
         };
-        self.restore(id, page, contents, zoom);
+        self.restore(id, page, contents, settings);
     }
 
-    /// Shows a Score at a saved page and zoom, from the top of the page, as
-    /// when myguitar starts: the page stays within the pages, if they are
-    /// known.
-    pub fn restore(&mut self, id: ScoreId, page: Page, contents: Contents, zoom: Zoom) {
+    /// Shows a Score at a saved page with its settings, from the top of the
+    /// page, as when myguitar starts: the page stays within the pages, if
+    /// they are known, and is the first of its Spread.
+    pub fn restore(&mut self, id: ScoreId, page: Page, contents: Contents, settings: Settings) {
         self.open = Some(OpenScore {
             id,
             page,
             contents,
-            zoom,
+            settings,
             place: None,
         });
-        self.turn(|page, _| page);
+        self.turn(|page, _| page.into());
     }
 
     /// Records where on the page the Viewer is looking, if a Score is open.
@@ -74,7 +74,7 @@ impl Viewer {
     pub fn refresh(&mut self, contents: Contents) {
         if let Some(open) = &mut self.open {
             open.contents = contents;
-            self.turn(|page, _| page);
+            self.turn(|page, _| page.into());
         }
     }
 
@@ -87,34 +87,51 @@ impl Viewer {
         self.turn(|_, _| 1);
     }
 
+    /// Shows the page or Spread before.
     pub fn previous(&mut self) {
-        self.turn(|page, _| page - 1);
+        self.turn(|page, shown| u32::from(shown.first_of(page)).saturating_sub(1));
     }
 
+    /// Shows the page or Spread after.
     pub fn next(&mut self) {
-        self.turn(|page, _| page + 1);
+        self.turn(|page, shown| shown.after(page));
     }
 
     pub fn last(&mut self) {
-        self.turn(|_, last| last);
+        self.turn(|_, _| u32::MAX);
     }
 
     pub fn set_zoom(&mut self, zoom: Zoom) {
         if let Some(open) = &mut self.open {
-            open.zoom = zoom;
+            open.settings.zoom = zoom;
         }
     }
 
-    /// Moves to the page `to` computes from the current page and the last
-    /// one, kept within the pages, from its top. Does nothing without pages.
-    fn turn(&mut self, to: impl FnOnce(i32, i32) -> i32) {
+    /// Shows One page or Two pages: the page stays, as the first of its
+    /// Spread.
+    pub fn set_pages_shown(&mut self, pages_shown: PagesShown) {
+        let Some(open) = &mut self.open else { return };
+        if open.settings.pages_shown != pages_shown {
+            open.settings.pages_shown = pages_shown;
+            // A point of the Spread before means nothing in the new one.
+            open.place = None;
+            self.turn(|page, _| page.into());
+        }
+    }
+
+    /// Moves to the page `to` computes from the current page, kept within
+    /// the pages, as the first of its Spread, from its top. Does nothing
+    /// without pages.
+    fn turn(&mut self, to: impl FnOnce(u16, PagesShown) -> u32) {
         let Some(open) = &mut self.open else { return };
         let Contents::Pages(sizes) = &open.contents else {
             return;
         };
-        let last = i32::from(sizes.count().get());
-        let number = to(i32::from(open.page.number()), last).clamp(1, last);
-        let page = Page::new(number as u16).expect("clamped from 1");
+        let shown = open.settings.pages_shown;
+        let last = sizes.count().get();
+        let number = to(open.page.number(), shown).clamp(1, u32::from(last));
+        let number = shown.first_of(u16::try_from(number).expect("clamped to a page"));
+        let page = Page::new(number).expect("clamped from 1");
         if page != open.page {
             open.page = page;
             open.place = None;
@@ -125,8 +142,17 @@ impl Viewer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::viewer::{LeftPages, PageCount};
 
     const LAYLA: ScoreId = ScoreId(1);
+
+    /// The settings of a Score shown at `zoom`.
+    fn zoomed(zoom: Zoom) -> Settings {
+        Settings {
+            zoom,
+            ..Settings::default()
+        }
+    }
 
     fn pages(count: u16) -> Contents {
         Contents::Pages(PageSizes::a4(std::num::NonZeroU16::new(count).unwrap()))
@@ -151,7 +177,7 @@ mod tests {
     #[test]
     fn opening_a_score_shows_its_first_page() {
         let mut viewer = Viewer::default();
-        viewer.open(LAYLA, pages(7), Zoom::WholePage);
+        viewer.open(LAYLA, pages(7), Settings::default());
         let open = viewer.open_score().unwrap();
         assert_eq!((open.id, open.page), (LAYLA, page(1)));
         assert_eq!(open.contents, pages(7));
@@ -160,7 +186,7 @@ mod tests {
     #[test]
     fn navigation_stays_within_the_pages() {
         let mut viewer = Viewer::default();
-        viewer.open(LAYLA, pages(3), Zoom::WholePage);
+        viewer.open(LAYLA, pages(3), Settings::default());
         viewer.previous();
         assert_eq!(shown(&viewer), Some((LAYLA, 1)));
         viewer.next();
@@ -184,7 +210,7 @@ mod tests {
         viewer.open(
             LAYLA,
             Contents::Unreadable("damaged".into()),
-            Zoom::WholePage,
+            Settings::default(),
         );
         viewer.next();
         viewer.last();
@@ -196,27 +222,27 @@ mod tests {
     #[test]
     fn opening_the_open_score_again_keeps_its_page() {
         let mut viewer = Viewer::default();
-        viewer.open(LAYLA, pages(7), Zoom::WholePage);
+        viewer.open(LAYLA, pages(7), Settings::default());
         viewer.last();
-        viewer.open(LAYLA, pages(7), Zoom::WholePage);
+        viewer.open(LAYLA, pages(7), Settings::default());
         assert_eq!(shown(&viewer), Some((LAYLA, 7)));
-        viewer.open(LAYLA, pages(4), Zoom::WholePage);
+        viewer.open(LAYLA, pages(4), Settings::default());
         assert_eq!(shown(&viewer), Some((LAYLA, 4)));
     }
 
     #[test]
     fn opening_another_score_starts_at_its_first_page() {
         let mut viewer = Viewer::default();
-        viewer.open(LAYLA, pages(7), Zoom::WholePage);
+        viewer.open(LAYLA, pages(7), Settings::default());
         viewer.last();
-        viewer.open(TEARS, pages(7), Zoom::WholePage);
+        viewer.open(TEARS, pages(7), Settings::default());
         assert_eq!(shown(&viewer), Some((TEARS, 1)));
     }
 
     #[test]
     fn a_reimport_keeps_the_page_within_the_new_pages() {
         let mut viewer = Viewer::default();
-        viewer.open(LAYLA, pages(7), Zoom::WholePage);
+        viewer.open(LAYLA, pages(7), Settings::default());
         viewer.last();
         viewer.refresh(pages(4));
         assert_eq!(shown(&viewer), Some((LAYLA, 4)));
@@ -237,7 +263,7 @@ mod tests {
     #[test]
     fn closing_empties_the_viewer() {
         let mut viewer = Viewer::default();
-        viewer.open(LAYLA, pages(7), Zoom::WholePage);
+        viewer.open(LAYLA, pages(7), Settings::default());
         viewer.close();
         assert_eq!(viewer.open_score(), None);
     }
@@ -245,9 +271,9 @@ mod tests {
     #[test]
     fn a_restored_score_comes_back_at_its_saved_page() {
         let mut viewer = Viewer::default();
-        viewer.restore(LAYLA, page(5), pages(7), Zoom::WholePage);
+        viewer.restore(LAYLA, page(5), pages(7), Settings::default());
         assert_eq!(shown(&viewer), Some((LAYLA, 5)));
-        viewer.restore(TEARS, page(5), pages(3), Zoom::WholePage);
+        viewer.restore(TEARS, page(5), pages(3), Settings::default());
         assert_eq!(shown(&viewer), Some((TEARS, 3)));
     }
 
@@ -258,7 +284,7 @@ mod tests {
             LAYLA,
             page(5),
             Contents::Unreadable("gone".into()),
-            Zoom::WholePage,
+            Settings::default(),
         );
         assert_eq!(shown(&viewer), Some((LAYLA, 5)));
     }
@@ -266,21 +292,24 @@ mod tests {
     #[test]
     fn a_score_opens_at_its_own_zoom() {
         let mut viewer = Viewer::default();
-        viewer.open(LAYLA, pages(7), Zoom::Percent(150));
-        assert_eq!(viewer.open_score().unwrap().zoom, Zoom::Percent(150));
-        viewer.restore(TEARS, page(2), pages(3), Zoom::FullWidth);
-        assert_eq!(viewer.open_score().unwrap().zoom, Zoom::FullWidth);
+        viewer.open(LAYLA, pages(7), zoomed(Zoom::Percent(150)));
+        assert_eq!(
+            viewer.open_score().unwrap().settings.zoom,
+            Zoom::Percent(150)
+        );
+        viewer.restore(TEARS, page(2), pages(3), zoomed(Zoom::FullWidth));
+        assert_eq!(viewer.open_score().unwrap().settings.zoom, Zoom::FullWidth);
     }
 
     /// The zoom of the Open score.
     fn zoom(viewer: &Viewer) -> Option<Zoom> {
-        viewer.open_score().map(|open| open.zoom)
+        viewer.open_score().map(|open| open.settings.zoom)
     }
 
     #[test]
     fn the_open_score_keeps_its_zoom_across_pages() {
         let mut viewer = Viewer::default();
-        viewer.open(LAYLA, pages(7), Zoom::WholePage);
+        viewer.open(LAYLA, pages(7), Settings::default());
         viewer.set_zoom(Zoom::Percent(300));
         assert_eq!(zoom(&viewer), Some(Zoom::Percent(300)));
         viewer.next();
@@ -297,7 +326,7 @@ mod tests {
         let mut viewer = Viewer::default();
         viewer.set_place(Place::new(0.5, 0.5).unwrap());
         assert_eq!(viewer.open_score(), None);
-        viewer.open(LAYLA, pages(7), Zoom::Percent(200));
+        viewer.open(LAYLA, pages(7), zoomed(Zoom::Percent(200)));
         assert_eq!(place(&viewer), None, "from the top");
         let middle = Place::new(0.5, 0.5).unwrap();
         viewer.set_place(middle);
@@ -311,13 +340,93 @@ mod tests {
     #[test]
     fn opening_or_restoring_shows_the_top_of_the_page() {
         let mut viewer = Viewer::default();
-        viewer.open(LAYLA, pages(7), Zoom::WholePage);
+        viewer.open(LAYLA, pages(7), Settings::default());
         viewer.set_place(Place::new(0.5, 0.5).unwrap());
-        viewer.open(LAYLA, pages(7), Zoom::WholePage);
+        viewer.open(LAYLA, pages(7), Settings::default());
         assert_eq!(place(&viewer), None);
         viewer.set_place(Place::new(0.5, 0.5).unwrap());
-        viewer.restore(LAYLA, page(1), pages(7), Zoom::WholePage);
+        viewer.restore(LAYLA, page(1), pages(7), Settings::default());
         assert_eq!(place(&viewer), None);
+    }
+
+    /// The settings of a Score shown as Two pages, `left` on the left.
+    fn two(left: LeftPages) -> Settings {
+        Settings {
+            pages_shown: PagesShown {
+                count: PageCount::Two,
+                left,
+            },
+            ..Settings::default()
+        }
+    }
+
+    /// The pages the Viewer reaches through `turns`, from page 1.
+    fn walk(viewer: &mut Viewer, turns: &[fn(&mut Viewer)]) -> Vec<u16> {
+        turns
+            .iter()
+            .map(|turn| {
+                turn(viewer);
+                shown(viewer).unwrap().1
+            })
+            .collect()
+    }
+
+    #[test]
+    fn two_pages_turn_by_spread() {
+        let turns: [fn(&mut Viewer); 6] = [
+            Viewer::next,
+            Viewer::next,
+            Viewer::next,
+            Viewer::next,
+            Viewer::previous,
+            Viewer::first,
+        ];
+        let mut viewer = Viewer::default();
+        viewer.open(LAYLA, pages(7), two(LeftPages::Odd));
+        assert_eq!(walk(&mut viewer, &turns), [3, 5, 7, 7, 5, 1]);
+        viewer.open(TEARS, pages(6), two(LeftPages::Even));
+        assert_eq!(walk(&mut viewer, &turns), [2, 4, 6, 6, 4, 1]);
+        viewer.last();
+        assert_eq!(shown(&viewer), Some((TEARS, 6)));
+        viewer.previous();
+        viewer.previous();
+        viewer.previous();
+        viewer.previous();
+        assert_eq!(shown(&viewer), Some((TEARS, 1)));
+    }
+
+    #[test]
+    fn a_score_opens_at_the_first_page_of_its_spread() {
+        let mut viewer = Viewer::default();
+        viewer.restore(LAYLA, page(4), pages(7), two(LeftPages::Odd));
+        assert_eq!(shown(&viewer), Some((LAYLA, 3)));
+        viewer.restore(LAYLA, page(4), pages(7), two(LeftPages::Even));
+        assert_eq!(shown(&viewer), Some((LAYLA, 4)));
+        viewer.restore(LAYLA, page(7), pages(3), two(LeftPages::Even));
+        assert_eq!(shown(&viewer), Some((LAYLA, 2)));
+    }
+
+    #[test]
+    fn changing_the_pages_shown_keeps_the_page() {
+        let mut viewer = Viewer::default();
+        viewer.set_pages_shown(two(LeftPages::Odd).pages_shown);
+        assert_eq!(viewer.open_score(), None);
+        viewer.open(LAYLA, pages(7), Settings::default());
+        viewer.last();
+        viewer.previous();
+        viewer.set_place(Place::new(0.5, 0.5).unwrap());
+        viewer.set_pages_shown(two(LeftPages::Even).pages_shown);
+        assert_eq!(shown(&viewer), Some((LAYLA, 6)));
+        assert_eq!(place(&viewer), None, "from the top of the Spread");
+        viewer.set_pages_shown(two(LeftPages::Odd).pages_shown);
+        assert_eq!(shown(&viewer), Some((LAYLA, 5)));
+        viewer.set_place(Place::new(0.5, 0.5).unwrap());
+        viewer.set_pages_shown(two(LeftPages::Odd).pages_shown);
+        assert!(place(&viewer).is_some(), "unchanged");
+        viewer.set_pages_shown(PagesShown::default());
+        assert_eq!(shown(&viewer), Some((LAYLA, 5)));
+        let open = viewer.open_score().unwrap();
+        assert_eq!(open.settings.pages_shown, PagesShown::default());
     }
 
     #[test]

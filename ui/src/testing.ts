@@ -133,6 +133,7 @@ export function openScoreView(
     sizes: Array.from({ length: 7 }, () => [400, 600]),
     problem: null,
     zoom: "wholePage",
+    pagesShown: { count: "one", left: "odd" },
     place: null,
     ...changes,
   };

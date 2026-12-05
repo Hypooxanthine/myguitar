@@ -29,6 +29,7 @@ export type Action =
   | { type: "nextPage" }
   | { type: "lastPage" }
   | { type: "setZoom"; zoom: Zoom }
+  | { type: "setPagesShown"; pagesShown: PagesShown }
   | { type: "setPlace"; place: Place }
   | LibraryAction;
 
@@ -143,6 +144,12 @@ export interface LibraryView {
  * a larger percentage of Whole page. */
 export type Zoom = "wholePage" | "fullWidth" | number;
 
+/** One page or two side by side, and which pages sit on the left. */
+export interface PagesShown {
+  count: "one" | "two";
+  left: "odd" | "even";
+}
+
 export interface OpenScoreView {
   id: number;
   title: string;
@@ -156,6 +163,7 @@ export interface OpenScoreView {
   /** Why the PDF cannot be shown, if so. */
   problem: string | null;
   zoom: Zoom;
+  pagesShown: PagesShown;
   /** Where on the page to show, as shares of it; null is its top. */
   place: Place | null;
 }

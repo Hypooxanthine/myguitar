@@ -1,7 +1,7 @@
 //! The Viewer as the UI sees it: its view.
 
 use myguitar_core::library::{Files, Library, ScoreId};
-use myguitar_core::viewer::{Contents, Page, PageSize, Pdf, Place, Viewer, Zoom};
+use myguitar_core::viewer::{Contents, Page, PageSize, PagesShown, Pdf, Place, Viewer, Zoom};
 use serde::Serialize;
 
 /// What the Viewer shows.
@@ -28,6 +28,8 @@ pub struct OpenScoreView {
     pub problem: Option<String>,
     /// `"wholePage"`, `"fullWidth"`, or a percentage of Whole page.
     pub zoom: Zoom,
+    /// One page or Two pages, and which pages sit on the left.
+    pub pages_shown: PagesShown,
     /// Where on the page to show, as shares of it; `null` is its top.
     pub place: Option<Place>,
 }
@@ -55,7 +57,7 @@ pub fn restore<F: Files>(
     page: Page,
 ) {
     if let Ok(score) = library.score(id) {
-        viewer.restore(id, page, contents(library, pdf, id), score.zoom);
+        viewer.restore(id, page, contents(library, pdf, id), score.settings);
     }
 }
 
@@ -89,7 +91,8 @@ pub fn view<F: Files>(viewer: &Viewer, library: &Library<F>) -> ViewerView {
             pages,
             sizes,
             problem,
-            zoom: open.zoom,
+            zoom: open.settings.zoom,
+            pages_shown: open.settings.pages_shown,
             place: open.place,
         }
     });
@@ -111,7 +114,7 @@ mod tests {
     };
     use myguitar_core::library::testing::MemoryFiles;
     use myguitar_core::library::{Library, ScoreId};
-    use myguitar_core::viewer::{Page, Zoom};
+    use myguitar_core::viewer::{Page, Settings, Zoom};
 
     type TestBackend = Backend<RecordingPlayer, MemoryFiles>;
 
@@ -179,7 +182,8 @@ mod tests {
             json!({ "score": {
                 "id": 1, "title": "Layla", "page": 1, "pages": 7, "sizes": vec![a4; 7],
                 "problem": null,
-                "zoom": "wholePage", "place": null
+                "zoom": "wholePage", "pagesShown": { "count": "one", "left": "odd" },
+                "place": null
             } })
         );
     }
@@ -230,7 +234,8 @@ mod tests {
             json!({ "score": {
                 "id": 2, "title": "Blackbird", "page": 1, "pages": null, "sizes": [],
                 "problem": "damaged",
-                "zoom": "wholePage", "place": null
+                "zoom": "wholePage", "pagesShown": { "count": "one", "left": "odd" },
+                "place": null
             } })
         );
     }
@@ -435,12 +440,62 @@ mod tests {
     #[test]
     fn the_saved_open_score_comes_back_at_its_zoom() {
         let mut library = library_setup();
-        library
-            .library
-            .set_zoom(ScoreId(1), Zoom::FullWidth)
-            .unwrap();
+        let settings = Settings {
+            zoom: Zoom::FullWidth,
+            ..Settings::default()
+        };
+        library.library.set_settings(ScoreId(1), settings).unwrap();
         let (backend, _) = backend_over(saved_viewer(1, 5), library);
         assert_eq!(view_zoom(&backend.view()), json!("fullWidth"));
+    }
+
+    #[test]
+    fn two_pages_turn_by_spread_and_each_score_keeps_them() {
+        let (mut backend, _) = backend();
+        send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        send(&mut backend, json!({ "type": "nextPage" }));
+        let two = json!({ "count": "two", "left": "odd" });
+        let view = send(
+            &mut backend,
+            json!({ "type": "setPagesShown", "pagesShown": two }),
+        );
+        assert_eq!(shown(&view)["score"]["pagesShown"], two);
+        assert_eq!(page(&view), 1, "the first page of its Spread");
+        let view = send(&mut backend, json!({ "type": "nextPage" }));
+        assert_eq!(page(&view), 3);
+        send(
+            &mut backend,
+            json!({ "type": "chooseTool", "tool": "library" }),
+        );
+        let view = send(&mut backend, json!({ "type": "openScore", "id": 2 }));
+        assert_eq!(
+            shown(&view)["score"]["pagesShown"],
+            json!({ "count": "one", "left": "odd" })
+        );
+        let view = send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        assert_eq!(shown(&view)["score"]["pagesShown"], two);
+    }
+
+    #[test]
+    fn pages_shown_off_the_choices_are_refused() {
+        for pages_shown in [json!({ "count": "three", "left": "odd" }), json!("two")] {
+            let action = json!({ "type": "setPagesShown", "pagesShown": pages_shown });
+            assert!(
+                serde_json::from_value::<Action>(action).is_err(),
+                "{pages_shown}"
+            );
+        }
+    }
+
+    #[test]
+    fn choosing_pages_shown_without_an_open_score_does_nothing() {
+        let (mut backend, _) = backend_from(saved_viewer(9, 1));
+        let two = json!({ "count": "two", "left": "odd" });
+        let view = send(
+            &mut backend,
+            json!({ "type": "setPagesShown", "pagesShown": two }),
+        );
+        assert_eq!(shown(&view), json!({ "score": null }));
     }
 
     /// The Score the Viewer shows and its page, if the Viewer is shown.
