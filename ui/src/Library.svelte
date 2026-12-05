@@ -425,6 +425,7 @@
             {/if}
             <button
               class="tag"
+              class:uncounted={!tag.selected && tag.count === 0}
               aria-pressed={tag.selected}
               onclick={() => act({ type: "toggleTag", tag: tag.name })}
               oncontextmenu={(event) =>
@@ -800,6 +801,11 @@
 
   .tag:not([aria-pressed="true"]):hover:not(:disabled) {
     background: var(--button-hover);
+  }
+
+  /* Faded but still clickable: the count already says 0. */
+  .tag.uncounted {
+    color: var(--muted);
   }
 
   .tag .name {

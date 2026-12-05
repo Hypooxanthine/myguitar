@@ -127,10 +127,10 @@ test("tags filter the scores", async () => {
   expect(act).toHaveBeenLastCalledWith({ type: "clearTags" });
 });
 
-test("a line sets apart the tags that no shown score carries", () => {
+test("a line sets apart the tags that no shown score carries", async () => {
   const separator = () =>
     screen.queryByRole("separator", { hidden: true }) as HTMLElement | null;
-  const { show } = setup(
+  const { act, user, show } = setup(
     libraryView({
       tags: [
         { name: "Folk", count: 0, selected: true },
@@ -144,6 +144,12 @@ test("a line sets apart the tags that no shown score carries", () => {
   expect(separator()).toHaveAttribute("aria-hidden", "true");
   expect(separator()?.previousElementSibling).toBe(button("Blues 1"));
   expect(separator()?.nextElementSibling).toBe(button("Clapton 0"));
+  // Below it, tags look faded but still work.
+  expect(button("Clapton 0")).toHaveClass("uncounted");
+  expect(button("Blues 1")).not.toHaveClass("uncounted");
+  expect(button("Folk 0")).not.toHaveClass("uncounted");
+  await user.click(button("Clapton 0"));
+  expect(act).toHaveBeenLastCalledWith({ type: "toggleTag", tag: "Clapton" });
   // Nothing to set apart: every tag counts a score, or none does.
   show(libraryView({ tags: [{ name: "Blues", count: 1, selected: false }] }));
   expect(separator()).toBeNull();
