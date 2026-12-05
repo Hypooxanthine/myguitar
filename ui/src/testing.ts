@@ -129,6 +129,8 @@ export function openScoreView(
     title: "Layla",
     page: 3,
     pages: 7,
+    // Pages 1.5 times as high as wide.
+    sizes: Array.from({ length: 7 }, () => [400, 600]),
     problem: null,
     zoom: "wholePage",
     place: null,

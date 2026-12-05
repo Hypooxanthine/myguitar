@@ -1,14 +1,14 @@
 //! The port to read a Score's PDF, implemented outside `core` (ADR 0005).
 
-use std::num::NonZeroU16;
 use std::path::Path;
 
-use super::{Page, Region, Size};
+use super::{Page, PageSizes, Region, Size};
 
 /// Reads and renders PDF files.
 pub trait Pdf {
-    /// How many pages `file` has. A PDF without pages is an error.
-    fn page_count(&self, file: &Path) -> Result<NonZeroU16, PdfError>;
+    /// The size of every page of `file`, without rendering any. A PDF
+    /// without pages is an error.
+    fn page_sizes(&self, file: &Path) -> Result<PageSizes, PdfError>;
 
     /// Renders a page of `file` as large as fits in `size`, keeping its
     /// proportions.
@@ -46,7 +46,7 @@ pub struct NullPdf {
 }
 
 impl Pdf for NullPdf {
-    fn page_count(&self, _: &Path) -> Result<NonZeroU16, PdfError> {
+    fn page_sizes(&self, _: &Path) -> Result<PageSizes, PdfError> {
         Err(PdfError::Unreadable(self.reason.clone()))
     }
 
@@ -69,7 +69,7 @@ mod tests {
             reason: "pdfium.dll is missing".into(),
         };
         let unreadable = PdfError::Unreadable("pdfium.dll is missing".into());
-        assert_eq!(pdf.page_count(Path::new("a.pdf")), Err(unreadable.clone()));
+        assert_eq!(pdf.page_sizes(Path::new("a.pdf")), Err(unreadable.clone()));
         let size = Size::new(10, 10).unwrap();
         assert_eq!(
             pdf.render(Path::new("a.pdf"), Page::FIRST, size),

@@ -80,27 +80,49 @@ test("shows the page at the size of its area, in device pixels", async () => {
   const { container } = setup();
   expect(loading(container)).toBeNull();
   resize(400, 600.4);
+  // The page, 400 × 600 CSS pixels, fits the area.
   expect(loading(container)).toHaveAttribute(
     "src",
-    "http://score.localhost/1/3?width=600&height=901",
+    "http://score.localhost/1/3?width=600&height=900",
   );
   expect(screen.queryByRole("img")).not.toBeInTheDocument();
   await arrive(container);
   const page = screen.getByRole("img", { name: "Layla, page 3 of 7" });
   expect(page).toHaveAttribute(
     "src",
-    "http://score.localhost/1/3?width=600&height=901",
+    "http://score.localhost/1/3?width=600&height=900",
   );
   expect(loading(container)).toBeNull();
 });
 
+test("a page is laid out from its size before it arrives", () => {
+  const sizes = openScoreView().sizes;
+  sizes[2] = [600, 400];
+  const { container } = setup(openScoreView({ sizes }));
+  resize(400, 600);
+  expect(loading(container)).toHaveAttribute(
+    "src",
+    "http://score.localhost/1/3?width=400&height=267",
+  );
+});
+
 test("never asks for more than the backend renders", () => {
   vi.stubGlobal("devicePixelRatio", 2);
+  const { container } = setup(openScoreView({ zoom: 800 }));
+  resize(1000, 600);
+  // 3200 × 4800 CSS pixels, scaled down to 4096 pixels high.
+  expect(loading(container)).toHaveAttribute(
+    "src",
+    "http://score.localhost/1/3?width=2731&height=4096",
+  );
+});
+
+test("a page too small to see is still asked one pixel a side", () => {
   const { container } = setup();
   resize(3000, 0.2);
   expect(loading(container)).toHaveAttribute(
     "src",
-    "http://score.localhost/1/3?width=4096&height=1",
+    "http://score.localhost/1/3?width=1&height=1",
   );
 });
 
@@ -141,7 +163,7 @@ test("after a resize, the page is asked again once the size settles", async () =
   flushSync();
   expect(loading(container)).toHaveAttribute(
     "src",
-    "http://score.localhost/1/3?width=800&height=1000",
+    "http://score.localhost/1/3?width=667&height=1000",
   );
 });
 
@@ -239,13 +261,12 @@ test("at a percentage, the page is that share of the whole page", async () => {
   vi.stubGlobal("devicePixelRatio", 1.5);
   const { container } = setup(openScoreView({ zoom: 150 }));
   resize(800, 600);
-  // The area times 150 %: the page fits in it as the whole page times 150 %.
+  // The whole page is 400 × 600 CSS pixels.
   expect(loading(container)).toHaveAttribute(
     "src",
-    "http://score.localhost/1/3?width=1800&height=1350",
+    "http://score.localhost/1/3?width=900&height=1350",
   );
   await arrive(container, 900, 1350);
-  // The whole page is 400 × 600 CSS pixels.
   const page = screen.getByRole("img", { name: "Layla, page 3 of 7" });
   expect(page).toHaveStyle({ width: "600px" });
 });
@@ -255,7 +276,7 @@ test("Full width fills the width of the area", async () => {
   resize(800, 600);
   expect(loading(container)).toHaveAttribute(
     "src",
-    "http://score.localhost/1/3?width=800&height=4096",
+    "http://score.localhost/1/3?width=800&height=1200",
   );
   await arrive(container, 800, 1200);
   expect(screen.getByRole("img")).toHaveStyle({ width: "800px" });
@@ -266,11 +287,7 @@ test("a zoom beyond what the backend renders is scaled up", async () => {
   vi.stubGlobal("devicePixelRatio", 2);
   const { container } = setup(openScoreView({ zoom: 800 }));
   resize(1000, 600);
-  expect(loading(container)).toHaveAttribute(
-    "src",
-    "http://score.localhost/1/3?width=4096&height=4096",
-  );
-  await arrive(container, 2730, 4095);
+  await arrive(container, 2731, 4096);
   // The whole page is 400 CSS pixels wide.
   expect(screen.getByRole("img")).toHaveStyle({ width: "3200px" });
 });
@@ -280,12 +297,12 @@ test("a new zoom scales the page shown until the sharp one arrives", async () =>
   resize(800, 600);
   await arrive(container);
   const page = screen.getByRole("img", { name: "Layla, page 3 of 7" });
-  expect(page.style.width).toBe("");
+  expect(page).toHaveStyle({ width: "400px" });
   await show(openScoreView({ zoom: 200 }));
   expect(page).toHaveStyle({ width: "800px" });
   expect(loading(container)).toHaveAttribute(
     "src",
-    "http://score.localhost/1/3?width=1600&height=1200",
+    "http://score.localhost/1/3?width=800&height=1200",
   );
 });
 
@@ -321,7 +338,7 @@ test("the zoom buttons tell the zoom and step along the ladder", async () => {
   expect(act).toHaveBeenLastCalledWith({ type: "setZoom", zoom: "wholePage" });
 });
 
-test("Full width counts as 100 % until the page's proportions are known", () => {
+test("Full width counts as 100 % until the size of the area is known", () => {
   setup(openScoreView({ zoom: "fullWidth" }));
   expect(screen.getByText("100 %")).toBeVisible();
   expect(button("Zoom out")).toBeDisabled();
@@ -387,10 +404,8 @@ test("Ctrl+wheel does not zoom past the ends, the plain wheel never", async () =
   expect(act).not.toHaveBeenCalled();
 });
 
-/** Lays the area out as a browser would, which jsdom does not: the area
- * at the window's corner, `width` × `height`, scrollable; the page 1.5
- * times as high as wide, at its CSS width or fit to the area, centred when
- * narrower. Returns the area. */
+/** Lays the area out as a browser would, which jsdom does not: at the
+ * window's corner, `width` × `height`, scrollable. Returns the area. */
 function layOut(width: number, height: number): HTMLElement {
   const region = area();
   for (const key of ["scrollLeft", "scrollTop"]) {
@@ -400,19 +415,6 @@ function layOut(width: number, height: number): HTMLElement {
   }
   region.getBoundingClientRect = () =>
     ({ left: 0, top: 0, width, height }) as DOMRect;
-  const page = screen.getByRole("img");
-  page.getBoundingClientRect = () => {
-    const shown = page.style.width
-      ? parseFloat(page.style.width)
-      : Math.min(width, height / 1.5);
-    const margin = Math.max(0, (width - shown) / 2);
-    return {
-      left: margin - region.scrollLeft,
-      top: -region.scrollTop,
-      width: shown,
-      height: shown * 1.5,
-    } as DOMRect;
-  };
   return region;
 }
 
@@ -538,17 +540,21 @@ async function scrollTo(region: HTMLElement, left: number, top: number) {
 
 test("a page zoomed past its render shows the seen region sharp", async () => {
   vi.useFakeTimers();
-  const { container } = setup(openScoreView({ zoom: 300 }));
+  // 3200 × 4800 CSS pixels, rendered 2731 pixels wide.
+  const { container } = setup(openScoreView({ zoom: 800 }));
   resize(400, 600);
-  await arrive(container);
   const region = layOut(400, 600);
+  await arrive(container);
+  const seen =
+    "http://score.localhost/1/3?pageWidth=3200&left=0&top=0&width=400&height=600";
+  expect(loading(container)).toHaveAttribute("src", seen);
   region.scrollLeft = 100;
   await fireEvent.scroll(region);
-  expect(loading(container)).toBeNull();
+  expect(loading(container)).toHaveAttribute("src", seen);
   await scrollTo(region, 100, 200);
   expect(loading(container)).toHaveAttribute(
     "src",
-    "http://score.localhost/1/3?pageWidth=1200&left=100&top=200&width=400&height=600",
+    "http://score.localhost/1/3?pageWidth=3200&left=100&top=200&width=400&height=600",
   );
   expect(sharp(container)).toBeNull();
   await arrive(container);
@@ -563,30 +569,30 @@ test("a page zoomed past its render shows the seen region sharp", async () => {
 test("a region is asked in device pixels, within the page", async () => {
   vi.useFakeTimers();
   vi.stubGlobal("devicePixelRatio", 2);
-  const { container } = setup(openScoreView({ zoom: 200 }));
+  const { container } = setup(openScoreView({ zoom: 800 }));
   resize(400, 600);
   await arrive(container);
-  // The page is 800 × 1200 CSS pixels: 1600 device pixels wide.
+  // The page is 3200 × 4800 CSS pixels: 6400 device pixels wide.
   await scrollTo(layOut(400, 600), 400, 600);
   expect(loading(container)).toHaveAttribute(
     "src",
-    "http://score.localhost/1/3?pageWidth=1600&left=800&top=1200&width=800&height=1200",
+    "http://score.localhost/1/3?pageWidth=6400&left=800&top=1200&width=800&height=1200",
   );
 });
 
 test("the sharp region leaves with its zoom or its page", async () => {
   vi.useFakeTimers();
-  const { container, show } = setup(openScoreView({ zoom: 300 }));
+  const { container, show } = setup(openScoreView({ zoom: 800 }));
   resize(400, 600);
   await arrive(container);
   await scrollTo(layOut(400, 600), 0, 0);
   await arrive(container);
   expect(sharp(container)).not.toBeNull();
-  await show(openScoreView({ zoom: 200 }));
+  await show(openScoreView({ zoom: 600 }));
   expect(sharp(container)).toBeNull();
-  await show(openScoreView({ zoom: 300, page: 4 }));
+  await show(openScoreView({ zoom: 800, page: 4 }));
   expect(sharp(container)).toBeNull();
-  await show(openScoreView({ zoom: 300 }));
+  await show(openScoreView({ zoom: 800 }));
   expect(sharp(container)).not.toBeNull();
 });
 
@@ -618,7 +624,7 @@ test("the whole page asks for no region", async () => {
 
 test("a region that fails to arrive leaves the page as it is", async () => {
   vi.useFakeTimers();
-  const { container } = setup(openScoreView({ zoom: 300 }));
+  const { container } = setup(openScoreView({ zoom: 800 }));
   resize(400, 600);
   await arrive(container);
   await scrollTo(layOut(400, 600), 0, 0);

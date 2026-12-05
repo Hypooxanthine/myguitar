@@ -1,8 +1,17 @@
 <!-- The viewer: the Open score, one page at a time, at its Zoom. -->
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
+  import { SvelteMap } from "svelte/reactivity";
   import { type Anchor, anchorAt, scrollToKeep } from "./anchor";
   import type { Action, Place, ViewerView, Zoom } from "./backend";
+  import {
+    type Box,
+    type Layout,
+    type Sheet,
+    layOut,
+    overlap,
+    percentOf,
+  } from "./layout";
   import {
     type PageCommand,
     type ZoomCommand,
@@ -29,13 +38,15 @@
   let { view, act }: { view: ViewerView; act: (action: Action) => void } =
     $props();
 
-  /** A rendered page: where to get it and what it shows. `page` names the
-   * page whatever its size. */
-  type Shot = { src: string; alt: string; page: string };
+  /** A page to render: where to get it and what it shows. */
+  type Shot = { page: number; src: string; alt: string };
 
   /** The area's size in CSS pixels, once known and settled. */
   let size = $state<{ width: number; height: number } | null>(null);
-  let shown = $state<Shot | null>(null);
+  /** The Score and the page of the sheet shown, once its pages arrived. */
+  let shown = $state<{ id: number; first: number } | null>(null);
+  /** The address of each page that arrived, by `id/page`. */
+  const arrivedSrc = new SvelteMap<string, string>();
   /** The address of a page that failed to arrive. */
   let failed = $state<string | null>(null);
   let settling: ReturnType<typeof setTimeout> | undefined;
@@ -48,25 +59,14 @@
 
   /** A sharp region of a page, placed over it in the area's content, in
    * CSS pixels. `of` is the address of the whole page it refines. */
-  type Sharp = {
-    src: string;
-    of: string;
-    left: number;
-    top: number;
-    width: number;
-    height: number;
-  };
-  let sharp = $state<Sharp | null>(null);
-  let wantedSharp = $state<Sharp | null>(null);
-  /** The width in device pixels of the whole page shown. */
-  let shownPixels = 0;
-  /** The width of the page shown over its height, once one arrived. */
-  let aspect = $state(0);
+  type Sharp = Box & { src: string; of: string };
+  /** The sharp region shown over each page, by page, and those coming. */
+  const sharp = new SvelteMap<number, Sharp>();
+  const wantedSharp = new SvelteMap<number, Sharp>();
 
   let area = $state<HTMLElement>();
-  let pageImage = $state<HTMLImageElement>();
-  /** The point of the page to keep in place once its size changes. */
-  let anchor: Anchor | null = null;
+  /** The point of a sheet to keep in place once its size changes. */
+  let anchor: (Anchor & { first: number }) | null = null;
   /** Where the middle button started dragging the page, if it is. */
   let grab = $state<{
     x: number;
@@ -78,50 +78,65 @@
   let score = $derived(view.score);
   /** Null without a readable open score. */
   let pages = $derived(score?.pages ?? null);
+  let sizes = $derived(score?.sizes ?? []);
 
   let zoom = $derived<Zoom>(score?.zoom ?? "wholePage");
 
-  /** The page's width at Whole page in CSS pixels, once its proportions
-   * are known. */
-  let wholeWidth = $derived(
-    size && aspect > 0 ? Math.min(size.width, size.height * aspect) : null,
-  );
-
   /** The Zoom in percent of Whole page; Full width counts as 100 until the
-   * page's proportions are known. */
+   * area's size is known. */
   let percent = $derived.by((): number => {
-    if (zoom === "wholePage") return 100;
-    if (zoom !== "fullWidth") return zoom;
-    return size && wholeWidth ? (size.width / wholeWidth) * 100 : 100;
+    if (typeof zoom === "number") return zoom;
+    if (!score || pages === null || !size) return 100;
+    return percentOf(zoom, sizes, score.page, size);
   });
 
-  /** The page's width in CSS pixels; null at Whole page, where it fits the
-   * area, and until the page's proportions are known. */
-  let pageWidth = $derived.by((): number | null => {
-    if (!size || zoom === "wholePage") return null;
-    if (zoom === "fullWidth") return size.width;
-    return wholeWidth && (wholeWidth * zoom) / 100;
-  });
-
-  /** The page to show, rendered as large as the backend renders: fit in
-   * the area times the percentage, so the Whole page times it, or at the
-   * area's width at Full width. */
-  let wanted = $derived.by((): Shot | null => {
+  /** The sheet the backend shows, laid out. */
+  let wantedLayout = $derived.by((): Layout | null => {
     if (!score || pages === null || !size) return null;
-    const scale = typeof zoom === "number" ? zoom / 100 : 1;
-    const width = devicePixels(size.width * scale);
-    const height =
-      zoom === "fullWidth" ? MAX_SIDE : devicePixels(size.height * scale);
-    return {
-      src: `http://score.localhost/${score.id}/${score.page}?width=${width}&height=${height}`,
-      alt: `${score.title}, page ${score.page} of ${pages}`,
-      page: `${score.id}/${score.page}`,
-    };
+    return layOut(sizes, score.page, zoom, size);
   });
 
-  function devicePixels(css: number): number {
-    const pixels = Math.round(css * window.devicePixelRatio);
-    return Math.min(MAX_SIDE, Math.max(1, pixels));
+  /** The sheet shown, laid out, until the wanted one arrives. */
+  let shownLayout = $derived.by((): Layout | null => {
+    if (!score || !shown || shown.id !== score.id || !size) return null;
+    if (shown.first > sizes.length) return null;
+    return layOut(sizes, shown.first, zoom, size);
+  });
+
+  /** The pages to render, as large as the backend renders them. */
+  let wanted = $derived.by((): Shot[] => {
+    if (!score || !wantedLayout) return [];
+    return wantedLayout.sheets.flatMap((sheet) =>
+      sheet.pages.map(({ page, box }) => ({
+        page,
+        src: srcOf(page, box),
+        alt: `${score.title}, page ${page} of ${pages}`,
+      })),
+    );
+  });
+
+  /** The size in device pixels to render a page filling `box` at, within
+   * what the backend renders. */
+  function pixelsOf(box: Box): { width: number; height: number } {
+    const ratio = window.devicePixelRatio;
+    const over = Math.max(
+      1,
+      (Math.max(box.width, box.height) * ratio) / MAX_SIDE,
+    );
+    const pixels = (css: number) =>
+      Math.min(MAX_SIDE, Math.max(1, Math.round((css * ratio) / over)));
+    return { width: pixels(box.width), height: pixels(box.height) };
+  }
+
+  /** The address of a page rendered to fill `box`. */
+  function srcOf(page: number, box: Box): string {
+    const { width, height } = pixelsOf(box);
+    return `http://score.localhost/${score!.id}/${page}?width=${width}&height=${height}`;
+  }
+
+  /** Names a page of the Open score. */
+  function keyOf(page: number): string {
+    return `${score!.id}/${page}`;
   }
 
   /** Follows the size of the page area. The first size counts at once; a
@@ -135,13 +150,14 @@
         size = next;
         return;
       }
-      // The centre of the view is kept from the start of a resize.
+      // The centre of the view is kept from the start of a resize: the
+      // content is still laid out for the size before.
       const centre = settling === undefined ? holdAt(centreOf()) : anchor;
       clearTimeout(settling);
       settling = setTimeout(() => {
         settling = undefined;
-        anchor = centre && { ...centre, ...centreOf() };
         size = next;
+        anchor = centre && { ...centre, ...centreOf() };
       }, SETTLE_MS);
     });
     observer.observe(area);
@@ -170,16 +186,42 @@
     return next === zoom ? null : next;
   }
 
-  /** The centre of the area, in window coordinates. */
+  /** The centre of the area at the size the content is laid out for,
+   * from its top left corner. */
   function centreOf(): { x: number; y: number } {
-    const box = area!.getBoundingClientRect();
-    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    return { x: (size?.width ?? 0) / 2, y: (size?.height ?? 0) / 2 };
   }
 
-  /** The share of the page under `point`, if a page is shown. */
-  function holdAt(point: { x: number; y: number }): Anchor | null {
-    if (!pageImage) return null;
-    return anchorAt(pageImage.getBoundingClientRect(), point.x, point.y);
+  /** A point of the window, from the area's top left corner. */
+  function inArea(event: MouseEvent): { x: number; y: number } {
+    const box = area!.getBoundingClientRect();
+    return { x: event.clientX - box.left, y: event.clientY - box.top };
+  }
+
+  /** Where `box` of the content is seen, from the area's top left
+   * corner. */
+  function seen(box: Box): Box {
+    return {
+      ...box,
+      left: box.left - area!.scrollLeft,
+      top: box.top - area!.scrollTop,
+    };
+  }
+
+  /** The sheet shown, if any. */
+  function shownSheet(): Sheet | null {
+    return shownLayout?.sheets[0] ?? null;
+  }
+
+  /** The share of the sheet shown under `point` of the area, if a sheet is
+   * shown. */
+  function holdAt(point: { x: number; y: number }) {
+    const sheet = shownSheet();
+    if (!sheet || !area) return null;
+    return {
+      ...anchorAt(seen(sheet.box), point.x, point.y),
+      first: sheet.first,
+    };
   }
 
   /** Asks for a zoom, keeping the page under `point` (by default the
@@ -194,36 +236,60 @@
     if (next !== null) zoomTo(next, point);
   }
 
-  /** Scrolls the anchor, if any, back in place once the page is laid out. */
+  /** Scrolls the anchor, if any, back in place once the sheet is laid
+   * out. */
   function keepAnchor() {
-    if (!anchor || !area || !pageImage) return;
-    const by = scrollToKeep(pageImage.getBoundingClientRect(), anchor);
+    const sheet = shownSheet();
+    if (!anchor || !area || !sheet || sheet.first !== anchor.first) return;
+    const by = scrollToKeep(seen(sheet.box), anchor);
     area.scrollLeft += by.left;
     area.scrollTop += by.top;
     anchor = null;
   }
 
-  // Once the page has its new width, scroll its anchor back in place.
+  // Once the sheet has its new size, scroll its anchor back in place.
   $effect(() => {
-    void pageWidth;
+    void shownLayout;
     untrack(keepAnchor);
   });
 
-  /** Shows a page that arrived; a new page shows from its top. The first
-   * one shows at the place the backend gives, if any: where the History
-   * left it. */
-  async function arrived(shot: Shot, image: HTMLImageElement) {
-    const first = shown === null;
-    if (shot.page !== shown?.page && area) area.scrollTop = 0;
-    shown = shot;
-    shownPixels = image.naturalWidth;
-    if (image.naturalHeight > 0) {
-      aspect = image.naturalWidth / image.naturalHeight;
+  /** Keeps a page that arrived, and shows the wanted sheet once all its
+   * pages are there. */
+  function arrived(shot: Shot) {
+    arrivedSrc.set(keyOf(shot.page), shot.src);
+    const all = wanted.every(
+      ({ page, src }) => arrivedSrc.get(keyOf(page)) === src,
+    );
+    if (!all || !score || !wantedLayout) return;
+    const first = wantedLayout.sheets[0].first;
+    if (shown?.id === score.id && shown.first === first) {
+      void refineLater();
+      return;
     }
-    const place = score?.place;
-    if (first && place && area) {
-      anchor = { ...centreOf(), fx: place.x, fy: place.y };
+    show(first);
+  }
+
+  /** Shows the sheet of `first`, from its top; the first sheet shown comes
+   * at the place the backend gives, if any: where the History left it. */
+  function show(first: number) {
+    const opening = shown === null;
+    const kept = new Set(wanted.map(({ page }) => keyOf(page)));
+    for (const key of arrivedSrc.keys()) {
+      if (!kept.has(key)) arrivedSrc.delete(key);
     }
+    sharp.clear();
+    wantedSharp.clear();
+    shown = { id: score!.id, first };
+    if (area) area.scrollTop = 0;
+    const place = score!.place;
+    if (opening && place && area) {
+      anchor = { ...centreOf(), fx: place.x, fy: place.y, first };
+    }
+    void refineLater();
+  }
+
+  /** Once the sheet is laid out, keeps its anchor and refines it. */
+  async function refineLater() {
     await tick();
     keepAnchor();
     refine();
@@ -239,10 +305,10 @@
     }, SETTLE_MS);
   }
 
-  /** Tells the backend which point of the page is at the centre of the
+  /** Tells the backend which point of the sheet is at the centre of the
    * view, to come back there through the History. */
   function tellPlace() {
-    const held = pageImage && holdAt(centreOf());
+    const held = holdAt(centreOf());
     if (!held) return;
     // As finely as the backend keeps it, so that an unchanged place is
     // not sent again.
@@ -253,42 +319,54 @@
     act({ type: "setPlace", place });
   }
 
-  /** Asks for the part of the page in sight, rendered at the Zoom, when the
-   * whole page shown has fewer pixels than the Zoom needs. */
+  /** Asks for the part of each page in sight, rendered at the Zoom, when
+   * the whole page is rendered with fewer pixels than the Zoom needs. */
   function refine() {
-    if (!area || !pageImage || !score || !wanted || pageWidth === null) return;
+    const sheet = shownSheet();
+    if (!area || !sheet || !size) return;
     const ratio = window.devicePixelRatio;
-    const needed = Math.min(MAX_PAGE_SIDE, Math.round(pageWidth * ratio));
-    if (shownPixels >= needed) return;
-    const view = area.getBoundingClientRect();
-    const page = pageImage.getBoundingClientRect();
-    const left = Math.max(view.left, page.left);
-    const top = Math.max(view.top, page.top);
-    const right = Math.min(view.left + view.width, page.left + page.width);
-    const bottom = Math.min(view.top + view.height, page.top + page.height);
-    if (right <= left || bottom <= top) return;
-    // Device pixels of the page rendered `needed` wide, per CSS pixel.
-    const scale = needed / page.width;
-    const x = Math.floor((left - page.left) * scale);
-    const y = Math.floor((top - page.top) * scale);
-    const width = Math.min(
-      MAX_SIDE,
-      needed - x,
-      Math.ceil((right - left) * scale),
-    );
-    const height = Math.min(
-      MAX_SIDE,
-      MAX_PAGE_SIDE - y,
-      Math.ceil((bottom - top) * scale),
-    );
-    wantedSharp = {
-      src: `http://score.localhost/${score.id}/${score.page}?pageWidth=${needed}&left=${x}&top=${y}&width=${width}&height=${height}`,
-      of: wanted.src,
-      left: page.left - view.left + area.scrollLeft + x / scale,
-      top: page.top - view.top + area.scrollTop + y / scale,
-      width: width / scale,
-      height: height / scale,
+    const view = {
+      left: area.scrollLeft,
+      top: area.scrollTop,
+      width: size.width,
+      height: size.height,
     };
+    for (const { page, box } of sheet.pages) {
+      const rendered = pixelsOf(box).width;
+      const needed = Math.min(MAX_PAGE_SIDE, Math.round(box.width * ratio));
+      const part = overlap(box, view);
+      if (rendered >= needed || !part) continue;
+      // Device pixels of the page rendered `needed` wide, per CSS pixel.
+      const scale = needed / box.width;
+      const x = Math.floor((part.left - box.left) * scale);
+      const y = Math.floor((part.top - box.top) * scale);
+      const width = Math.min(
+        MAX_SIDE,
+        needed - x,
+        Math.ceil(part.width * scale),
+      );
+      const height = Math.min(
+        MAX_SIDE,
+        MAX_PAGE_SIDE - y,
+        Math.ceil(part.height * scale),
+      );
+      wantedSharp.set(page, {
+        of: srcOf(page, box),
+        src: `http://score.localhost/${score!.id}/${page}?pageWidth=${needed}&left=${x}&top=${y}&width=${width}&height=${height}`,
+        left: box.left + x / scale,
+        top: box.top + y / scale,
+        width: width / scale,
+        height: height / scale,
+      });
+    }
+  }
+
+  /** The sharp region to show over `page`, if it refines what is shown. */
+  function sharpOver(page: number): Sharp | null {
+    const region = sharp.get(page);
+    const src = wanted.find((shot) => shot.page === page)?.src;
+    if (!region || region.of !== src) return null;
+    return arrivedSrc.get(keyOf(page)) === src ? region : null;
   }
 
   /** Holding the middle button drags the page under the cursor; the
@@ -336,10 +414,7 @@
       event.preventDefault();
       distance += event.deltaY;
       if (Math.abs(distance) < WHEEL_STEP) return;
-      zoomBy(
-        { type: distance < 0 ? "zoomIn" : "zoomOut" },
-        { x: event.clientX, y: event.clientY },
-      );
+      zoomBy({ type: distance < 0 ? "zoomIn" : "zoomOut" }, inArea(event));
       distance = 0;
     };
     area.addEventListener("wheel", onwheel, { passive: false });
@@ -433,58 +508,75 @@
         aria-label="Page"
         tabindex="0"
         class:panning={grab !== null}
-        class:fit={pageWidth === null}
+        class:fit={zoom === "wholePage"}
         bind:this={area}
         {onmousedown}
         {onscroll}
         {@attach measure}
         {@attach wheelZoom}
       >
-        {#if shown}
-          <img
-            bind:this={pageImage}
-            class="page"
-            class:wide={pageWidth !== null}
-            style:width={pageWidth === null ? null : `${pageWidth}px`}
-            src={shown.src}
-            alt={shown.alt}
-          />
+        {#if shownLayout}
+          <div
+            class="content"
+            style:width="{shownLayout.content.width}px"
+            style:height="{shownLayout.content.height}px"
+          >
+            {#each shownLayout.sheets as sheet (sheet.first)}
+              {#each sheet.pages as { page, box } (page)}
+                {@const src = arrivedSrc.get(keyOf(page))}
+                {@const region = sharpOver(page)}
+                {#if src}
+                  <img
+                    class="page"
+                    style:left="{box.left}px"
+                    style:top="{box.top}px"
+                    style:width="{box.width}px"
+                    style:height="{box.height}px"
+                    {src}
+                    alt="{score.title}, page {page} of {pages}"
+                  />
+                {/if}
+                {#if region}
+                  <img
+                    class="region"
+                    style:left="{region.left}px"
+                    style:top="{region.top}px"
+                    style:width="{region.width}px"
+                    style:height="{region.height}px"
+                    src={region.src}
+                    alt=""
+                  />
+                {/if}
+              {/each}
+            {/each}
+          </div>
         {/if}
-        {#if sharp && sharp.of === wanted?.src && shown?.src === wanted.src}
-          <img
-            class="region"
-            style:left="{sharp.left}px"
-            style:top="{sharp.top}px"
-            style:width="{sharp.width}px"
-            style:height="{sharp.height}px"
-            src={sharp.src}
-            alt=""
-          />
-        {/if}
-        {#if wantedSharp && wantedSharp.src !== sharp?.src}
-          <!-- Fetched out of sight; a failure keeps the page as it is. -->
-          <img
-            hidden
-            src={wantedSharp.src}
-            alt=""
-            onload={() => (sharp = wantedSharp)}
-            onerror={() => (wantedSharp = null)}
-          />
-        {/if}
-        {#if wanted && wanted.src !== shown?.src}
-          <!-- Fetched out of sight: the page shown stays until it arrives. -->
-          <img
-            hidden
-            src={wanted.src}
-            alt=""
-            onload={(event) =>
-              wanted &&
-              arrived(wanted, event.currentTarget as HTMLImageElement)}
-            onerror={() => (failed = wanted?.src ?? null)}
-          />
-          {#if failed === wanted.src}
-            <p class="error failure" role="alert">This page cannot be shown.</p>
+        {#each wantedSharp as [page, region] (page)}
+          {#if region.src !== sharp.get(page)?.src}
+            <!-- Fetched out of sight; a failure keeps the page as it is. -->
+            <img
+              hidden
+              src={region.src}
+              alt=""
+              onload={() => sharp.set(page, region)}
+              onerror={() => wantedSharp.delete(page)}
+            />
           {/if}
+        {/each}
+        {#each wanted as shot (shot.src)}
+          {#if arrivedSrc.get(keyOf(shot.page)) !== shot.src}
+            <!-- Fetched out of sight: the page shown stays until it arrives. -->
+            <img
+              hidden
+              src={shot.src}
+              alt=""
+              onload={() => arrived(shot)}
+              onerror={() => (failed = shot.src)}
+            />
+          {/if}
+        {/each}
+        {#if wanted.some((shot) => shot.src === failed)}
+          <p class="error failure" role="alert">This page cannot be shown.</p>
         {/if}
       </div>
     {/if}
@@ -544,26 +636,21 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Auto margins centre a page smaller than the area, and never push a
-     larger one out of reach of the scrollbars, unlike centring. The gutter
-     stays, so that a scrollbar coming and going does not change the width
-     and render again. */
+  /* The content is laid out from the pages' sizes, at least as large as
+     the area. The gutter stays, so that a scrollbar coming and going does
+     not change the width and render again. */
   .area {
     position: relative;
     flex: 1;
     min-height: 0;
-    display: grid;
     overflow: auto;
     scrollbar-gutter: stable;
   }
 
-  /* At Whole page, the one cell is exactly the area, so that the page's
-     max-width and max-height are the area's: an auto track would grow to
-     the image's own size and overflow. Nothing scrolls then, but the
-     gutter stays: the width must not change between Zooms, or the page
-     would be laid out on the old width until the new one settles. */
+  /* At Whole page nothing scrolls, but the gutter stays: the width must
+     not change between Zooms, or the page would be laid out on the old
+     width until the new one settles. */
   .area.fit {
-    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     overflow: hidden;
   }
 
@@ -571,10 +658,12 @@
     cursor: grabbing;
   }
 
+  .content {
+    position: relative;
+  }
+
   .page {
-    margin: auto;
-    max-width: 100%;
-    max-height: 100%;
+    position: absolute;
     background: #fff;
     box-shadow: var(--shadow);
   }
@@ -582,12 +671,6 @@
   .region {
     position: absolute;
     pointer-events: none;
-  }
-
-  .page.wide {
-    max-width: none;
-    max-height: none;
-    height: auto;
   }
 
   .failure {

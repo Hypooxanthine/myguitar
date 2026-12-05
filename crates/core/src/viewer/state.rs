@@ -1,15 +1,13 @@
 //! The Viewer's state: the Open score and the page shown.
 
-use std::num::NonZeroU16;
-
-use super::{Page, Place, Zoom};
+use super::{Page, PageSizes, Place, Zoom};
 use crate::library::ScoreId;
 
 /// What the Viewer knows of a Score's PDF.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Contents {
-    /// How many pages it has.
-    Pages(NonZeroU16),
+    /// The size of each of its pages.
+    Pages(PageSizes),
     /// Why it cannot be shown. The Score stays open all the same.
     Unreadable(String),
 }
@@ -111,10 +109,10 @@ impl Viewer {
     /// one, kept within the pages, from its top. Does nothing without pages.
     fn turn(&mut self, to: impl FnOnce(i32, i32) -> i32) {
         let Some(open) = &mut self.open else { return };
-        let Contents::Pages(count) = open.contents else {
+        let Contents::Pages(sizes) = &open.contents else {
             return;
         };
-        let last = i32::from(count.get());
+        let last = i32::from(sizes.count().get());
         let number = to(i32::from(open.page.number()), last).clamp(1, last);
         let page = Page::new(number as u16).expect("clamped from 1");
         if page != open.page {
@@ -131,7 +129,7 @@ mod tests {
     const LAYLA: ScoreId = ScoreId(1);
 
     fn pages(count: u16) -> Contents {
-        Contents::Pages(NonZeroU16::new(count).unwrap())
+        Contents::Pages(PageSizes::a4(std::num::NonZeroU16::new(count).unwrap()))
     }
 
     fn page(number: u16) -> Page {

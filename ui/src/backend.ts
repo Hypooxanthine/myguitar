@@ -150,6 +150,9 @@ export interface OpenScoreView {
   page: number;
   /** Null when the PDF cannot be read. */
   pages: number | null;
+  /** The size of each page, `[width, height]` in points; empty when the
+   * PDF cannot be read. */
+  sizes: [number, number][];
   /** Why the PDF cannot be shown, if so. */
   problem: string | null;
   zoom: Zoom;

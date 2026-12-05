@@ -1,7 +1,7 @@
 //! The Viewer as the UI sees it: its view.
 
 use myguitar_core::library::{Files, Library, ScoreId};
-use myguitar_core::viewer::{Contents, Page, Pdf, Place, Viewer, Zoom};
+use myguitar_core::viewer::{Contents, Page, PageSize, Pdf, Place, Viewer, Zoom};
 use serde::Serialize;
 
 /// What the Viewer shows.
@@ -21,6 +21,9 @@ pub struct OpenScoreView {
     pub page: u16,
     /// `None` when the PDF cannot be read.
     pub pages: Option<u16>,
+    /// The size of each page, `[width, height]` in points; empty when the
+    /// PDF cannot be read.
+    pub sizes: Vec<PageSize>,
     /// Why the PDF cannot be shown, if so.
     pub problem: Option<String>,
     /// `"wholePage"`, `"fullWidth"`, or a percentage of Whole page.
@@ -35,7 +38,7 @@ pub fn contents<F: Files>(library: &Library<F>, pdf: &dyn Pdf, id: ScoreId) -> C
     let pages = library
         .path_of(id)
         .map_err(|error| error.to_string())
-        .and_then(|path| pdf.page_count(&path).map_err(|error| error.to_string()));
+        .and_then(|path| pdf.page_sizes(&path).map_err(|error| error.to_string()));
     match pages {
         Ok(pages) => Contents::Pages(pages),
         Err(reason) => Contents::Unreadable(reason),
@@ -72,9 +75,9 @@ pub fn follow<F: Files>(viewer: &mut Viewer, library: &Library<F>, pdf: &dyn Pdf
 
 pub fn view<F: Files>(viewer: &Viewer, library: &Library<F>) -> ViewerView {
     let score = viewer.open_score().map(|open| {
-        let (pages, problem) = match &open.contents {
-            Contents::Pages(pages) => (Some(pages.get()), None),
-            Contents::Unreadable(reason) => (None, Some(reason.clone())),
+        let (pages, sizes, problem) = match &open.contents {
+            Contents::Pages(sizes) => (Some(sizes.count().get()), sizes.all().to_vec(), None),
+            Contents::Unreadable(reason) => (None, Vec::new(), Some(reason.clone())),
         };
         OpenScoreView {
             id: open.id.0,
@@ -84,6 +87,7 @@ pub fn view<F: Files>(viewer: &Viewer, library: &Library<F>) -> ViewerView {
                 .unwrap_or_default(),
             page: open.page.number(),
             pages,
+            sizes,
             problem,
             zoom: open.zoom,
             place: open.place,
@@ -169,10 +173,12 @@ mod tests {
         let view = send(&mut backend, json!({ "type": "openScore", "id": 1 }));
         assert_eq!(view.tool, Some(ToolId::Viewer));
         assert!(!view.panel_shown);
+        let a4 = json!([595.0, 842.0]);
         assert_eq!(
             shown(&view),
             json!({ "score": {
-                "id": 1, "title": "Layla", "page": 1, "pages": 7, "problem": null,
+                "id": 1, "title": "Layla", "page": 1, "pages": 7, "sizes": vec![a4; 7],
+                "problem": null,
                 "zoom": "wholePage", "place": null
             } })
         );
@@ -222,9 +228,21 @@ mod tests {
         assert_eq!(
             shown(&view),
             json!({ "score": {
-                "id": 2, "title": "Blackbird", "page": 1, "pages": null, "problem": "damaged",
+                "id": 2, "title": "Blackbird", "page": 1, "pages": null, "sizes": [],
+                "problem": "damaged",
                 "zoom": "wholePage", "place": null
             } })
+        );
+    }
+
+    #[test]
+    fn the_view_gives_the_size_of_each_page() {
+        let (mut backend, pdf) = backend();
+        pdf.set_sizes("Library/1.pdf", &[(595.0, 842.0), (842.0, 595.5)]);
+        let view = send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        assert_eq!(
+            shown(&view)["score"]["sizes"],
+            json!([[595.0, 842.0], [842.0, 595.5]])
         );
     }
 

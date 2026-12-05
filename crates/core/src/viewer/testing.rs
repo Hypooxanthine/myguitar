@@ -5,21 +5,34 @@ use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use super::{Image, Page, Pdf, PdfError, Region, Size};
+use super::{Image, Page, PageSize, PageSizes, Pdf, PdfError, Region, Size};
 
-/// PDFs known by their path: a page count, or why they cannot be read.
+/// PDFs known by their path: the sizes of their pages, or why they cannot
+/// be read.
 /// Any other path is unreadable. Safe to share between threads, as the real
 /// one is.
 #[derive(Debug, Default)]
 pub struct FakePdf {
-    files: Mutex<HashMap<PathBuf, Result<NonZeroU16, PdfError>>>,
+    files: Mutex<HashMap<PathBuf, Result<PageSizes, PdfError>>>,
 }
 
 impl FakePdf {
-    /// Makes `file` a PDF of `pages` pages.
+    /// Makes `file` a PDF of `pages` A4 pages.
     pub fn set_pages(&self, file: impl Into<PathBuf>, pages: u16) {
         let pages = NonZeroU16::new(pages).expect("a PDF has pages");
-        self.set(file.into(), Ok(pages));
+        self.set(file.into(), Ok(PageSizes::a4(pages)));
+    }
+
+    /// Makes `file` a PDF of pages of these sizes, in points.
+    pub fn set_sizes(&self, file: impl Into<PathBuf>, sizes: &[(f32, f32)]) {
+        let sizes = sizes
+            .iter()
+            .map(|&(width, height)| PageSize::new(width, height).expect("a page size"))
+            .collect();
+        self.set(
+            file.into(),
+            Ok(PageSizes::new(sizes).expect("a PDF has pages")),
+        );
     }
 
     /// Makes `file` unreadable, for `reason`.
@@ -27,13 +40,13 @@ impl FakePdf {
         self.set(file.into(), Err(PdfError::Unreadable(reason.to_owned())));
     }
 
-    fn set(&self, file: PathBuf, contents: Result<NonZeroU16, PdfError>) {
+    fn set(&self, file: PathBuf, contents: Result<PageSizes, PdfError>) {
         self.files.lock().unwrap().insert(file, contents);
     }
 }
 
 impl Pdf for FakePdf {
-    fn page_count(&self, file: &Path) -> Result<NonZeroU16, PdfError> {
+    fn page_sizes(&self, file: &Path) -> Result<PageSizes, PdfError> {
         self.files
             .lock()
             .unwrap()
@@ -44,7 +57,7 @@ impl Pdf for FakePdf {
 
     /// A white page filling `size`, as if every page had its proportions.
     fn render(&self, file: &Path, page: Page, size: Size) -> Result<Image, PdfError> {
-        if page.number() > self.page_count(file)?.get() {
+        if page.number() > self.page_sizes(file)?.count().get() {
             return Err(PdfError::NoSuchPage(page));
         }
         let (width, height) = (size.width(), size.height());

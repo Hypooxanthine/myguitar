@@ -4,10 +4,9 @@
 
 mod binding;
 
-use std::num::NonZeroU16;
 use std::path::Path;
 
-use myguitar_core::viewer::{Image, Page, Pdf, PdfError, Region, Size};
+use myguitar_core::viewer::{Image, Page, PageSize, PageSizes, Pdf, PdfError, Region, Size};
 use pdfium_render::prelude::{
     PdfBitmap, PdfBitmapFormat, PdfDocument, PdfPage, PdfRenderConfig, Pdfium, PdfiumError,
 };
@@ -45,10 +44,23 @@ fn page_of<'a>(document: &PdfDocument<'a>, page: Page) -> Result<PdfPage<'a>, Pd
 }
 
 impl Pdf for PdfiumReader {
-    fn page_count(&self, file: &Path) -> Result<NonZeroU16, PdfError> {
+    /// Reads the sizes from the page dictionaries, without loading the
+    /// pages. Pages past the last that can be numbered are left out.
+    fn page_sizes(&self, file: &Path) -> Result<PageSizes, PdfError> {
         let document = self.open(file)?;
-        let count = u16::try_from(document.pages().len()).unwrap_or(u16::MAX);
-        NonZeroU16::new(count).ok_or_else(|| PdfError::Unreadable("it has no page".to_owned()))
+        let pages = document.pages();
+        let count = u16::try_from(pages.len()).unwrap_or(u16::MAX);
+        if count == 0 {
+            return Err(PdfError::Unreadable("it has no page".to_owned()));
+        }
+        let sizes = (0..count)
+            .map(|index| {
+                let rect = pages.page_size(index.into()).map_err(unreadable)?;
+                PageSize::new(rect.width().value, rect.height().value)
+                    .map_err(|_| PdfError::Unreadable(format!("page {} has no size", index + 1)))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(PageSizes::new(sizes).expect("from 1 to u16::MAX pages"))
     }
 
     fn render(&self, file: &Path, page: Page, size: Size) -> Result<Image, PdfError> {
@@ -108,15 +120,21 @@ mod tests {
 
     /// A new PDF of `pages` A4 portrait pages, in a file unique to `test`.
     fn sample(reader: &PdfiumReader, test: &str, pages: u16) -> PathBuf {
+        sample_of(
+            reader,
+            test,
+            &vec![PdfPagePaperSize::a4(); usize::from(pages)],
+        )
+    }
+
+    /// A new PDF of pages of these sizes, in a file unique to `test`.
+    fn sample_of(reader: &PdfiumReader, test: &str, pages: &[PdfPagePaperSize]) -> PathBuf {
         let folder = std::env::temp_dir().join(format!("myguitar-pdf-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let file = folder.join(format!("{test}.pdf"));
         let mut document = reader.pdfium.create_new_pdf().unwrap();
-        for _ in 0..pages {
-            document
-                .pages_mut()
-                .create_page_at_end(PdfPagePaperSize::a4())
-                .unwrap();
+        for &page in pages {
+            document.pages_mut().create_page_at_end(page).unwrap();
         }
         document.save_to_file(&file).unwrap();
         file
@@ -143,10 +161,17 @@ mod tests {
     }
 
     #[test]
-    fn counts_the_pages_of_a_pdf() {
+    fn reads_the_size_of_every_page() {
         let reader = reader();
-        let file = sample(&reader, "count", 3);
-        assert_eq!(reader.page_count(&file).map(|count| count.get()), Ok(3));
+        let a4 = PdfPagePaperSize::a4();
+        let file = sample_of(&reader, "sizes", &[a4, a4.landscape(), a4]);
+        let sizes = reader.page_sizes(&file).unwrap();
+        let points: Vec<_> = sizes
+            .all()
+            .iter()
+            .map(|size| (size.width().round(), size.height().round()))
+            .collect();
+        assert_eq!(points, [(595.0, 842.0), (842.0, 595.0), (595.0, 842.0)]);
     }
 
     #[test]
@@ -156,7 +181,7 @@ mod tests {
         let text = folder.join("text.pdf");
         std::fs::write(&text, "not a PDF").unwrap();
         for file in [text, folder.join("gone.pdf")] {
-            let error = reader.page_count(&file).unwrap_err();
+            let error = reader.page_sizes(&file).unwrap_err();
             assert!(
                 matches!(error, PdfError::Unreadable(_)),
                 "{file:?}: {error:?}"
