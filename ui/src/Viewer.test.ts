@@ -1177,3 +1177,96 @@ test("continuously, a new place on the same page is shown", async () => {
   );
   expect(region.scrollTop).toBe(150);
 });
+
+test("every page has a ♪ button, pressed on the First page of music", async () => {
+  const { container } = setup(openScoreView({ ...TWO_EVEN }));
+  resize(400 + 4 + 400, 600);
+  while (loading(container)) await arrive(container);
+  const pressed = button("Page 2 is the first page of music");
+  expect(pressed).toHaveAttribute("aria-pressed", "true");
+  expect(pressed).toHaveTextContent("♪");
+  const other = button("Make page 3 the first page of music");
+  expect(other).toHaveAttribute("aria-pressed", "false");
+  expect(other).toHaveStyle({ left: "404px", top: "0px" });
+  expect(
+    screen.queryByRole("button", { name: /page 4 the first page/ }),
+  ).not.toBeInTheDocument();
+});
+
+test("the ♪ button makes its page the First page of music", async () => {
+  const { act, container, user } = setup(openScoreView({ ...TWO_ODD }));
+  resize(400 + 4 + 400, 600);
+  while (loading(container)) await arrive(container);
+  await user.click(button("Make page 4 the first page of music"));
+  expect(act).toHaveBeenLastCalledWith({
+    type: "setFirstPageOfMusic",
+    page: 4,
+  });
+});
+
+test("the ♪ button works from the keyboard", async () => {
+  const { act, container, user } = setup();
+  resize(400, 600);
+  await arrive(container);
+  button("Make page 3 the first page of music").focus();
+  await user.keyboard("{Enter}");
+  expect(act).toHaveBeenLastCalledWith({
+    type: "setFirstPageOfMusic",
+    page: 3,
+  });
+});
+
+test("the pressed ♪ button sends nothing", async () => {
+  const { act, container, user } = setup(openScoreView({ page: 1 }));
+  resize(400, 600);
+  await arrive(container);
+  await user.click(button("Page 1 is the first page of music"));
+  expect(act).not.toHaveBeenCalled();
+});
+
+test("the ♪ button sits above a Link in its corner", async () => {
+  const { container } = setup(
+    openScoreView({
+      links: [
+        {
+          page: 3,
+          area: { left: 0, top: 0, right: 1, bottom: 1 },
+          to: { page: 5, x: null, y: null },
+        },
+      ],
+    }),
+  );
+  resize(400, 600);
+  await arrive(container);
+  const follow = button("Go to page 5");
+  const music = button("Make page 3 the first page of music");
+  expect(follow.compareDocumentPosition(music)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+});
+
+test("continuously, every page in sight has its ♪ button", async () => {
+  const { act, user } = vertical({ firstPageOfMusic: 2 });
+  expect(button("Page 2 is the first page of music")).toHaveStyle({
+    left: "0px",
+    top: "616px",
+  });
+  await user.click(button("Make page 1 the first page of music"));
+  expect(act).toHaveBeenLastCalledWith({
+    type: "setFirstPageOfMusic",
+    page: 1,
+  });
+});
+
+test("a First page of music past the last page counts as the last page", async () => {
+  const { container } = setup(
+    openScoreView({ page: 7, pagesPerSpread: 2, firstPageOfMusic: 9 }),
+  );
+  resize(400 + 4 + 400, 600);
+  expect(screen.getByRole("status")).toHaveTextContent("Page 7 of 7");
+  while (loading(container)) await arrive(container);
+  expect(button("Page 7 is the first page of music")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});

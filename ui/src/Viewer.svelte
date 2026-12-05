@@ -105,9 +105,11 @@
   let sizes = $derived(score?.sizes ?? []);
 
   let zoom = $derived<Zoom>(score?.zoom ?? "wholePage");
+  /** A First page of music past the last page counts as the last page,
+   * as in the backend. */
   let spreads = $derived<Spreads>({
     per: score?.pagesPerSpread ?? 1,
-    music: score?.firstPageOfMusic ?? 1,
+    music: Math.max(1, Math.min(score?.firstPageOfMusic ?? 1, sizes.length)),
   });
   let scrolling = $derived<Scrolling>(score?.scrolling ?? "pageByPage");
   /** Whether every page is laid out, in a column or a row. */
@@ -934,6 +936,24 @@
                     onclick={() => followLink(link)}
                   ></button>
                 {/each}
+                <!-- After the Links, so as to sit above one in its corner. -->
+                {@const music = page === spreads.music}
+                {@const name = music
+                  ? `Page ${page} is the first page of music`
+                  : `Make page ${page} the first page of music`}
+                <button
+                  class="music"
+                  style:left="{box.left}px"
+                  style:top="{box.top}px"
+                  aria-pressed={music}
+                  aria-label={name}
+                  title={name}
+                  onclick={() => {
+                    if (!music) act({ type: "setFirstPageOfMusic", page });
+                  }}
+                >
+                  ♪
+                </button>
               {/each}
             {/each}
           </div>
@@ -1091,6 +1111,24 @@
   .link:hover,
   :global(:root[data-focus-ring]) .link:focus-visible {
     background: color-mix(in srgb, var(--focus) 15%, transparent);
+  }
+
+  /* The ♪ of a page: coloured on the First page of music, barely seen on
+     the others until the pointer or the keyboard focus comes. */
+  .music {
+    position: absolute;
+    margin: 4px;
+    min-width: 28px;
+    padding: 2px 6px;
+    font-size: 1rem;
+    line-height: 1.2;
+    opacity: 0.2;
+  }
+
+  .music:hover,
+  :global(:root[data-focus-ring]) .music:focus-visible,
+  .music[aria-pressed="true"] {
+    opacity: 1;
   }
 
   .failure {
