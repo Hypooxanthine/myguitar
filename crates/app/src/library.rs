@@ -101,6 +101,14 @@ pub enum LibraryAction {
     AcceptSuggestionForAll {
         tag: String,
     },
+    /// Imports item `index` under the title printed in its Score header,
+    /// or under the one from its file name.
+    UseImportTitle {
+        index: usize,
+        used: bool,
+    },
+    /// Imports every item under the title printed in its header, if any.
+    UseImportTitles,
     ConfirmImport,
     CancelImport,
     DismissNotice,
@@ -172,6 +180,8 @@ pub fn apply<F: Files>(
             accepted,
         } => library.accept_suggestion(index, &tag, accepted)?,
         A::AcceptSuggestionForAll { tag } => library.accept_suggestion_for_all(&tag)?,
+        A::UseImportTitle { index, used } => library.use_import_title(index, used)?,
+        A::UseImportTitles => library.use_import_titles()?,
         A::ConfirmImport => library.confirm_import(unix_now(), progress)?,
         A::CancelImport => library.cancel_import(),
         A::DismissNotice => library.dismiss_notice(),
@@ -245,6 +255,9 @@ pub struct ImportView {
     pub proposals: Vec<ProposalView>,
     /// Each tag suggested, in the order to show them.
     pub suggested: Vec<SuggestedTagView>,
+    /// How many items have a Title suggestion, and how many use it.
+    pub suggested_titles: usize,
+    pub titles_used: usize,
     /// How many items will be imported.
     pub selected: usize,
     /// Folders or files that could not be listed.
@@ -254,7 +267,12 @@ pub struct ImportView {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportItemView {
+    /// The title it will be imported under.
     pub title: String,
+    /// The title printed in its Score header, when it differs from the
+    /// file name.
+    pub suggested_title: Option<String>,
+    pub title_used: bool,
     pub source: String,
     /// The tags it will get, after the chosen proposals.
     pub tags: Vec<String>,
@@ -371,7 +389,9 @@ pub fn view<F: Files>(library: &Library<F>, location: &str) -> LibraryView {
                 .items()
                 .iter()
                 .map(|item| ImportItemView {
-                    title: item.title.to_string(),
+                    title: item.final_title().to_string(),
+                    suggested_title: item.suggested_title.as_ref().map(ToString::to_string),
+                    title_used: item.title_used,
                     source: item.source.display().to_string(),
                     tags: names(&plan.final_tags(item)),
                     suggestions: item.suggestions.iter().map(suggestion).collect(),
@@ -400,6 +420,16 @@ pub fn view<F: Files>(library: &Library<F>, location: &str) -> LibraryView {
                     accepted: s.accepted,
                 })
                 .collect(),
+            suggested_titles: plan
+                .items()
+                .iter()
+                .filter(|item| item.suggested_title.is_some())
+                .count(),
+            titles_used: plan
+                .items()
+                .iter()
+                .filter(|item| item.suggested_title.is_some() && item.title_used)
+                .count(),
             selected: plan.selected().count(),
             unreadable: plan.unreadable,
         }),
@@ -684,6 +714,38 @@ pub(crate) mod tests {
             ]
         );
         assert!(import.items[1].tags.is_empty());
+        let titles = |import: &ImportView| -> Vec<(String, Option<String>, bool)> {
+            import
+                .items
+                .iter()
+                .map(|i| (i.title.clone(), i.suggested_title.clone(), i.title_used))
+                .collect()
+        };
+        let printed = || Some("Lanterns of Avel".to_owned());
+        assert_eq!(
+            titles(&import),
+            [
+                ("a".into(), printed(), false),
+                ("b".into(), printed(), false)
+            ]
+        );
+        assert_eq!((import.suggested_titles, import.titles_used), (2, 0));
+        act_reading(&mut library, &reader, json!({ "type": "useImportTitles" })).unwrap();
+        act_reading(
+            &mut library,
+            &reader,
+            json!({ "type": "useImportTitle", "index": 1, "used": false }),
+        )
+        .unwrap();
+        let import = view(&library, "").import.unwrap();
+        assert_eq!(
+            titles(&import),
+            [
+                ("Lanterns of Avel".into(), printed(), true),
+                ("b".into(), printed(), false)
+            ]
+        );
+        assert_eq!((import.suggested_titles, import.titles_used), (2, 1));
         let suggested = |tag: &str, category: &str, accepted| SuggestedTagView {
             tag: tag.into(),
             category: Some(category.into()),

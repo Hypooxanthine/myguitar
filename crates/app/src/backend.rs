@@ -956,6 +956,17 @@ pub(crate) mod tests {
             })
         );
         assert_eq!(
+            action(json!({ "type": "useImportTitle", "index": 1, "used": true })),
+            Action::Library(LibraryAction::UseImportTitle {
+                index: 1,
+                used: true
+            })
+        );
+        assert_eq!(
+            action(json!({ "type": "useImportTitles" })),
+            Action::Library(LibraryAction::UseImportTitles)
+        );
+        assert_eq!(
             action(json!({ "type": "acceptSuggestionForAll", "tag": "Drop D" })),
             Action::Library(LibraryAction::AcceptSuggestionForAll {
                 tag: "Drop D".into()

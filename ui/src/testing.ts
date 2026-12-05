@@ -74,6 +74,8 @@ export function importView(changes: Partial<ImportView> = {}): ImportView {
     items: [
       {
         title: "Wonderful Tonight",
+        suggestedTitle: null,
+        titleUsed: false,
         source: "C:\\In\\Clapton\\Wonderful Tonight.pdf",
         tags: ["Clapton"],
         suggestions: [],
@@ -83,6 +85,8 @@ export function importView(changes: Partial<ImportView> = {}): ImportView {
       },
       {
         title: "Layla",
+        suggestedTitle: null,
+        titleUsed: false,
         source: "C:\\In\\Layla.pdf",
         tags: [],
         suggestions: [],
@@ -94,6 +98,8 @@ export function importView(changes: Partial<ImportView> = {}): ImportView {
     extra: [],
     proposals: [],
     suggested: [],
+    suggestedTitles: 0,
+    titlesUsed: 0,
     selected: 1,
     unreadable: 0,
     ...changes,

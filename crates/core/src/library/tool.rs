@@ -693,6 +693,20 @@ impl<F: Files> Library<F> {
         Ok(())
     }
 
+    /// Imports item `index` under the title printed in its Score header,
+    /// or under the one from its file name.
+    pub fn use_import_title(&mut self, index: usize, used: bool) -> Result<()> {
+        self.plan_mut()?.use_title(index, used);
+        Ok(())
+    }
+
+    /// Imports every item under the title printed in its Score header, if
+    /// it has one.
+    pub fn use_import_titles(&mut self) -> Result<()> {
+        self.plan_mut()?.use_titles_for_all();
+        Ok(())
+    }
+
     pub fn set_import_tags(&mut self, names: &[String]) -> Result<()> {
         let tags = names
             .iter()
@@ -778,7 +792,7 @@ impl<F: Files> Library<F> {
             written.push(id);
             let mut score = Score {
                 id,
-                title: item.title.clone(),
+                title: item.final_title().clone(),
                 tags: Vec::new(),
                 imported: now,
                 last_opened: None,
@@ -2093,6 +2107,31 @@ mod tests {
         );
         assert_eq!(
             library.accept_suggestion_for_all("Drop D"),
+            Err(LibraryError::NoImport)
+        );
+    }
+
+    #[test]
+    fn an_import_can_use_the_titles_printed_in_the_score_headers() {
+        let mut files = MemoryFiles::default();
+        let reader = FakePdf::default();
+        for (file, content) in [("C:/In/a.pdf", "a"), ("C:/In/b.pdf", "b")] {
+            files.add(file, &pdf(content));
+            reader.set_pages(file, 1);
+            reader.set_first_page(file, header_page("Drop D"));
+        }
+        let mut library = Library::open(files);
+        library
+            .prepare_import(&paths(&["C:/In"]), &reader, &mut |_| {})
+            .unwrap();
+        library.use_import_titles().unwrap();
+        library.use_import_title(1, false).unwrap();
+        library.confirm_import(NOW, &mut |_| {}).unwrap();
+        let titles: Vec<&str> = library.scores().iter().map(|s| s.title.as_str()).collect();
+        assert_eq!(titles, ["Lanterns of Avel", "b"]);
+        assert_eq!(library.use_import_titles(), Err(LibraryError::NoImport));
+        assert_eq!(
+            library.use_import_title(0, true),
             Err(LibraryError::NoImport)
         );
     }

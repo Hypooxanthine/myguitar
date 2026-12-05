@@ -947,6 +947,84 @@ test("tag suggestions are accepted per file or for all their files", async () =>
   expect(act).not.toHaveBeenCalled();
 });
 
+test("the titles printed in the files can be used per file or for all", async () => {
+  const [first, second] = importView().items;
+  const { act, user } = setup(
+    libraryView({
+      import: importView({
+        items: [
+          {
+            ...first,
+            title: "Lanterns of Avel",
+            suggestedTitle: "Lanterns of Avel",
+            titleUsed: true,
+          },
+          second,
+          {
+            ...first,
+            title: "harbour",
+            source: "C:\In\harbour.pdf",
+            suggestedTitle: "Quiet Harbour",
+          },
+        ],
+        suggestedTitles: 2,
+        titlesUsed: 1,
+      }),
+    }),
+  );
+  const dialog = screen.getByRole("dialog", { name: "Import 3 files" });
+  expect(
+    within(dialog).getByRole("checkbox", { name: "Lanterns of Avel" }),
+  ).toBeChecked();
+  const used = within(dialog).getByRole("checkbox", {
+    name: "Printed title “Lanterns of Avel”",
+  });
+  expect(used).toBeChecked();
+  await user.click(used);
+  expect(act).toHaveBeenLastCalledWith({
+    type: "useImportTitle",
+    index: 0,
+    used: false,
+  });
+  await user.click(
+    within(dialog).getByRole("checkbox", {
+      name: "Printed title “Quiet Harbour”",
+    }),
+  );
+  expect(act).toHaveBeenLastCalledWith({
+    type: "useImportTitle",
+    index: 2,
+    used: true,
+  });
+  expect(dialog).toHaveTextContent("2 files print another title.");
+  await user.click(
+    within(dialog).getByRole("button", { name: "Use the printed titles" }),
+  );
+  expect(act).toHaveBeenLastCalledWith({ type: "useImportTitles" });
+});
+
+test("once all printed titles are used, the button says so", async () => {
+  const { act, user } = setup(
+    libraryView({
+      import: importView({ suggestedTitles: 1, titlesUsed: 1 }),
+    }),
+  );
+  const dialog = screen.getByRole("dialog", { name: "Import 2 files" });
+  expect(dialog).toHaveTextContent("1 file prints another title.");
+  const button = within(dialog).getByRole("button", {
+    name: "Printed titles used",
+  });
+  expect(button).toHaveAttribute("aria-disabled", "true");
+  act.mockClear();
+  await user.click(button);
+  expect(act).not.toHaveBeenCalled();
+});
+
+test("no printed title, no button to use them", () => {
+  setup(libraryView({ import: importView() }));
+  expect(screen.queryByRole("button", { name: /printed titles/i })).toBeNull();
+});
+
 test("an import with nothing to import says so", async () => {
   const { act, user } = setup(
     libraryView({

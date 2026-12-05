@@ -65,6 +65,8 @@ export type LibraryAction =
   | { type: "chooseTag"; tag: string; choice: string | null }
   | { type: "acceptSuggestion"; index: number; tag: string; accepted: boolean }
   | { type: "acceptSuggestionForAll"; tag: string }
+  | { type: "useImportTitle"; index: number; used: boolean }
+  | { type: "useImportTitles" }
   | { type: "confirmImport" }
   | { type: "cancelImport" }
   | { type: "dismissNotice" };
@@ -103,7 +105,12 @@ export interface ScoreView {
 }
 
 export interface ImportItemView {
+  /** The title it will be imported under. */
   title: string;
+  /** The title printed in its Score header, when it differs from the file
+   * name. */
+  suggestedTitle: string | null;
+  titleUsed: boolean;
   source: string;
   /** The tags it will get, after the chosen proposals. */
   tags: string[];
@@ -153,6 +160,9 @@ export interface ImportView {
   extra: string[];
   proposals: ProposalView[];
   suggested: SuggestedTagView[];
+  /** How many items have a Title suggestion, and how many use it. */
+  suggestedTitles: number;
+  titlesUsed: number;
   selected: number;
   unreadable: number;
 }

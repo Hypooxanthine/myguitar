@@ -71,7 +71,12 @@ pub enum Status {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Item {
     pub source: PathBuf,
+    /// The title made from its file name.
     pub title: Title,
+    /// The title printed in its Score header, when it differs.
+    pub suggested_title: Option<Title>,
+    /// Whether it is imported under its suggested title.
+    pub title_used: bool,
     /// The tags taken from its subfolders.
     pub tags: Vec<TagName>,
     /// Tags read from its Score header, but those it already gets.
@@ -86,6 +91,14 @@ impl Item {
     /// Duplicates and invalid files can never be imported.
     pub fn can_be_selected(&self) -> bool {
         matches!(self.status, Status::New | Status::SameSource { .. })
+    }
+
+    /// The title it will be imported under.
+    pub fn final_title(&self) -> &Title {
+        match &self.suggested_title {
+            Some(title) if self.title_used => title,
+            _ => &self.title,
+        }
     }
 
     /// Its folder tags and the suggestions accepted.
@@ -181,10 +194,16 @@ impl Plan {
                     tags.push(tag);
                 }
             }
+            let suggested_title = match &status {
+                Status::New | Status::SameSource { .. } => header_title(&candidate.header, &title),
+                _ => None,
+            };
             items.push(Item {
                 selected: status == Status::New,
                 source: candidate.source,
                 title,
+                suggested_title,
+                title_used: false,
                 tags,
                 suggestions: Vec::new(),
                 status,
@@ -249,6 +268,31 @@ impl Plan {
         }
         self.suggest();
         self.propose();
+    }
+
+    /// Imports item `index` under its suggested title, or under the one
+    /// from its file name. False if it has no suggested title.
+    pub fn use_title(&mut self, index: usize, used: bool) -> bool {
+        match self.items.get_mut(index) {
+            Some(item) if item.suggested_title.is_some() => {
+                item.title_used = used;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Imports every item that has a suggested title under it. False if
+    /// none has one.
+    pub fn use_titles_for_all(&mut self) -> bool {
+        let mut found = false;
+        for item in &mut self.items {
+            if item.suggested_title.is_some() {
+                item.title_used = true;
+                found = true;
+            }
+        }
+        found
     }
 
     /// Each tag suggested, once: by category (as an item's suggestions),
@@ -471,6 +515,19 @@ impl Plan {
 /// Windows paths ignore case: two spellings of a path are the same file.
 fn same_file_key(path: &Path) -> String {
     path.to_string_lossy().to_lowercase()
+}
+
+/// The title printed in `header`, unless it is `from_file` with another
+/// case, accents or punctuation.
+fn header_title(header: &Header, from_file: &Title) -> Option<Title> {
+    let printed = Title::new(&header.title.as_ref()?.text).ok()?;
+    let key = |title: &Title| -> String {
+        super::name::fold(title.as_str())
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect()
+    };
+    (key(&printed) != key(from_file)).then_some(printed)
 }
 
 #[cfg(test)]
@@ -906,6 +963,89 @@ mod tests {
                 ("Live".into(), None, 1, 0),
             ]
         );
+    }
+
+    /// A file whose Score header prints `title`.
+    fn titled(path: &str, content: &str, title: &str) -> Candidate {
+        let title = myguitar_score_header::Title {
+            text: title.to_owned(),
+            confidence: 0.9,
+        };
+        Candidate {
+            header: Header {
+                title: Some(title),
+                units: Vec::new(),
+            },
+            ..file(path, &[], content)
+        }
+    }
+
+    /// The suggested title of each item, as (title, suggestion, used).
+    fn titles(plan: &Plan) -> Vec<(String, Option<String>, bool)> {
+        plan.items()
+            .iter()
+            .map(|item| {
+                let suggested = item.suggested_title.as_ref().map(ToString::to_string);
+                (item.final_title().to_string(), suggested, item.title_used)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_title_printed_in_the_header_is_suggested_unless_it_is_the_file_name() {
+        let plan = Plan::new(
+            vec![
+                titled("C:/In/lanterns.pdf", "a", "Lanterns of Avel"),
+                titled("C:/In/Etude No 2.pdf", "b", "ÉTUDE no. 2"),
+                file("C:/In/c.pdf", &[], "c"),
+                titled("C:/In/d.pdf", "a", "Duplicate"),
+            ],
+            &[],
+            0,
+        );
+        assert_eq!(
+            titles(&plan),
+            [
+                ("lanterns".into(), Some("Lanterns of Avel".into()), false),
+                ("Etude No 2".into(), None, false),
+                ("c".into(), None, false),
+                ("d".into(), None, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_suggested_title_is_used_per_item_or_for_all() {
+        let mut plan = Plan::new(
+            vec![
+                titled("C:/In/a.pdf", "a", "Lanterns of Avel"),
+                file("C:/In/b.pdf", &[], "b"),
+                titled("C:/In/c.pdf", "c", "Quiet  Harbour"),
+            ],
+            &[],
+            0,
+        );
+        assert!(plan.use_title(2, true));
+        assert_eq!(plan.items()[2].final_title().as_str(), "Quiet Harbour");
+        assert!(!plan.use_title(1, true), "no suggestion");
+        assert!(!plan.use_title(9, true), "no such item");
+        assert!(plan.use_titles_for_all());
+        assert_eq!(
+            titles(&plan),
+            [
+                (
+                    "Lanterns of Avel".into(),
+                    Some("Lanterns of Avel".into()),
+                    true
+                ),
+                ("b".into(), None, false),
+                ("Quiet Harbour".into(), Some("Quiet Harbour".into()), true),
+            ]
+        );
+        assert!(plan.use_title(0, false));
+        assert_eq!(plan.items()[0].final_title().as_str(), "a");
+        let mut none = Plan::new(vec![file("C:/In/b.pdf", &[], "b")], &[], 0);
+        assert!(!none.use_titles_for_all());
     }
 
     #[test]

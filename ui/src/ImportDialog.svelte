@@ -47,6 +47,23 @@
           <span class="detail">
             {item.note ?? item.tags.join(" · ")}
           </span>
+          {#if item.suggestedTitle !== null}
+            <div class="suggestions">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={item.titleUsed}
+                  onchange={() =>
+                    act({
+                      type: "useImportTitle",
+                      index,
+                      used: !item.titleUsed,
+                    })}
+                />
+                Printed title “{item.suggestedTitle}”
+              </label>
+            </div>
+          {/if}
           {#if item.suggestions.length > 0}
             <div
               class="suggestions"
@@ -77,6 +94,21 @@
         </li>
       {/each}
     </ul>
+  {/if}
+  {#if plan.suggestedTitles > 0}
+    {@const used = plan.titlesUsed === plan.suggestedTitles}
+    <p class="titles">
+      {count(plan.suggestedTitles, "file prints", "files print")} another title.
+      <!-- Stays once used, so that the keyboard focus stays too. -->
+      <button
+        aria-disabled={used}
+        onclick={() => {
+          if (!used) act({ type: "useImportTitles" });
+        }}
+      >
+        {used ? "Printed titles used" : "Use the printed titles"}
+      </button>
+    </p>
   {/if}
   {#if plan.unreadable > 0}
     <p role="status">
@@ -235,6 +267,14 @@
     white-space: nowrap;
   }
 
+  .titles {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .titles button[aria-disabled="true"],
   .suggested button[aria-disabled="true"] {
     color: var(--muted);
     cursor: default;
