@@ -105,11 +105,9 @@
   let sizes = $derived(score?.sizes ?? []);
 
   let zoom = $derived<Zoom>(score?.zoom ?? "wholePage");
-  /** A First page of music past the last page counts as the last page,
-   * as in the backend. */
   let spreads = $derived<Spreads>({
     per: score?.pagesPerSpread ?? 1,
-    music: Math.max(1, Math.min(score?.firstPageOfMusic ?? 1, sizes.length)),
+    music: score?.firstPageOfMusic ?? 1,
   });
   let scrolling = $derived<Scrolling>(score?.scrolling ?? "pageByPage");
   /** Whether every page is laid out, in a column or a row. */

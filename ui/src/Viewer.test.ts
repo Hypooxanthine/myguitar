@@ -1257,16 +1257,3 @@ test("continuously, every page in sight has its ♪ button", async () => {
     page: 1,
   });
 });
-
-test("a First page of music past the last page counts as the last page", async () => {
-  const { container } = setup(
-    openScoreView({ page: 7, pagesPerSpread: 2, firstPageOfMusic: 9 }),
-  );
-  resize(400 + 4 + 400, 600);
-  expect(screen.getByRole("status")).toHaveTextContent("Page 7 of 7");
-  while (loading(container)) await arrive(container);
-  expect(button("Page 7 is the first page of music")).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-});
