@@ -81,7 +81,7 @@ pub(super) fn suggest(header: &Header, existing: &[TagName]) -> Vec<Suggestion> 
 const TITLE_CONFIDENCE: f32 = 0.4;
 
 /// Where suggestions of `category` come in the list.
-fn rank(category: Option<Category>) -> usize {
+pub(super) fn rank(category: Option<Category>) -> usize {
     use Category::*;
     match category {
         Some(Work) => 0,

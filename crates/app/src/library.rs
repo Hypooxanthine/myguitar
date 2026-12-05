@@ -243,6 +243,8 @@ pub struct ImportView {
     /// Tags added to every imported score.
     pub extra: Vec<String>,
     pub proposals: Vec<ProposalView>,
+    /// Each tag suggested, in the order to show them.
+    pub suggested: Vec<SuggestedTagView>,
     /// How many items will be imported.
     pub selected: usize,
     /// Folders or files that could not be listed.
@@ -271,6 +273,17 @@ pub struct SuggestionView {
     /// What the tag names, when known: a hint only.
     pub category: Option<String>,
     pub accepted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SuggestedTagView {
+    pub tag: String,
+    pub category: Option<String>,
+    /// How many items it is suggested for.
+    pub items: usize,
+    /// How many of them accepted it.
+    pub accepted: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -375,6 +388,16 @@ pub fn view<F: Files>(library: &Library<F>, location: &str) -> LibraryView {
                     tag: proposal.tag.to_string(),
                     candidates: names(&proposal.candidates),
                     choice: proposal.choice.as_ref().map(ToString::to_string),
+                })
+                .collect(),
+            suggested: plan
+                .suggested_tags()
+                .into_iter()
+                .map(|s| SuggestedTagView {
+                    tag: s.tag.to_string(),
+                    category: s.category.map(|c| category(c).to_owned()),
+                    items: s.items,
+                    accepted: s.accepted,
                 })
                 .collect(),
             selected: plan.selected().count(),
@@ -661,6 +684,19 @@ pub(crate) mod tests {
             ]
         );
         assert!(import.items[1].tags.is_empty());
+        let suggested = |tag: &str, category: &str, accepted| SuggestedTagView {
+            tag: tag.into(),
+            category: Some(category.into()),
+            items: 2,
+            accepted,
+        };
+        assert_eq!(
+            import.suggested,
+            [
+                suggested("Drop D", "tuning", 1),
+                suggested("Capo 2", "capo", 1)
+            ]
+        );
     }
 
     #[test]

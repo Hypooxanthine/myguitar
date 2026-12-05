@@ -852,6 +852,101 @@ test("close tags can be kept or replaced during an import", async () => {
   expect(act).toHaveBeenLastCalledWith({ type: "setImportTags", tags: [] });
 });
 
+test("tag suggestions are accepted per file or for all their files", async () => {
+  const [first, second] = importView().items;
+  const { act, user } = setup(
+    libraryView({
+      import: importView({
+        items: [
+          {
+            ...first,
+            suggestions: [
+              { tag: "Corin Ashby", category: "arranger", accepted: false },
+              { tag: "Drop D", category: "tuning", accepted: true },
+              { tag: "Live", category: null, accepted: false },
+            ],
+          },
+          { ...second, title: "Tears", selectable: true, note: null },
+          {
+            ...first,
+            title: "Layla",
+            source: "C:\In\Layla 2.pdf",
+            suggestions: [
+              { tag: "Drop D", category: "tuning", accepted: false },
+            ],
+          },
+        ],
+        suggested: [
+          { tag: "Corin Ashby", category: "arranger", items: 1, accepted: 0 },
+          { tag: "Drop D", category: "tuning", items: 2, accepted: 1 },
+          { tag: "Live", category: null, items: 1, accepted: 1 },
+        ],
+      }),
+    }),
+  );
+  const dialog = screen.getByRole("dialog", { name: "Import 3 files" });
+  const own = within(dialog).getByRole("group", {
+    name: "Tag suggestions for Wonderful Tonight",
+  });
+  expect(
+    within(own)
+      .getAllByRole("checkbox")
+      .map((box) =>
+        box.closest("label")?.textContent?.replace(/\s+/g, " ").trim(),
+      ),
+  ).toEqual(["Corin Ashby (arranger)", "Drop D (tuning)", "Live"]);
+  expect(
+    within(own).getByRole("checkbox", { name: "Drop D (tuning)" }),
+  ).toBeChecked();
+  expect(
+    within(dialog).queryByRole("group", { name: "Tag suggestions for Tears" }),
+  ).toBeNull();
+  await user.click(
+    within(own).getByRole("checkbox", { name: "Corin Ashby (arranger)" }),
+  );
+  expect(act).toHaveBeenLastCalledWith({
+    type: "acceptSuggestion",
+    index: 0,
+    tag: "Corin Ashby",
+    accepted: true,
+  });
+  await user.click(
+    within(own).getByRole("checkbox", { name: "Drop D (tuning)" }),
+  );
+  expect(act).toHaveBeenLastCalledWith({
+    type: "acceptSuggestion",
+    index: 0,
+    tag: "Drop D",
+    accepted: false,
+  });
+  const all = within(dialog).getByRole("list", { name: "Tag suggestions" });
+  expect(
+    within(all)
+      .getAllByRole("listitem")
+      .map((i) => i.textContent),
+  ).toEqual([
+    expect.stringMatching(/Corin Ashby.*arranger.*1 file/),
+    expect.stringMatching(/Drop D.*tuning.*2 files/),
+    expect.stringMatching(/Live.*1 file.*Accepted/),
+  ]);
+  await user.click(
+    within(all).getByRole("button", {
+      name: "Accept “Drop D” for its 2 files",
+    }),
+  );
+  expect(act).toHaveBeenLastCalledWith({
+    type: "acceptSuggestionForAll",
+    tag: "Drop D",
+  });
+  const accepted = within(all).getByRole("button", {
+    name: "“Live” accepted for its 1 file",
+  });
+  expect(accepted).toHaveAttribute("aria-disabled", "true");
+  act.mockClear();
+  await user.click(accepted);
+  expect(act).not.toHaveBeenCalled();
+});
+
 test("an import with nothing to import says so", async () => {
   const { act, user } = setup(
     libraryView({

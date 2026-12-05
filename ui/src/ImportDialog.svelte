@@ -1,7 +1,7 @@
 <!-- Shows what an import will do and lets the user adjust it before it
      happens. Every change goes to the backend, which recomputes the plan. -->
 <script lang="ts">
-  import type { ImportView, LibraryAction } from "./backend";
+  import type { ImportView, LibraryAction, SuggestedTagView } from "./backend";
   import Modal from "./Modal.svelte";
   import TagInput from "./TagInput.svelte";
 
@@ -18,6 +18,10 @@
 
   const count = (n: number, one: string, many: string) =>
     `${n} ${n === 1 ? one : many}`;
+
+  /** Whether every item it is suggested for accepted it. */
+  const done = (suggested: SuggestedTagView) =>
+    suggested.accepted === suggested.items;
 </script>
 
 <Modal
@@ -43,6 +47,33 @@
           <span class="detail">
             {item.note ?? item.tags.join(" · ")}
           </span>
+          {#if item.suggestions.length > 0}
+            <div
+              class="suggestions"
+              role="group"
+              aria-label="Tag suggestions for {item.title}"
+            >
+              {#each item.suggestions as suggestion (suggestion.tag)}
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={suggestion.accepted}
+                    onchange={() =>
+                      act({
+                        type: "acceptSuggestion",
+                        index,
+                        tag: suggestion.tag,
+                        accepted: !suggestion.accepted,
+                      })}
+                  />
+                  {suggestion.tag}
+                  {#if suggestion.category}
+                    <span class="hint">({suggestion.category})</span>
+                  {/if}
+                </label>
+              {/each}
+            </div>
+          {/if}
         </li>
       {/each}
     </ul>
@@ -59,6 +90,36 @@
     {known}
     onchange={(tags) => act({ type: "setImportTags", tags })}
   />
+
+  {#if plan.suggested.length > 0}
+    <h3 id="suggested-heading">Tag suggestions</h3>
+    <ul class="suggested" aria-labelledby="suggested-heading">
+      {#each plan.suggested as suggested (suggested.tag)}
+        <li>
+          <span class="tag">
+            {suggested.tag}
+            {#if suggested.category}
+              <span class="hint">({suggested.category})</span>
+            {/if}
+          </span>
+          <span class="hint">{count(suggested.items, "file", "files")}</span>
+          <!-- Stays once accepted, so that the keyboard focus stays too. -->
+          <button
+            aria-disabled={done(suggested)}
+            aria-label={done(suggested)
+              ? `“${suggested.tag}” accepted for its ${count(suggested.items, "file", "files")}`
+              : `Accept “${suggested.tag}” for its ${count(suggested.items, "file", "files")}`}
+            onclick={() => {
+              if (!done(suggested))
+                act({ type: "acceptSuggestionForAll", tag: suggested.tag });
+            }}
+          >
+            {done(suggested) ? "Accepted" : "Accept for all"}
+          </button>
+        </li>
+      {/each}
+    </ul>
+  {/if}
 
   {#if plan.proposals.length > 0}
     <h3>Similar tags</h3>
@@ -122,8 +183,9 @@
 
   .items li {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
-    gap: 16px;
+    gap: 2px 16px;
     padding: 5px 10px;
   }
 
@@ -135,6 +197,47 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
+  }
+
+  .suggestions {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 16px;
+    padding-left: 24px;
+    font-size: 0.85rem;
+  }
+
+  .hint {
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+
+  .suggested {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    max-height: 25vh;
+    overflow: auto;
+  }
+
+  .suggested li {
+    display: grid;
+    grid-template-columns: 1fr auto 8em;
+    align-items: center;
+    gap: 16px;
+    padding: 2px 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .suggested li > :last-child {
+    justify-self: end;
+    white-space: nowrap;
+  }
+
+  .suggested button[aria-disabled="true"] {
+    color: var(--muted);
+    cursor: default;
   }
 
   .muted {

@@ -8,12 +8,12 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use myguitar_score_header::Header;
+use myguitar_score_header::{Category, Header};
 use serde::Serialize;
 
 use super::name::{TagName, Title};
 use super::score::{Fingerprint, Score};
-use super::suggestion::{Suggestion, suggest};
+use super::suggestion::{Suggestion, rank, suggest};
 
 /// How far a long step of an import or a reimport has gone, reported as it
 /// goes.
@@ -110,6 +110,18 @@ pub struct Proposal {
 struct NewTag {
     tag: TagName,
     uses: usize,
+}
+
+/// A tag suggested for some items of an import, to accept for all of them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SuggestedTag {
+    pub tag: TagName,
+    /// What the tag names, as the first item that knows it tells.
+    pub category: Option<Category>,
+    /// How many items it is suggested for.
+    pub items: usize,
+    /// How many of them accepted it.
+    pub accepted: usize,
 }
 
 /// An import waiting for confirmation.
@@ -237,6 +249,32 @@ impl Plan {
         }
         self.suggest();
         self.propose();
+    }
+
+    /// Each tag suggested, once: by category (as an item's suggestions),
+    /// then the most suggested first, then by name.
+    pub fn suggested_tags(&self) -> Vec<SuggestedTag> {
+        let mut out: Vec<SuggestedTag> = Vec::new();
+        for suggestion in self.items.iter().flat_map(|item| &item.suggestions) {
+            let accepted = usize::from(suggestion.accepted);
+            match out.iter_mut().find(|s| s.tag.same_as(&suggestion.tag)) {
+                Some(kept) => {
+                    kept.items += 1;
+                    kept.accepted += accepted;
+                    kept.category = kept.category.or(suggestion.category);
+                }
+                None => out.push(SuggestedTag {
+                    tag: suggestion.tag.clone(),
+                    category: suggestion.category,
+                    items: 1,
+                    accepted,
+                }),
+            }
+        }
+        out.sort_by(|a, b| {
+            (rank(a.category), b.items, &a.tag).cmp(&(rank(b.category), a.items, &b.tag))
+        });
+        out
     }
 
     /// Accepts or refuses the suggestion `tag` for item `index`. False if
@@ -437,7 +475,7 @@ fn same_file_key(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use myguitar_score_header::{Category, Unit};
+    use myguitar_score_header::Unit;
 
     use super::super::score::tests::score;
     use super::*;
@@ -823,6 +861,51 @@ mod tests {
         assert_eq!(suggested(&plan, 1), [("Capo 2".into(), false)]);
         assert_eq!(suggested(&plan, 2), [("drop d".into(), true)]);
         assert!(!plan.accept_for_all(&tag("Blues")), "not suggested");
+    }
+
+    #[test]
+    fn the_suggested_tags_count_their_items_in_the_order_of_their_categories() {
+        let mut plan = Plan::new(
+            vec![
+                headed(
+                    "C:/In/a.pdf",
+                    &[],
+                    "a",
+                    &[("Live", None), ("Drop D", Some(Tuning))],
+                ),
+                headed(
+                    "C:/In/b.pdf",
+                    &[],
+                    "b",
+                    &[("drop d", None), ("Acoustic", None)],
+                ),
+                headed(
+                    "C:/In/c.pdf",
+                    &[],
+                    "c",
+                    &[("Acoustic", None), ("Corin Ashby", Some(Arranger))],
+                ),
+            ],
+            &[],
+            0,
+        );
+        plan.accept(0, &tag("Drop D"), true);
+        plan.accept_for_all(&tag("Corin Ashby"));
+        let suggested = |plan: &Plan| -> Vec<(String, Option<Category>, usize, usize)> {
+            plan.suggested_tags()
+                .into_iter()
+                .map(|s| (s.tag.to_string(), s.category, s.items, s.accepted))
+                .collect()
+        };
+        assert_eq!(
+            suggested(&plan),
+            [
+                ("Corin Ashby".into(), Some(Arranger), 1, 1),
+                ("Drop D".into(), Some(Tuning), 2, 1),
+                ("Acoustic".into(), None, 2, 0),
+                ("Live".into(), None, 1, 0),
+            ]
+        );
     }
 
     #[test]

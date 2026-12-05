@@ -63,6 +63,8 @@ export type LibraryAction =
   | { type: "toggleImportItem"; index: number }
   | { type: "setImportTags"; tags: string[] }
   | { type: "chooseTag"; tag: string; choice: string | null }
+  | { type: "acceptSuggestion"; index: number; tag: string; accepted: boolean }
+  | { type: "acceptSuggestionForAll"; tag: string }
   | { type: "confirmImport" }
   | { type: "cancelImport" }
   | { type: "dismissNotice" };
@@ -105,10 +107,38 @@ export interface ImportItemView {
   source: string;
   /** The tags it will get, after the chosen proposals. */
   tags: string[];
+  /** Tags read from its Score header, in the order to show them. */
+  suggestions: SuggestionView[];
   selected: boolean;
   selectable: boolean;
   /** Why it is not a plain new score, if so. */
   note: string | null;
+}
+
+/** What a suggested tag names, when the header tells: a hint only. */
+export type Category =
+  | "work"
+  | "composer"
+  | "arranger"
+  | "lyricist"
+  | "transcriber"
+  | "tuning"
+  | "capo";
+
+/** A Tag suggestion of an import item. */
+export interface SuggestionView {
+  tag: string;
+  category: Category | null;
+  accepted: boolean;
+}
+
+/** A tag suggested for some items of an import. */
+export interface SuggestedTagView {
+  tag: string;
+  category: Category | null;
+  /** How many items it is suggested for, and how many accepted it. */
+  items: number;
+  accepted: number;
 }
 
 /** A new tag close to other tags; `choice` null keeps it. */
@@ -122,6 +152,7 @@ export interface ImportView {
   items: ImportItemView[];
   extra: string[];
   proposals: ProposalView[];
+  suggested: SuggestedTagView[];
   selected: number;
   unreadable: number;
 }
