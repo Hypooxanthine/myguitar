@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/audio", "crates/pdf", "crates/app"]
+members = ["crates/core", "crates/audio", "crates/pdf", "crates/score-header", "crates/app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,7 @@ publish = false
 myguitar-core = { path = "crates/core" }
 myguitar-audio = { path = "crates/audio" }
 myguitar-pdf = { path = "crates/pdf" }
+myguitar-score-header = { path = "crates/score-header" }
 cpal = "0.18.2"
 tauri = "2.13.0"
 tauri-build = "2.8.0"

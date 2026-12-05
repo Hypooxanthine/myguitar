@@ -9,6 +9,7 @@ use std::path::Path;
 use myguitar_core::viewer::{
     Area, Destination, Image, Link, Page, PageSize, PageSizes, Pdf, PdfError, Region, Size,
 };
+use myguitar_score_header::{Char, PageChars, holds_music};
 use pdfium_render::prelude::{
     PdfActionType, PdfBitmap, PdfBitmapFormat, PdfDestinationViewSettings, PdfDocument, PdfLink,
     PdfPage, PdfPoints, PdfRenderConfig, Pdfium, PdfiumError,
@@ -126,6 +127,36 @@ fn link_of(document: &PdfDocument, pdf_page: &PdfPage, page: Page, link: &PdfLin
     Some(Link { page, area, to })
 }
 
+/// The characters of `page`, without those PDFium adds of its own (spaces
+/// and line breaks it infers): the Score header reader infers spaces from
+/// gaps.
+fn chars_of(page: &PdfPage) -> Result<PageChars, PdfError> {
+    let text = page.text().map_err(unreadable)?;
+    let chars = text
+        .chars()
+        .iter()
+        .filter(|c| matches!(c.is_generated(), Ok(false)))
+        .filter_map(|c| {
+            let bounds = c.loose_bounds().ok()?;
+            let font = c.font_name();
+            Some(Char {
+                text: c.unicode_char()?,
+                left: bounds.left().value,
+                bottom: bounds.bottom().value,
+                right: bounds.right().value,
+                top: bounds.top().value,
+                size: c.scaled_font_size().value,
+                font: (!font.is_empty()).then_some(font),
+            })
+        })
+        .collect();
+    Ok(PageChars {
+        width: page.width().value,
+        height: page.height().value,
+        chars,
+    })
+}
+
 impl Pdf for PdfiumReader {
     /// Reads the sizes from the page dictionaries, without loading the
     /// pages. Pages past the last that can be numbered are left out.
@@ -208,6 +239,20 @@ impl Pdf for PdfiumReader {
             rgba: bitmap.as_rgba_bytes(),
         })
     }
+
+    fn first_page_of_music(&self, file: &Path) -> Result<PageChars, PdfError> {
+        let document = self.open(file)?;
+        let pages = document.pages();
+        let mut first = None;
+        for index in 0..pages.len().min(3) {
+            let page = chars_of(&pages.get(index).map_err(unreadable)?)?;
+            if holds_music(&page.chars) {
+                return Ok(page);
+            }
+            first.get_or_insert(page);
+        }
+        first.ok_or_else(|| PdfError::Unreadable("it has no page".to_owned()))
+    }
 }
 
 #[cfg(test)]
@@ -215,6 +260,8 @@ mod tests {
     use std::path::PathBuf;
 
     use pdfium_render::prelude::{PdfColor, PdfPageObjectsCommon, PdfPagePaperSize, PdfRect};
+
+    use myguitar_score_header::PageChars;
 
     use super::*;
 
@@ -520,6 +567,123 @@ mod tests {
         let part = reader.render_region(&file, Page::FIRST, region).unwrap();
         assert_eq!(part.rgba.len(), 100 * 100 * 4);
         assert!(part.rgba.iter().all(|&byte| byte == 255));
+    }
+
+    /// Words or notes in a built-in font at a point of a page, in points
+    /// from its bottom left.
+    struct Text(&'static str, f32, f32, Font);
+
+    #[derive(Clone, Copy)]
+    enum Font {
+        Words,
+        Notes,
+    }
+
+    /// A new PDF of A4 pages, each with these texts at 20 points, in a
+    /// file unique to `test`.
+    fn written(reader: &PdfiumReader, test: &str, pages: &[&[Text]]) -> PathBuf {
+        let file = sample(reader, test, pages.len() as u16);
+        let mut document = reader.pdfium.load_pdf_from_file(&file, None).unwrap();
+        let words = document.fonts_mut().helvetica();
+        let notes = document.fonts_mut().courier();
+        for (index, texts) in pages.iter().enumerate() {
+            let mut page = document.pages().get(index as i32).unwrap();
+            for &Text(text, x, y, font) in texts.iter() {
+                let font = match font {
+                    Font::Words => words,
+                    Font::Notes => notes,
+                };
+                page.objects_mut()
+                    .create_text_object(
+                        PdfPoints::new(x),
+                        PdfPoints::new(y),
+                        text,
+                        font,
+                        PdfPoints::new(20.0),
+                    )
+                    .unwrap();
+            }
+        }
+        let written = file.with_file_name(format!("{test}-written.pdf"));
+        document.save_to_file(&written).unwrap();
+        written
+    }
+
+    /// The text of these characters.
+    fn text_of(page: &PageChars) -> String {
+        page.chars.iter().map(|c| c.text).collect()
+    }
+
+    #[test]
+    fn the_characters_of_a_page_are_read_with_their_size_box_and_font() {
+        let reader = reader();
+        let file = written(
+            &reader,
+            "chars",
+            &[&[
+                Text("Ab", 100.0, 700.0, Font::Words),
+                Text("Cd", 400.0, 700.0, Font::Words),
+                Text("Ef", 100.0, 600.0, Font::Words),
+            ]],
+        );
+        let page = reader.first_page_of_music(&file).unwrap();
+        assert_eq!((page.width.round(), page.height.round()), (595.0, 842.0));
+        // Without the space and line breaks PDFium adds between them.
+        assert_eq!(text_of(&page), "AbCdEf");
+        let a = &page.chars[0];
+        assert_eq!(a.font.as_deref(), Some("Helvetica"));
+        assert!((a.size - 20.0).abs() < 0.1, "{a:?}");
+        assert!((a.left - 100.0).abs() < 1.0, "{a:?}");
+        assert!(a.bottom <= 700.0 && a.bottom > 690.0, "{a:?}");
+        assert!(a.top > 712.0 && a.top < 725.0, "{a:?}");
+        assert!(
+            a.right > a.left + 10.0 && a.right < page.chars[1].right,
+            "{a:?}"
+        );
+        let e = &page.chars[4];
+        assert!((e.left - 100.0).abs() < 1.0 && e.top < 625.0, "{e:?}");
+    }
+
+    #[test]
+    fn cover_pages_without_music_are_skipped() {
+        let reader = reader();
+        let cover = Text("Made Up Title", 100.0, 500.0, Font::Words);
+        let music = Text("q e q h w", 100.0, 500.0, Font::Notes);
+        let file = written(&reader, "cover", &[&[cover], &[], &[music]]);
+        let page = reader.first_page_of_music(&file).unwrap();
+        assert_eq!(text_of(&page), "q e q h w");
+    }
+
+    #[test]
+    fn page_1_is_read_when_none_of_the_first_three_holds_music() {
+        let reader = reader();
+        let words = Text("Made Up Title", 100.0, 500.0, Font::Words);
+        let music = Text("q e q h w", 100.0, 500.0, Font::Notes);
+        let file = written(&reader, "no-music", &[&[words], &[], &[], &[music]]);
+        let page = reader.first_page_of_music(&file).unwrap();
+        assert_eq!(text_of(&page), "Made Up Title");
+    }
+
+    #[test]
+    fn a_pdf_without_text_has_no_characters() {
+        let reader = reader();
+        let file = sample(&reader, "no-text", 2);
+        let page = reader.first_page_of_music(&file).unwrap();
+        assert_eq!(page.chars, []);
+        let folder = file.with_file_name("");
+        let error = reader
+            .first_page_of_music(&folder.join("gone.pdf"))
+            .unwrap_err();
+        assert!(matches!(error, PdfError::Unreadable(_)), "{error:?}");
+    }
+
+    #[test]
+    fn a_pdf_without_pages_is_unreadable() {
+        let reader = reader();
+        let file = sample(&reader, "no-page", 0);
+        let reason = PdfError::Unreadable("it has no page".to_owned());
+        assert_eq!(reader.first_page_of_music(&file), Err(reason.clone()));
+        assert_eq!(reader.page_sizes(&file), Err(reason));
     }
 
     #[test]

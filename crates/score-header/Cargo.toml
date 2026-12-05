@@ -1,0 +1,10 @@
+[package]
+name = "myguitar-score-header"
+description = "Reads the title and credits of a Score from the characters of its first page of music."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

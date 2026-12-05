@@ -2,6 +2,8 @@
 
 use std::path::Path;
 
+use myguitar_score_header::PageChars;
+
 use super::{Link, Page, PageSizes, Region, Size};
 
 /// Reads and renders PDF files.
@@ -22,6 +24,11 @@ pub trait Pdf {
     /// page width, keeping its proportions. What lies past the page is
     /// white.
     fn render_region(&self, file: &Path, page: Page, region: Region) -> Result<Image, PdfError>;
+
+    /// The characters of the first page of music of `file`, where its
+    /// Score header is read (ADR 0008): the first of its first three pages
+    /// that holds music, else page 1. A PDF without text has none.
+    fn first_page_of_music(&self, file: &Path) -> Result<PageChars, PdfError>;
 }
 
 /// Why a PDF cannot be read or rendered.
@@ -65,6 +72,10 @@ impl Pdf for NullPdf {
     fn render_region(&self, _: &Path, _: Page, _: Region) -> Result<Image, PdfError> {
         Err(PdfError::Unreadable(self.reason.clone()))
     }
+
+    fn first_page_of_music(&self, _: &Path) -> Result<PageChars, PdfError> {
+        Err(PdfError::Unreadable(self.reason.clone()))
+    }
 }
 
 #[cfg(test)]
@@ -87,7 +98,23 @@ mod tests {
         let region = Region::new(10, 0, 0, size).unwrap();
         assert_eq!(
             pdf.render_region(Path::new("a.pdf"), Page::FIRST, region),
-            Err(unreadable)
+            Err(unreadable.clone())
         );
+        assert_eq!(pdf.first_page_of_music(Path::new("a.pdf")), Err(unreadable));
+    }
+
+    #[test]
+    fn a_fake_pdf_has_no_text() {
+        let pdf = super::super::testing::FakePdf::default();
+        pdf.set_sizes("a.pdf", &[(600.0, 800.0), (595.0, 842.0)]);
+        assert_eq!(
+            pdf.first_page_of_music(Path::new("a.pdf")),
+            Ok(PageChars {
+                width: 600.0,
+                height: 800.0,
+                chars: Vec::new()
+            })
+        );
+        assert!(pdf.first_page_of_music(Path::new("b.pdf")).is_err());
     }
 }

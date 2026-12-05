@@ -5,6 +5,8 @@ use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use myguitar_score_header::PageChars;
+
 use super::{Image, Link, Page, PageSize, PageSizes, Pdf, PdfError, Region, Size};
 
 /// PDFs known by their path: the sizes of their pages and their Links, or
@@ -84,5 +86,15 @@ impl Pdf for FakePdf {
     /// A white region of the region's size.
     fn render_region(&self, file: &Path, page: Page, region: Region) -> Result<Image, PdfError> {
         self.render(file, page, region.size())
+    }
+
+    /// Page 1, without text.
+    fn first_page_of_music(&self, file: &Path) -> Result<PageChars, PdfError> {
+        let first = self.page_sizes(file)?.all()[0];
+        Ok(PageChars {
+            width: first.width(),
+            height: first.height(),
+            chars: Vec::new(),
+        })
     }
 }

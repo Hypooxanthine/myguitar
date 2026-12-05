@@ -21,6 +21,7 @@
   - `crates/core`: pure domain logic, one module per tool. Side effects go through traits defined here.
   - `crates/audio`: sound output.
   - `crates/pdf`: PDF reading and page rendering with PDFium.
+  - `crates/score-header`: pure reading of a Score header (title, credits) from the characters of a page (ADR 0008).
   - `crates/app`: Tauri backend: one `dispatch` command (UI `Action` in, `View` out) and persistence, no domain rules.
   - `ui/`: Svelte UI, built by Vite (`package.json` and configs at the root). It only sends actions and shows views.
 

@@ -2249,6 +2249,7 @@ dependencies = [
 name = "myguitar-core"
 version = "0.1.0"
 dependencies = [
+ "myguitar-score-header",
  "serde",
  "serde_json",
  "sha2",
@@ -2262,8 +2263,13 @@ name = "myguitar-pdf"
 version = "0.1.0"
 dependencies = [
  "myguitar-core",
+ "myguitar-score-header",
  "pdfium-render",
 ]
+
+[[package]]
+name = "myguitar-score-header"
+version = "0.1.0"
 
 [[package]]
 name = "ndk"
