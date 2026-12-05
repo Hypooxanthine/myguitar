@@ -106,9 +106,15 @@
     dialog = null;
   }
 
+  /** Closes the dialog and acts. A renamed score that moves in the order,
+   * or a deleted one, drops the focus: it goes back to the list. */
   async function finish(action: LibraryAction) {
     dialog = null;
     await act(action);
+    await tick();
+    if (document.activeElement === document.body && current) {
+      focusScore(current);
+    }
   }
 
   function openRename(score: ScoreView) {

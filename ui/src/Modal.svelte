@@ -1,6 +1,6 @@
 <!-- A modal dialog: keeps the focus inside, closes with Escape and gives
      the focus back on close. Focuses `[data-autofocus]`, else the first
-     control. -->
+     control, its text selected. -->
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
 
@@ -32,6 +32,8 @@
     const first =
       box.querySelector<HTMLElement>("[data-autofocus]") ?? focusables()[0];
     first?.focus();
+    // A field filled in advance is replaced by typing, as in the explorer.
+    if (first instanceof HTMLInputElement) first.select();
     return () => before?.focus();
   });
 

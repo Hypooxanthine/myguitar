@@ -287,6 +287,57 @@ test("F2 renames a score", async () => {
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+test("typing in the rename dialog replaces the title, as in the explorer", async () => {
+  const { act, user } = setup();
+  title("Layla").focus();
+  await user.keyboard("{F2}Bell Bottom Blues{Enter}");
+  expect(act).toHaveBeenCalledWith({
+    type: "renameScore",
+    id: 1,
+    title: "Bell Bottom Blues",
+  });
+});
+
+test("the keyboard stays on a renamed score that moves in the list", async () => {
+  const layla = score();
+  const tears = score({ id: 2, title: "Tears in Heaven", tags: [] });
+  const wonderful = score({ id: 3, title: "Wonderful Tonight", tags: [] });
+  const { act, user, show } = setup(
+    libraryView({ total: 3, scores: [layla, tears, wonderful] }),
+  );
+  // Renamed “A Wonderful Tonight”, it moves from last to first.
+  const renamed = { ...wonderful, title: "A Wonderful Tonight" };
+  act.mockImplementation(async () =>
+    show(libraryView({ total: 3, scores: [renamed, layla, tears] })),
+  );
+  title("Wonderful Tonight").focus();
+  await user.keyboard("{F2}A Wonderful Tonight{Enter}");
+  await vi.waitFor(() => expect(title("A Wonderful Tonight")).toHaveFocus());
+});
+
+test("after a delete, the keyboard is back on the list", async () => {
+  const { act, user, show } = setup(
+    libraryView({
+      scores: [
+        score({ selected: true }),
+        score({ id: 2, title: "Tears in Heaven" }),
+      ],
+    }),
+  );
+  act.mockImplementation(async () =>
+    show(
+      libraryView({
+        total: 1,
+        scores: [score({ id: 2, title: "Tears in Heaven" })],
+      }),
+    ),
+  );
+  title("Layla").focus();
+  await user.keyboard("{Delete}");
+  await user.click(button("Delete"));
+  await vi.waitFor(() => expect(title("Tears in Heaven")).toHaveFocus());
+});
+
 test("Escape or Cancel closes a dialog without acting", async () => {
   const { act, user } = setup();
   title("Layla").focus();
