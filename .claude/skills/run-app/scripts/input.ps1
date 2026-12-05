@@ -18,6 +18,11 @@ param(
 )
 $ErrorActionPreference = "Stop"
 if (-not $Key -and -not $Button -and -not $Wheel) { throw "Give -Key, -Button or -Wheel." }
+# Does nothing (exit code 3) unless VS Code or myguitar has the Windows focus:
+# myguitar, because this script brings it to the front.
+. "$PSScriptRoot\focus.ps1"
+$refusal = Get-FocusRefusal "Code", "Code - Insiders", "myguitar"
+if ($refusal) { $refusal; exit 3 }
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type @"
 using System;

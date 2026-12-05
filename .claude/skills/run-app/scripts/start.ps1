@@ -2,6 +2,10 @@
 # the WebView's DevTools protocol (CDP) on port 9222, and waits until the
 # page answers. Stop with stop.ps1, which restores the data.
 $ErrorActionPreference = "Stop"
+# Does nothing (exit code 3) unless VS Code has the Windows focus.
+. "$PSScriptRoot\focus.ps1"
+$refusal = Get-FocusRefusal "Code", "Code - Insiders"
+if ($refusal) { $refusal; exit 3 }
 $root = Resolve-Path "$PSScriptRoot\..\..\..\.."
 $run = Join-Path $env:TEMP "myguitar-run"
 $backup = Join-Path $run "backup"

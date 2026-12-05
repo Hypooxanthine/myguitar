@@ -9,6 +9,17 @@ Unit tests run the UI in jsdom, which has no WebView2, no layout and no OS input
 
 The scripts are in `scripts/`, next to this file. Run them from the repo root.
 
+## Only while VS Code has the focus
+
+`start.ps1` and `input.ps1` act on the user's desktop: a window that opens, the cursor that moves, keys that are pressed. So they do nothing unless the Windows focus is on VS Code (or, for `input.ps1`, on myguitar, which it brings to the front itself). Otherwise they print `SKIPPED: VS Code does not have the Windows focus...` and exit with code 3. `cdp.mjs` and `stop.ps1` always run: they do not touch the desktop, and the data must always be restored.
+
+On `SKIPPED`:
+
+- Do not retry in a loop and do not try to take the focus: the user is working elsewhere.
+- Write down the check you meant to make: what you would have done (the command) and what it should show.
+- Go on with the task. What the DOM can show through `cdp.mjs` can still be checked if the app is running. If `start.ps1` was skipped, nothing could be checked in the real app.
+- At the end of the task, list those checks in your report as not done, and **offer the user to run them now**, asking them to keep VS Code in the foreground and leave the mouse and keyboard alone meanwhile.
+
 ## 1. Start
 
 ```powershell
@@ -68,4 +79,4 @@ It kills the whole process tree, because killing only `myguitar.exe` leaves Vite
 
 ## Report
 
-Say what was driven with real input and what only through the DOM. Name the screenshots you looked at. Say which part of the change was not exercised in the real app.
+Say what was driven with real input and what only through the DOM. Name the screenshots you looked at. Say which part of the change was not exercised in the real app. If a script was `SKIPPED` for lack of focus, list the checks it prevented and offer to run them now (see above).
