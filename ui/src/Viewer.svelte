@@ -1,15 +1,18 @@
-<!-- The viewer: the Open score, one page at a time, at its Zoom. -->
+<!-- The viewer: the Open score, one page or Spread at a time, at its
+     Zoom. -->
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
   import { type Anchor, anchorAt, scrollToKeep } from "./anchor";
-  import type { Action, Place, ViewerView, Zoom } from "./backend";
+  import type { Action, PagesShown, Place, ViewerView, Zoom } from "./backend";
   import {
     type Box,
     type Layout,
+    type Scene,
     type Sheet,
     layOut,
     overlap,
+    pagesOf,
     percentOf,
   } from "./layout";
   import {
@@ -81,26 +84,37 @@
   let sizes = $derived(score?.sizes ?? []);
 
   let zoom = $derived<Zoom>(score?.zoom ?? "wholePage");
+  let pagesShown = $derived<PagesShown>(
+    score?.pagesShown ?? { count: "one", left: "odd" },
+  );
+  /** The pages shown with the page of the Open score. */
+  let sheetPages = $derived(
+    score && pages !== null ? pagesOf(score.page, pages, pagesShown) : [],
+  );
+
+  /** What the layout needs, once the area's size is known. */
+  let scene = $derived.by((): Scene | null => {
+    if (!score || pages === null || !size) return null;
+    return { sizes, shown: pagesShown, zoom, area: size };
+  });
 
   /** The Zoom in percent of Whole page; Full width counts as 100 until the
    * area's size is known. */
   let percent = $derived.by((): number => {
     if (typeof zoom === "number") return zoom;
-    if (!score || pages === null || !size) return 100;
-    return percentOf(zoom, sizes, score.page, size);
+    return scene ? percentOf(scene, score!.page) : 100;
   });
 
   /** The sheet the backend shows, laid out. */
   let wantedLayout = $derived.by((): Layout | null => {
-    if (!score || pages === null || !size) return null;
-    return layOut(sizes, score.page, zoom, size);
+    return scene && layOut(scene, score!.page);
   });
 
   /** The sheet shown, laid out, until the wanted one arrives. */
   let shownLayout = $derived.by((): Layout | null => {
-    if (!score || !shown || shown.id !== score.id || !size) return null;
+    if (!scene || !shown || shown.id !== score!.id) return null;
     if (shown.first > sizes.length) return null;
-    return layOut(sizes, shown.first, zoom, size);
+    return layOut(scene, shown.first);
   });
 
   /** The pages to render, as large as the backend renders them. */
@@ -168,7 +182,12 @@
     if (!score || pages === null) return false;
     const back =
       command.type === "firstPage" || command.type === "previousPage";
-    return back ? score.page > 1 : score.page < pages;
+    return back ? score.page > 1 : sheetPages[sheetPages.length - 1] < pages;
+  }
+
+  /** Shows One page or Two pages, or puts other pages on the left. */
+  function showPages(next: PagesShown) {
+    act({ type: "setPagesShown", pagesShown: next });
   }
 
   /** The Zoom a command leads to, or null if it changes nothing. */
@@ -472,14 +491,42 @@
             +
           </button>
         </div>
+        <div class="pages">
+          <button
+            aria-pressed={pagesShown.count === "two"}
+            onclick={() =>
+              showPages({
+                ...pagesShown,
+                count: pagesShown.count === "two" ? "one" : "two",
+              })}
+          >
+            Two pages
+          </button>
+          {#if pagesShown.count === "two"}
+            <button
+              aria-pressed={pagesShown.left === "odd"}
+              onclick={() => showPages({ ...pagesShown, left: "odd" })}
+            >
+              Odd on left
+            </button>
+            <button
+              aria-pressed={pagesShown.left === "even"}
+              onclick={() => showPages({ ...pagesShown, left: "even" })}
+            >
+              Even on left
+            </button>
+          {/if}
+        </div>
         <div class="turns">
           {#each BUTTONS as [type, label, glyph] (type)}
             {#if type === "nextPage"}
+              {@const span = sheetPages.join("–")}
               <p class="position" role="status">
                 <span class="visually-hidden">
-                  Page {score.page} of {pages}
+                  {sheetPages.length > 1 ? "Pages" : "Page"}
+                  {span} of {pages}
                 </span>
-                <span aria-hidden="true">{score.page} / {pages}</span>
+                <span aria-hidden="true">{span} / {pages}</span>
               </p>
             {/if}
             <button
@@ -603,14 +650,21 @@
     color: var(--muted);
   }
 
+  /* The controls wrap below the title in a narrow window. */
   .bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
+    gap: 8px 16px;
+  }
+
+  .bar h1 {
+    flex: 1 1 12em;
   }
 
   .zoom,
+  .pages,
   .turns {
     display: flex;
     align-items: center;
@@ -631,7 +685,7 @@
 
   .position {
     margin: 0 8px;
-    min-width: 4.5em;
+    min-width: 6em;
     text-align: center;
     font-variant-numeric: tabular-nums;
   }

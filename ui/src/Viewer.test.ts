@@ -691,3 +691,76 @@ test("a page comes back at the place the backend gives", async () => {
   page.mockRestore();
   expect([region.scrollLeft, region.scrollTop]).toEqual([200, 300]);
 });
+
+const TWO_ODD = { count: "two", left: "odd" } as const;
+
+test("Two pages shows the Spread side by side once both pages arrive", async () => {
+  const { container } = setup(openScoreView({ pagesShown: TWO_ODD }));
+  resize(400 + 4 + 400, 600);
+  const asked = [...container.querySelectorAll("img[hidden]")].map((image) =>
+    image.getAttribute("src"),
+  );
+  expect(asked).toEqual([
+    "http://score.localhost/1/3?width=400&height=600",
+    "http://score.localhost/1/4?width=400&height=600",
+  ]);
+  await arrive(container);
+  expect(screen.queryByRole("img")).not.toBeInTheDocument();
+  await arrive(container);
+  const left = screen.getByRole("img", { name: "Layla, page 3 of 7" });
+  const right = screen.getByRole("img", { name: "Layla, page 4 of 7" });
+  expect(left).toHaveStyle({ left: "0px", top: "0px", width: "400px" });
+  expect(right).toHaveStyle({ left: "404px", top: "0px", width: "400px" });
+});
+
+test("tells the pages of the Spread", async () => {
+  const { show } = setup(openScoreView({ pagesShown: TWO_ODD }));
+  expect(screen.getByRole("status")).toHaveTextContent("Pages 3–4 of 7");
+  expect(screen.getByText("3–4 / 7")).toBeInTheDocument();
+  await show(
+    openScoreView({ page: 1, pagesShown: { count: "two", left: "even" } }),
+  );
+  expect(screen.getByRole("status")).toHaveTextContent("Page 1 of 7");
+});
+
+test("no button goes past the last Spread", async () => {
+  const { show } = setup(openScoreView({ page: 5, pagesShown: TWO_ODD }));
+  expect(button("Next page")).toBeEnabled();
+  await show(openScoreView({ page: 7, pagesShown: TWO_ODD }));
+  expect(button("Next page")).toBeDisabled();
+  await show(
+    openScoreView({ page: 6, pagesShown: { count: "two", left: "even" } }),
+  );
+  expect(button("Next page")).toBeDisabled();
+});
+
+test("the Two pages buttons choose the pages shown", async () => {
+  const { act, user, show } = setup();
+  expect(button("Two pages")).toHaveAttribute("aria-pressed", "false");
+  expect(screen.queryByRole("button", { name: "Odd on left" })).toBeNull();
+  await user.click(button("Two pages"));
+  expect(act).toHaveBeenLastCalledWith({
+    type: "setPagesShown",
+    pagesShown: TWO_ODD,
+  });
+  await show(openScoreView({ pagesShown: TWO_ODD }));
+  expect(button("Two pages")).toHaveAttribute("aria-pressed", "true");
+  expect(button("Odd on left")).toHaveAttribute("aria-pressed", "true");
+  expect(button("Even on left")).toHaveAttribute("aria-pressed", "false");
+  await user.click(button("Even on left"));
+  expect(act).toHaveBeenLastCalledWith({
+    type: "setPagesShown",
+    pagesShown: { count: "two", left: "even" },
+  });
+  await show(openScoreView({ pagesShown: { count: "two", left: "even" } }));
+  await user.click(button("Odd on left"));
+  expect(act).toHaveBeenLastCalledWith({
+    type: "setPagesShown",
+    pagesShown: TWO_ODD,
+  });
+  await user.click(button("Two pages"));
+  expect(act).toHaveBeenLastCalledWith({
+    type: "setPagesShown",
+    pagesShown: { count: "one", left: "even" },
+  });
+});
