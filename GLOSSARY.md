@@ -36,6 +36,10 @@ The consecutive taps of one rhythm, whose mean interval gives the **Tempo** in *
 A piece of written music kept as a PDF document, whether standard notation, tablature or both.
 _Avoid_: sheet, tab, partition
 
+**Score header**:
+The top of the first page of music of a **Score**, past any cover pages: its title, its credits (the work it comes from, composers, arrangers, lyricists, transcribers) and how to play it, such as the tuning or the capo.
+_Avoid_: page header, running header, title block
+
 **Library**:
 The collection of **Scores** that myguitar owns and organizes. A **Score** enters it only by **Import**.
 _Avoid_: bank, catalog
@@ -55,6 +59,13 @@ Replacing the PDF of a **Score** with the current content of its **Source**. Its
 **Tag**:
 A label the user attaches to **Scores** to group them. A **Score** can have any number of **Tags**.
 _Avoid_: label, category
+
+**Tag suggestion**:
+A **Tag** that the **Import review** proposes for a file from the text of its PDF. Unlike the **Tags** taken from folder names, it is given to the **Score** only if the user accepts it. When an existing **Tag** is close to it, that **Tag** is suggested in its place.
+_Avoid_: auto-tag, detected tag
+
+**Title suggestion**:
+The title printed in the **Score header** of a PDF, which the **Import review** proposes in place of the file name. The **Score** keeps the file name as its title unless the user accepts the suggestion.
 
 **Similar tags**:
 Two different **Tags** whose names look like a typo of each other, such as Bules and Blues. **Tags** that differ only by a number, such as FF II and FF III, are not similar.
