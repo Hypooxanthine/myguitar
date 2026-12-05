@@ -104,7 +104,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fake_pdf_has_no_text() {
+    fn a_fake_pdf_has_no_text_until_given_a_page() {
         let pdf = super::super::testing::FakePdf::default();
         pdf.set_sizes("a.pdf", &[(600.0, 800.0), (595.0, 842.0)]);
         assert_eq!(
@@ -116,5 +116,11 @@ mod tests {
             })
         );
         assert!(pdf.first_page_of_music(Path::new("b.pdf")).is_err());
+        let page = PageChars {
+            width: 1.0,
+            ..PageChars::default()
+        };
+        pdf.set_first_page("a.pdf", page.clone());
+        assert_eq!(pdf.first_page_of_music(Path::new("a.pdf")), Ok(page));
     }
 }

@@ -328,7 +328,8 @@ impl<P: Player, F: Files> Backend<P, F> {
                 let LibrarySetup {
                     library, desktop, ..
                 } = &mut self.library;
-                let applied = library::apply(library, desktop.as_ref(), action, progress);
+                let pdf = self.pdf.as_ref();
+                let applied = library::apply(library, desktop.as_ref(), pdf, action, progress);
                 // Even a failed action may have changed some scores.
                 viewer::follow(&mut self.viewer, library, self.pdf.as_ref(), reimport);
                 applied?;
@@ -942,6 +943,22 @@ pub(crate) mod tests {
             Action::Library(LibraryAction::ChooseTag {
                 tag: "Bules".into(),
                 choice: None
+            })
+        );
+        assert_eq!(
+            action(
+                json!({ "type": "acceptSuggestion", "index": 2, "tag": "Drop D", "accepted": true })
+            ),
+            Action::Library(LibraryAction::AcceptSuggestion {
+                index: 2,
+                tag: "Drop D".into(),
+                accepted: true
+            })
+        );
+        assert_eq!(
+            action(json!({ "type": "acceptSuggestionForAll", "tag": "Drop D" })),
+            Action::Library(LibraryAction::AcceptSuggestionForAll {
+                tag: "Drop D".into()
             })
         );
     }

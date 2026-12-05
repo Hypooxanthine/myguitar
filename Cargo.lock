@@ -2251,6 +2251,7 @@ dependencies = [
  "myguitar-audio",
  "myguitar-core",
  "myguitar-pdf",
+ "myguitar-score-header",
  "png",
  "serde",
  "serde_json",

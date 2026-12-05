@@ -24,6 +24,7 @@ tauri-plugin-single-instance = "2.5.5"
 
 [dev-dependencies]
 myguitar-core = { workspace = true, features = ["test-support"] }
+myguitar-score-header = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

@@ -1,16 +1,19 @@
 //! What an import will do, shown to the user for confirmation.
 //!
 //! Each file found becomes an [`Item`]. Tags come from the subfolders it was
-//! found in, plus tags added to all items. A new tag close to another one
-//! gets a [`Proposal`] to use that other tag instead.
+//! found in, plus tags added to all items, plus the [`Suggestion`]s read
+//! from its Score header that the user accepts. A new tag close to another
+//! one gets a [`Proposal`] to use that other tag instead.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use myguitar_score_header::Header;
 use serde::Serialize;
 
 use super::name::{TagName, Title};
 use super::score::{Fingerprint, Score};
+use super::suggestion::{Suggestion, suggest};
 
 /// How far a long step of an import or a reimport has gone, reported as it
 /// goes.
@@ -39,12 +42,14 @@ pub enum Problem {
 }
 
 /// A file offered for import.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Candidate {
     pub source: PathBuf,
     /// The subfolders between the chosen folder and the file, outermost first.
     pub folders: Vec<String>,
     pub content: Result<Fingerprint, Problem>,
+    /// Its Score header: empty when it has no text or cannot be read.
+    pub header: Header,
 }
 
 /// What importing an item would do.
@@ -63,21 +68,30 @@ pub enum Status {
 }
 
 /// A file of the import.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Item {
     pub source: PathBuf,
     pub title: Title,
     /// The tags taken from its subfolders.
     pub tags: Vec<TagName>,
+    /// Tags read from its Score header, but those it already gets.
+    pub suggestions: Vec<Suggestion>,
     pub status: Status,
     pub selected: bool,
     pub fingerprint: Option<Fingerprint>,
+    header: Header,
 }
 
 impl Item {
     /// Duplicates and invalid files can never be imported.
     pub fn can_be_selected(&self) -> bool {
         matches!(self.status, Status::New | Status::SameSource { .. })
+    }
+
+    /// Its folder tags and the suggestions accepted.
+    fn own_tags(&self) -> impl Iterator<Item = &TagName> {
+        let accepted = self.suggestions.iter().filter(|s| s.accepted);
+        self.tags.iter().chain(accepted.map(|s| &s.tag))
     }
 }
 
@@ -99,7 +113,7 @@ struct NewTag {
 }
 
 /// An import waiting for confirmation.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Plan {
     items: Vec<Item>,
     extra: Vec<TagName>,
@@ -160,8 +174,10 @@ impl Plan {
                 source: candidate.source,
                 title,
                 tags,
+                suggestions: Vec::new(),
                 status,
                 fingerprint: candidate.content.ok(),
+                header: candidate.header,
             });
         }
         let mut existing: Vec<TagName> = Vec::new();
@@ -177,6 +193,7 @@ impl Plan {
             proposals: Vec::new(),
             unreadable,
         };
+        plan.suggest();
         plan.propose();
         plan
     }
@@ -218,7 +235,68 @@ impl Plan {
                 self.extra.push(tag);
             }
         }
+        self.suggest();
         self.propose();
+    }
+
+    /// Accepts or refuses the suggestion `tag` for item `index`. False if
+    /// the item has no such suggestion.
+    pub fn accept(&mut self, index: usize, tag: &TagName, accepted: bool) -> bool {
+        let suggestion = self
+            .items
+            .get_mut(index)
+            .and_then(|item| item.suggestions.iter_mut().find(|s| s.tag.same_as(tag)));
+        let Some(suggestion) = suggestion else {
+            return false;
+        };
+        suggestion.accepted = accepted;
+        self.propose();
+        true
+    }
+
+    /// Accepts the suggestion `tag` for every item that has it. False if
+    /// none has it.
+    pub fn accept_for_all(&mut self, tag: &TagName) -> bool {
+        let mut found = false;
+        for suggestion in self.items.iter_mut().flat_map(|item| &mut item.suggestions) {
+            if suggestion.tag.same_as(tag) {
+                suggestion.accepted = true;
+                found = true;
+            }
+        }
+        self.propose();
+        found
+    }
+
+    /// Reads again the suggestions of the items that can be imported,
+    /// against the library's tags and the import's own (folders, extra),
+    /// keeping those accepted.
+    fn suggest(&mut self) {
+        let mut existing = self.existing.clone();
+        let own = self.items.iter().flat_map(|item| &item.tags);
+        for tag in own.chain(&self.extra) {
+            if !existing.iter().any(|known| known.same_as(tag)) {
+                existing.push(tag.clone());
+            }
+        }
+        for item in &mut self.items {
+            if !item.can_be_selected() {
+                continue;
+            }
+            let gets = |tag: &TagName| item.tags.iter().chain(&self.extra).any(|t| t.same_as(tag));
+            let accepted: Vec<TagName> = item
+                .suggestions
+                .iter()
+                .filter(|s| s.accepted)
+                .map(|s| s.tag.clone())
+                .collect();
+            let mut suggestions = suggest(&item.header, &existing);
+            suggestions.retain(|s| !gets(&s.tag));
+            for suggestion in &mut suggestions {
+                suggestion.accepted = accepted.iter().any(|tag| tag.same_as(&suggestion.tag));
+            }
+            item.suggestions = suggestions;
+        }
     }
 
     /// Uses `choice` in place of `tag`, or keeps `tag` with `None`.
@@ -238,11 +316,12 @@ impl Plan {
         true
     }
 
-    /// The tags `item` will get: its own and the extra ones, after the
-    /// proposals chosen, as the library already spells them.
+    /// The tags `item` will get: its own, the suggestions accepted and the
+    /// extra ones, after the proposals chosen, as the library already spells
+    /// them.
     pub fn final_tags(&self, item: &Item) -> Vec<TagName> {
         let mut tags: Vec<TagName> = Vec::new();
-        for tag in item.tags.iter().chain(&self.extra) {
+        for tag in item.own_tags().chain(&self.extra) {
             let tag = self.resolve(tag);
             if !tags.iter().any(|kept| kept.same_as(&tag)) {
                 tags.push(tag);
@@ -283,7 +362,7 @@ impl Plan {
         let mut new: Vec<NewTag> = Vec::new();
         let uses = self
             .selected()
-            .flat_map(|item| item.tags.iter().map(|tag| (tag, 1)))
+            .flat_map(|item| item.own_tags().map(|tag| (tag, 1)))
             .chain(self.extra.iter().map(|tag| (tag, selected)));
         for (tag, count) in uses {
             if self.existing.iter().any(|known| known.same_as(tag)) {
@@ -358,8 +437,11 @@ fn same_file_key(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    use myguitar_score_header::{Category, Unit};
+
     use super::super::score::tests::score;
     use super::*;
+    use Category::*;
 
     fn tag(name: &str) -> TagName {
         TagName::new(name).unwrap()
@@ -374,7 +456,38 @@ mod tests {
             source: PathBuf::from(path),
             folders: folders.iter().map(|f| f.to_string()).collect(),
             content: Ok(Fingerprint::of(content.as_bytes())),
+            header: Header::default(),
         }
+    }
+
+    /// A file whose Score header holds these units, as (text, category).
+    fn headed(
+        path: &str,
+        folders: &[&str],
+        content: &str,
+        units: &[(&str, Option<Category>)],
+    ) -> Candidate {
+        let units = units
+            .iter()
+            .map(|&(text, category)| Unit {
+                text: text.to_owned(),
+                category,
+                confidence: 0.9,
+            })
+            .collect();
+        Candidate {
+            header: Header { title: None, units },
+            ..file(path, folders, content)
+        }
+    }
+
+    /// The suggestions of item `index`, as (tag, accepted).
+    fn suggested(plan: &Plan, index: usize) -> Vec<(String, bool)> {
+        plan.items()[index]
+            .suggestions
+            .iter()
+            .map(|s| (s.tag.to_string(), s.accepted))
+            .collect()
     }
 
     fn library() -> Vec<Score> {
@@ -602,5 +715,140 @@ mod tests {
         );
         assert!(plan.proposals().is_empty());
         assert_eq!(plan.final_tags(&plan.items()[1]), tags(&["Delta"]));
+    }
+
+    #[test]
+    fn suggestions_prefer_the_library_and_the_import_own_tags_and_start_unaccepted() {
+        let mut plan = Plan::new(
+            vec![
+                headed(
+                    "C:/In/a.pdf",
+                    &[],
+                    "a",
+                    &[
+                        ("clapton", Some(Composer)),
+                        ("Live", None),
+                        ("Corin Ashby", Some(Arranger)),
+                    ],
+                ),
+                file("C:/In/Delta/b.pdf", &["Delta"], "b"),
+                headed("C:/In/c.pdf", &[], "c", &[("delta", None)]),
+            ],
+            &library(),
+            0,
+        );
+        assert_eq!(
+            suggested(&plan, 0),
+            [
+                ("Clapton".into(), false),
+                ("Corin Ashby".into(), false),
+                ("Live".into(), false)
+            ]
+        );
+        assert_eq!(suggested(&plan, 2), [("Delta".into(), false)]);
+        // Tags added to all are existing tags too, and the choices are kept.
+        assert!(plan.accept(0, &tag("corin ashby"), true));
+        plan.set_extra(tags(&["LIVE"]));
+        assert_eq!(
+            suggested(&plan, 0),
+            [("Clapton".into(), false), ("Corin Ashby".into(), true)]
+        );
+    }
+
+    #[test]
+    fn a_suggestion_the_item_already_gets_is_not_shown() {
+        let mut plan = Plan::new(
+            vec![headed(
+                "C:/In/Blues/a.pdf",
+                &["Blues"],
+                "a",
+                &[("BLUES", None), ("Acoustic", None)],
+            )],
+            &[],
+            0,
+        );
+        assert_eq!(suggested(&plan, 0), [("Acoustic".into(), false)]);
+        plan.set_extra(tags(&["acoustic"]));
+        assert!(suggested(&plan, 0).is_empty());
+    }
+
+    #[test]
+    fn items_that_cannot_be_imported_get_no_suggestion() {
+        let plan = Plan::new(
+            vec![
+                headed("C:/In/a.pdf", &[], "a", &[("Acoustic", None)]),
+                headed("C:/In/b.pdf", &[], "a", &[("Acoustic", None)]),
+            ],
+            &[],
+            0,
+        );
+        assert_eq!(suggested(&plan, 0).len(), 1);
+        assert!(suggested(&plan, 1).is_empty(), "duplicate");
+    }
+
+    #[test]
+    fn an_accepted_suggestion_is_a_tag_of_its_item_only() {
+        let units = [("Corin Ashby", Some(Arranger)), ("Drop D", Some(Tuning))];
+        let mut plan = Plan::new(
+            vec![
+                headed("C:/In/a.pdf", &[], "a", &units),
+                headed("C:/In/b.pdf", &[], "b", &units),
+            ],
+            &library(),
+            0,
+        );
+        assert!(plan.final_tags(&plan.items()[0]).is_empty());
+        assert!(plan.accept(0, &tag("drop d"), true));
+        assert_eq!(plan.final_tags(&plan.items()[0]), tags(&["Drop D"]));
+        assert!(plan.final_tags(&plan.items()[1]).is_empty());
+        assert!(plan.accept(0, &tag("Drop D"), false));
+        assert!(plan.final_tags(&plan.items()[0]).is_empty());
+        assert!(!plan.accept(0, &tag("Blues"), true), "not suggested");
+        assert!(!plan.accept(9, &tag("Drop D"), true), "no such item");
+    }
+
+    #[test]
+    fn a_suggestion_is_accepted_for_all_the_items_that_have_it() {
+        let mut plan = Plan::new(
+            vec![
+                headed("C:/In/a.pdf", &[], "a", &[("Drop D", Some(Tuning))]),
+                headed("C:/In/b.pdf", &[], "b", &[("Capo 2", Some(Capo))]),
+                headed("C:/In/c.pdf", &[], "c", &[("drop d", Some(Tuning))]),
+            ],
+            &[],
+            0,
+        );
+        assert!(plan.accept_for_all(&tag("DROP D")));
+        assert_eq!(suggested(&plan, 0), [("Drop D".into(), true)]);
+        assert_eq!(suggested(&plan, 1), [("Capo 2".into(), false)]);
+        assert_eq!(suggested(&plan, 2), [("drop d".into(), true)]);
+        assert!(!plan.accept_for_all(&tag("Blues")), "not suggested");
+    }
+
+    #[test]
+    fn an_accepted_new_tag_goes_through_similar_tags() {
+        let ashby = [("Corin Ashby", Some(Arranger))];
+        let mut plan = Plan::new(
+            vec![
+                headed("C:/In/a.pdf", &[], "a", &[("Corin Ashbey", Some(Arranger))]),
+                headed("C:/In/b.pdf", &[], "b", &ashby),
+                headed("C:/In/c.pdf", &[], "c", &ashby),
+            ],
+            &[],
+            0,
+        );
+        assert!(plan.accept_for_all(&tag("Corin Ashby")));
+        assert!(plan.proposals().is_empty());
+        assert!(plan.accept(0, &tag("Corin Ashbey"), true));
+        assert_eq!(
+            plan.proposals(),
+            [Proposal {
+                tag: tag("Corin Ashbey"),
+                candidates: tags(&["Corin Ashby"]),
+                choice: None,
+            }]
+        );
+        assert!(plan.choose(&tag("Corin Ashbey"), Some(tag("Corin Ashby"))));
+        assert_eq!(plan.final_tags(&plan.items()[0]), tags(&["Corin Ashby"]));
     }
 }

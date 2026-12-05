@@ -78,5 +78,5 @@ pub struct PageChars {
     pub chars: Vec<Char>,
 }
 
-#[cfg(test)]
-mod testing;
+#[cfg(any(test, feature = "test-support"))]
+pub mod testing;

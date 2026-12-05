@@ -4,9 +4,10 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use myguitar_core::library::{
-    Files, Library, LibraryError, Match, Order, Problem, Progress, ScoreId, SelectMode, Status,
-    TagName,
+    Category, Files, Library, LibraryError, Match, Order, Problem, Progress, ScoreId, SelectMode,
+    Status, Suggestion, TagName,
 };
+use myguitar_core::viewer::Pdf;
 use serde::{Deserialize, Serialize};
 
 /// What the computer's desktop does for the library.
@@ -90,6 +91,16 @@ pub enum LibraryAction {
         tag: String,
         choice: Option<String>,
     },
+    /// Accepts or refuses the Tag suggestion `tag` of item `index`.
+    AcceptSuggestion {
+        index: usize,
+        tag: String,
+        accepted: bool,
+    },
+    /// Accepts the Tag suggestion `tag` for every item that has it.
+    AcceptSuggestionForAll {
+        tag: String,
+    },
     ConfirmImport,
     CancelImport,
     DismissNotice,
@@ -104,11 +115,12 @@ pub enum LibraryFailure {
     Desktop(String),
 }
 
-/// Applies `action` to the library; an import or a reimport reports
-/// through `progress`.
+/// Applies `action` to the library; an import reads Score headers through
+/// `pdf`. An import or a reimport reports through `progress`.
 pub fn apply<F: Files>(
     library: &mut Library<F>,
     desktop: &dyn Desktop,
+    pdf: &dyn Pdf,
     action: LibraryAction,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<(), LibraryFailure> {
@@ -149,11 +161,17 @@ pub fn apply<F: Files>(
         A::DeleteTag { tag } => library.delete_tag(&tag)?,
         A::PrepareImport { paths } => {
             let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-            library.prepare_import(&paths, progress)?;
+            library.prepare_import(&paths, pdf, progress)?;
         }
         A::ToggleImportItem { index } => library.toggle_import(index)?,
         A::SetImportTags { tags } => library.set_import_tags(&tags)?,
         A::ChooseTag { tag, choice } => library.choose_tag(&tag, choice.as_deref())?,
+        A::AcceptSuggestion {
+            index,
+            tag,
+            accepted,
+        } => library.accept_suggestion(index, &tag, accepted)?,
+        A::AcceptSuggestionForAll { tag } => library.accept_suggestion_for_all(&tag)?,
         A::ConfirmImport => library.confirm_import(unix_now(), progress)?,
         A::CancelImport => library.cancel_import(),
         A::DismissNotice => library.dismiss_notice(),
@@ -238,10 +256,21 @@ pub struct ImportItemView {
     pub source: String,
     /// The tags it will get, after the chosen proposals.
     pub tags: Vec<String>,
+    /// Tags read from its Score header, in the order to show them.
+    pub suggestions: Vec<SuggestionView>,
     pub selected: bool,
     pub selectable: bool,
     /// Why it is not a plain new score, if so.
     pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SuggestionView {
+    pub tag: String,
+    /// What the tag names, when known: a hint only.
+    pub category: Option<String>,
+    pub accepted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -255,6 +284,26 @@ pub struct ProposalView {
 
 fn names(tags: &[TagName]) -> Vec<String> {
     tags.iter().map(ToString::to_string).collect()
+}
+
+fn category(category: Category) -> &'static str {
+    match category {
+        Category::Work => "work",
+        Category::Composer => "composer",
+        Category::Arranger => "arranger",
+        Category::Lyricist => "lyricist",
+        Category::Transcriber => "transcriber",
+        Category::Tuning => "tuning",
+        Category::Capo => "capo",
+    }
+}
+
+fn suggestion(suggestion: &Suggestion) -> SuggestionView {
+    SuggestionView {
+        tag: suggestion.tag.to_string(),
+        category: suggestion.category.map(|c| category(c).to_owned()),
+        accepted: suggestion.accepted,
+    }
 }
 
 fn note(status: &Status) -> Option<String> {
@@ -312,6 +361,7 @@ pub fn view<F: Files>(library: &Library<F>, location: &str) -> LibraryView {
                     title: item.title.to_string(),
                     source: item.source.display().to_string(),
                     tags: names(&plan.final_tags(item)),
+                    suggestions: item.suggestions.iter().map(suggestion).collect(),
                     selected: item.selected,
                     selectable: item.can_be_selected(),
                     note: note(&item.status),
@@ -338,6 +388,9 @@ pub(crate) mod tests {
     use std::cell::RefCell;
 
     use myguitar_core::library::testing::MemoryFiles;
+    use myguitar_core::viewer::testing::FakePdf;
+    use myguitar_score_header::PageChars;
+    use myguitar_score_header::testing::write;
     use serde_json::json;
 
     use super::*;
@@ -376,9 +429,19 @@ pub(crate) mod tests {
         library: &mut Library<MemoryFiles>,
         value: serde_json::Value,
     ) -> Result<(), LibraryFailure> {
+        act_reading(library, &FakePdf::default(), value)
+    }
+
+    /// Applies an action, the PDFs read through `pdf`.
+    fn act_reading(
+        library: &mut Library<MemoryFiles>,
+        pdf: &FakePdf,
+        value: serde_json::Value,
+    ) -> Result<(), LibraryFailure> {
         apply(
             library,
             &RecordingDesktop::default(),
+            pdf,
             action(value),
             &mut |_| {},
         )
@@ -549,6 +612,85 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_import_dialog_shows_the_tag_suggestions_and_accepts_them() {
+        let mut library = sample();
+        let reader = FakePdf::default();
+        let mut header = write("Lanterns of Avel", 150.0, 760.0, 24.0, "Serif");
+        header.extend(write("Drop D", 50.0, 720.0, 10.0, "Serif"));
+        header.extend(write("Capo 2", 50.0, 700.0, 10.0, "Serif"));
+        for (file, content) in [("C:/New/a.pdf", "a"), ("C:/New/b.pdf", "b")] {
+            library
+                .files_mut()
+                .add(file, format!("%PDF-1.7 {content}").as_bytes());
+            reader.set_pages(file, 1);
+            let page = PageChars {
+                width: 595.0,
+                height: 842.0,
+                chars: header.clone(),
+            };
+            reader.set_first_page(file, page);
+        }
+        let mut act = |value| act_reading(&mut library, &reader, value);
+        act(json!({ "type": "prepareImport", "paths": ["C:/New"] })).unwrap();
+        act(json!({ "type": "acceptSuggestion", "index": 0, "tag": "Capo 2", "accepted": true }))
+            .unwrap();
+        act(json!({ "type": "acceptSuggestionForAll", "tag": "Drop D" })).unwrap();
+        act(json!({ "type": "acceptSuggestion", "index": 1, "tag": "Drop D", "accepted": false }))
+            .unwrap();
+        let error = act(json!({ "type": "acceptSuggestionForAll", "tag": "Blues" })).unwrap_err();
+        assert_eq!(error.to_string(), "No tag is named “Blues”");
+        let import = view(&library, "").import.unwrap();
+        let suggestion = |tag: &str, category: &str, accepted| SuggestionView {
+            tag: tag.into(),
+            category: Some(category.into()),
+            accepted,
+        };
+        assert_eq!(
+            import.items[0].suggestions,
+            [
+                suggestion("Drop D", "tuning", true),
+                suggestion("Capo 2", "capo", true)
+            ]
+        );
+        assert_eq!(import.items[0].tags, ["Capo 2", "Drop D"]);
+        assert_eq!(
+            import.items[1].suggestions,
+            [
+                suggestion("Drop D", "tuning", false),
+                suggestion("Capo 2", "capo", false)
+            ]
+        );
+        assert!(import.items[1].tags.is_empty());
+    }
+
+    #[test]
+    fn every_category_has_a_name_for_the_ui() {
+        use Category::*;
+        let names = [
+            Work,
+            Composer,
+            Arranger,
+            Lyricist,
+            Transcriber,
+            Tuning,
+            Capo,
+        ]
+        .map(category);
+        assert_eq!(
+            names,
+            [
+                "work",
+                "composer",
+                "arranger",
+                "lyricist",
+                "transcriber",
+                "tuning",
+                "capo"
+            ]
+        );
+    }
+
+    #[test]
     fn an_unreadable_file_explains_why() {
         assert_eq!(
             note(&Status::Invalid(Problem::Unreadable(
@@ -653,6 +795,7 @@ pub(crate) mod tests {
         apply(
             &mut library,
             &desktop,
+            &FakePdf::default(),
             LibraryAction::OpenInDefaultApp { id: 1 },
             &mut |_| {},
         )
@@ -666,6 +809,7 @@ pub(crate) mod tests {
             apply(
                 &mut library,
                 &refusing,
+                &FakePdf::default(),
                 LibraryAction::OpenInDefaultApp { id: 1 },
                 &mut |_| {}
             ),
@@ -677,6 +821,7 @@ pub(crate) mod tests {
             apply(
                 &mut library,
                 &desktop,
+                &FakePdf::default(),
                 LibraryAction::OpenInDefaultApp { id: 9 },
                 &mut |_| {}
             ),
@@ -702,7 +847,16 @@ pub(crate) mod tests {
             ..RecordingDesktop::default()
         };
         let open = |id| LibraryAction::OpenInDefaultApp { id };
-        assert!(apply(&mut library, &refusing, open(1), &mut |_| {}).is_err());
+        assert!(
+            apply(
+                &mut library,
+                &refusing,
+                &FakePdf::default(),
+                open(1),
+                &mut |_| {}
+            )
+            .is_err()
+        );
         assert_eq!(ids(&library), [2, 1], "a failed opening does not count");
         act(&mut library, json!({ "type": "openInDefaultApp", "id": 1 })).unwrap();
         assert_eq!(ids(&library), [1, 2]);
@@ -721,6 +875,7 @@ pub(crate) mod tests {
         let error = apply(
             &mut library,
             &desktop,
+            &FakePdf::default(),
             LibraryAction::RevealSource { id: 1 },
             &mut |_| {},
         )
@@ -733,6 +888,7 @@ pub(crate) mod tests {
             apply(
                 &mut library,
                 &desktop,
+                &FakePdf::default(),
                 LibraryAction::RevealSource { id: 9 },
                 &mut |_| {}
             ),
@@ -747,12 +903,17 @@ pub(crate) mod tests {
         files.add(source.to_str().unwrap(), b"%PDF-1.7 x");
         let mut library = Library::open(files);
         library
-            .prepare_import(std::slice::from_ref(&source), &mut |_| {})
+            .prepare_import(
+                std::slice::from_ref(&source),
+                &FakePdf::default(),
+                &mut |_| {},
+            )
             .unwrap();
         library.confirm_import(0, &mut |_| {}).unwrap();
         apply(
             &mut library,
             &desktop,
+            &FakePdf::default(),
             LibraryAction::RevealSource { id: 1 },
             &mut |_| {},
         )

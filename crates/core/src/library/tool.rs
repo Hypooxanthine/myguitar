@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use myguitar_score_header::Header;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -14,7 +15,7 @@ use super::name::{InvalidName, TagName, Title};
 use super::order::Order;
 use super::score::{Fingerprint, Score, ScoreId, is_pdf};
 use super::selection::{SelectMode, Selection};
-use crate::viewer::Settings;
+use crate::viewer::{Pdf, Settings};
 
 /// Why a change of the library was refused. Nothing changed.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -603,10 +604,12 @@ impl<F: Files> Library<F> {
 
     /// Lists what importing these files and folders would do, for the user
     /// to confirm. Only `.pdf` files are considered. Reports `Searching`
-    /// while walking folders, then `Reviewing` as each file is read.
+    /// while walking folders, then `Reviewing` as each file is read, its
+    /// Score header through `pdf`.
     pub fn prepare_import(
         &mut self,
         paths: &[PathBuf],
+        pdf: &dyn Pdf,
         progress: &mut dyn FnMut(Progress),
     ) -> Result<()> {
         self.writable()?;
@@ -649,7 +652,7 @@ impl<F: Files> Library<F> {
         progress(Progress::Reviewing { done: 0, total });
         let mut candidates = Vec::with_capacity(total);
         for (source, folders) in sources {
-            candidates.push(self.candidate(source, folders));
+            candidates.push(self.candidate(source, folders, pdf));
             let done = candidates.len();
             progress(Progress::Reviewing { done, total });
         }
@@ -658,16 +661,26 @@ impl<F: Files> Library<F> {
         Ok(())
     }
 
-    fn candidate(&self, source: PathBuf, folders: Vec<String>) -> Candidate {
+    /// A PDF that cannot be read has no Score header: its import does not
+    /// depend on it.
+    fn candidate(&self, source: PathBuf, folders: Vec<String>, pdf: &dyn Pdf) -> Candidate {
         let content = match self.files.read(&source) {
             Ok(content) if is_pdf(&content) => Ok(Fingerprint::of(&content)),
             Ok(_) => Err(Problem::NotPdf),
             Err(error) => Err(Problem::Unreadable(error.to_string())),
         };
+        let header = match content {
+            Ok(_) => pdf
+                .first_page_of_music(&source)
+                .map(|page| myguitar_score_header::read(&page))
+                .unwrap_or_default(),
+            Err(_) => Header::default(),
+        };
         Candidate {
             source,
             folders,
             content,
+            header,
         }
     }
 
@@ -702,6 +715,28 @@ impl<F: Files> Library<F> {
             Ok(())
         } else {
             Err(unknown(&shown))
+        }
+    }
+
+    /// Accepts or refuses the Tag suggestion `tag` for item `index`.
+    pub fn accept_suggestion(&mut self, index: usize, tag: &str, accepted: bool) -> Result<()> {
+        let unknown = || LibraryError::UnknownTag(tag.to_owned());
+        let plan = self.plan_mut()?;
+        let name = TagName::new(tag).map_err(|_| unknown())?;
+        match plan.accept(index, &name, accepted) {
+            true => Ok(()),
+            false => Err(unknown()),
+        }
+    }
+
+    /// Accepts the Tag suggestion `tag` for every item that has it.
+    pub fn accept_suggestion_for_all(&mut self, tag: &str) -> Result<()> {
+        let unknown = || LibraryError::UnknownTag(tag.to_owned());
+        let plan = self.plan_mut()?;
+        let name = TagName::new(tag).map_err(|_| unknown())?;
+        match plan.accept_for_all(&name) {
+            true => Ok(()),
+            false => Err(unknown()),
         }
     }
 
@@ -863,7 +898,10 @@ fn summary(plan: &Plan, imported: usize, changed: usize) -> String {
 mod tests {
     use super::super::testing::MemoryFiles;
     use super::*;
+    use crate::viewer::testing::FakePdf;
     use crate::viewer::{LeftPages, PageCount, PagesShown, Scrolling, Zoom};
+    use myguitar_score_header::PageChars;
+    use myguitar_score_header::testing::write;
 
     const PDF: &[u8] = b"%PDF-1.7 layla";
     const NOW: u64 = 1_750_000_000;
@@ -893,7 +931,7 @@ mod tests {
         let mut library = Library::open(disk);
         for (path, _, tags) in files {
             library
-                .prepare_import(&paths(&[path]), &mut |_| {})
+                .prepare_import(&paths(&[path]), &FakePdf::default(), &mut |_| {})
                 .unwrap();
             let tags: Vec<String> = tags.iter().map(|t| t.to_string()).collect();
             library.set_import_tags(&tags).unwrap();
@@ -974,7 +1012,7 @@ mod tests {
         let mut library = reopened(library);
         library.files.add("C:/In/New.pdf", &pdf("new"));
         library
-            .prepare_import(&paths(&["C:/In/New.pdf"]), &mut |_| {})
+            .prepare_import(&paths(&["C:/In/New.pdf"]), &FakePdf::default(), &mut |_| {})
             .unwrap();
         library.confirm_import(NOW, &mut |_| {}).unwrap();
         assert_eq!(id_of(&library, "New"), ScoreId(4));
@@ -992,7 +1030,9 @@ mod tests {
             };
             let mut library = Library::open(files);
             assert!(library.broken().unwrap().contains(reason), "{text}");
-            let error = library.prepare_import(&[], &mut |_| {}).unwrap_err();
+            let error = library
+                .prepare_import(&[], &FakePdf::default(), &mut |_| {})
+                .unwrap_err();
             assert!(matches!(error, LibraryError::ReadOnly(_)));
             let error = library.add_tags_selected(&["Jazz".into()]).unwrap_err();
             assert!(matches!(error, LibraryError::ReadOnly(_)));
@@ -1560,6 +1600,7 @@ mod tests {
         library
             .prepare_import(
                 &paths(&["C:/Scores", "C:/Single/Tears.pdf", "C:/Single/readme.md"]),
+                &FakePdf::default(),
                 &mut |_| {},
             )
             .unwrap();
@@ -1596,7 +1637,7 @@ mod tests {
         files.locked.insert(PathBuf::from("C:/In/a.pdf"));
         let mut library = Library::open(files);
         library
-            .prepare_import(&paths(&["C:/In/a.pdf"]), &mut |_| {})
+            .prepare_import(&paths(&["C:/In/a.pdf"]), &FakePdf::default(), &mut |_| {})
             .unwrap();
         let status = &library.plan().unwrap().items()[0].status;
         assert_eq!(
@@ -1611,7 +1652,7 @@ mod tests {
         library.files.add("C:/Other/Layla again.pdf", &pdf("layla"));
         library.files.add("C:/Other/New.pdf", &pdf("new"));
         library
-            .prepare_import(&paths(&["C:/Other"]), &mut |_| {})
+            .prepare_import(&paths(&["C:/Other"]), &FakePdf::default(), &mut |_| {})
             .unwrap();
         library.confirm_import(NOW, &mut |_| {}).unwrap();
         assert_eq!(
@@ -1628,7 +1669,7 @@ mod tests {
         library.files.add("C:/New/Bules/a.pdf", &pdf("a"));
         library.files.add("C:/New/Bules/b.pdf", &pdf("b"));
         library
-            .prepare_import(&paths(&["C:/New"]), &mut |_| {})
+            .prepare_import(&paths(&["C:/New"]), &FakePdf::default(), &mut |_| {})
             .unwrap();
         library.toggle_import(1).unwrap();
         library.set_import_tags(&["Live".into()]).unwrap();
@@ -1670,7 +1711,9 @@ mod tests {
             library.confirm_import(NOW, &mut |_| {}),
             Err(LibraryError::NoImport)
         );
-        library.prepare_import(&[], &mut |_| {}).unwrap();
+        library
+            .prepare_import(&[], &FakePdf::default(), &mut |_| {})
+            .unwrap();
         library.cancel_import();
         assert_eq!(library.plan(), None);
     }
@@ -1682,7 +1725,7 @@ mod tests {
         library.files.add("C:/In/b.pdf", &pdf("b"));
         library.files.add("C:/In/c.pdf", &pdf("c"));
         library
-            .prepare_import(&paths(&["C:/In"]), &mut |_| {})
+            .prepare_import(&paths(&["C:/In"]), &FakePdf::default(), &mut |_| {})
             .unwrap();
         library.files.add("C:/In/a.pdf", &pdf("edited"));
         library.files.disk.remove(Path::new("C:/In/b.pdf"));
@@ -1699,7 +1742,7 @@ mod tests {
         let mut library = Library::open(MemoryFiles::default());
         library.files.add("C:/In/a.pdf", &pdf("a"));
         library
-            .prepare_import(&paths(&["C:/In/a.pdf"]), &mut |_| {})
+            .prepare_import(&paths(&["C:/In/a.pdf"]), &FakePdf::default(), &mut |_| {})
             .unwrap();
         library.files.full = true;
         assert_eq!(
@@ -1721,7 +1764,11 @@ mod tests {
         let mut library = Library::open(files);
         let mut seen = Vec::new();
         library
-            .prepare_import(&paths(&["C:/In", "C:/Single/c.pdf"]), &mut |p| seen.push(p))
+            .prepare_import(
+                &paths(&["C:/In", "C:/Single/c.pdf"]),
+                &FakePdf::default(),
+                &mut |p| seen.push(p),
+            )
             .unwrap();
         use Progress::{Reviewing, Searching};
         assert_eq!(
@@ -1744,7 +1791,9 @@ mod tests {
         library.files.add("C:/In/a.pdf", &pdf("a"));
         let mut seen = Vec::new();
         library
-            .prepare_import(&paths(&["C:/In/a.pdf"]), &mut |p| seen.push(p))
+            .prepare_import(&paths(&["C:/In/a.pdf"]), &FakePdf::default(), &mut |p| {
+                seen.push(p)
+            })
             .unwrap();
         assert_eq!(
             seen,
@@ -1762,7 +1811,7 @@ mod tests {
         library.files.add("C:/In/b.pdf", &pdf("b"));
         library.files.add("C:/In/c.pdf", &pdf("c"));
         library
-            .prepare_import(&paths(&["C:/In"]), &mut |_| {})
+            .prepare_import(&paths(&["C:/In"]), &FakePdf::default(), &mut |_| {})
             .unwrap();
         library.toggle_import(1).unwrap();
         library.files.disk.remove(Path::new("C:/In/c.pdf"));
@@ -1818,7 +1867,7 @@ mod tests {
         files.0.add("C:/In/a.pdf", &pdf("a"));
         let mut library = Library::open(files);
         library
-            .prepare_import(&paths(&["C:/In/a.pdf"]), &mut |_| {})
+            .prepare_import(&paths(&["C:/In/a.pdf"]), &FakePdf::default(), &mut |_| {})
             .unwrap();
         assert_eq!(
             library.confirm_import(NOW, &mut |_| {}),
@@ -1956,6 +2005,95 @@ mod tests {
         assert_eq!(
             why(&LibraryError::Save("disk full".into())),
             "The library could not be saved: disk full"
+        );
+    }
+
+    /// An A4 page whose Score header prints a title and `line` under it.
+    fn header_page(line: &str) -> PageChars {
+        let mut chars = write("Lanterns of Avel", 150.0, 760.0, 24.0, "Serif");
+        chars.extend(write(line, 50.0, 720.0, 10.0, "Serif"));
+        PageChars {
+            width: 595.0,
+            height: 842.0,
+            chars,
+        }
+    }
+
+    #[test]
+    fn an_import_suggests_the_tags_read_from_each_score_header() {
+        let mut files = MemoryFiles::default();
+        let reader = FakePdf::default();
+        for (file, content) in [
+            ("C:/In/a.pdf", "a"),
+            ("C:/In/b.pdf", "b"),
+            ("C:/In/c.pdf", "c"),
+        ] {
+            files.add(file, &pdf(content));
+            reader.set_pages(file, 1);
+        }
+        reader.set_first_page("C:/In/a.pdf", header_page("Drop D"));
+        // b.pdf has no text; the reader cannot read c.pdf.
+        reader.set_unreadable("C:/In/c.pdf", "damaged");
+        files.add("C:/In/d.pdf", &pdf("d"));
+        reader.set_first_page("C:/In/d.pdf", header_page("Capo 2"));
+        reader.set_pages("C:/In/d.pdf", 1);
+        let mut library = Library::open(files);
+        library
+            .prepare_import(&paths(&["C:/In"]), &reader, &mut |_| {})
+            .unwrap();
+        let suggested = |library: &Library<MemoryFiles>| -> Vec<Vec<(String, bool)>> {
+            let plan = library.plan().unwrap();
+            plan.items()
+                .iter()
+                .map(|item| {
+                    item.suggestions
+                        .iter()
+                        .map(|s| (s.tag.to_string(), s.accepted))
+                        .collect()
+                })
+                .collect()
+        };
+        let none = Vec::<(String, bool)>::new;
+        assert_eq!(
+            suggested(&library),
+            [
+                vec![("Drop D".into(), false)],
+                none(),
+                none(),
+                vec![("Capo 2".into(), false)]
+            ]
+        );
+        let unknown = |name: &str| Err(LibraryError::UnknownTag(name.to_owned()));
+        assert_eq!(
+            library.accept_suggestion(1, "Drop D", true),
+            unknown("Drop D")
+        );
+        assert_eq!(library.accept_suggestion(0, "", true), unknown(""));
+        assert_eq!(library.accept_suggestion_for_all("Blues"), unknown("Blues"));
+        assert_eq!(library.accept_suggestion_for_all(""), unknown(""));
+        library.accept_suggestion(3, "capo 2", true).unwrap();
+        library.accept_suggestion_for_all("drop d").unwrap();
+        library.accept_suggestion(3, "Capo 2", false).unwrap();
+        assert_eq!(
+            suggested(&library),
+            [
+                vec![("Drop D".into(), true)],
+                none(),
+                none(),
+                vec![("Capo 2".into(), false)]
+            ]
+        );
+        library.confirm_import(NOW, &mut |_| {}).unwrap();
+        let tags: Vec<Vec<&str>> = library.scores().iter().map(|s| names(&s.tags)).collect();
+        assert_eq!(tags, [vec!["Drop D"], vec![], vec![], vec![]]);
+        library.cancel_import();
+        assert_eq!(
+            library.accept_suggestion(0, "Drop D", true),
+            Err(LibraryError::NoImport)
+        );
+        assert_eq!(
+            library.accept_suggestion_for_all("Drop D"),
+            Err(LibraryError::NoImport)
         );
     }
 }

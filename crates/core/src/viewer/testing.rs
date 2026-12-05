@@ -17,6 +17,7 @@ use super::{Image, Link, Page, PageSize, PageSizes, Pdf, PdfError, Region, Size}
 pub struct FakePdf {
     files: Mutex<HashMap<PathBuf, Result<PageSizes, PdfError>>>,
     links: Mutex<HashMap<PathBuf, Vec<Link>>>,
+    first_pages: Mutex<HashMap<PathBuf, PageChars>>,
 }
 
 impl FakePdf {
@@ -41,6 +42,12 @@ impl FakePdf {
     /// Gives `file` these Links; a PDF has none until then.
     pub fn set_links(&self, file: impl Into<PathBuf>, links: Vec<Link>) {
         self.links.lock().unwrap().insert(file.into(), links);
+    }
+
+    /// Gives `file` this first page of music; until then it is page 1,
+    /// without text.
+    pub fn set_first_page(&self, file: impl Into<PathBuf>, page: PageChars) {
+        self.first_pages.lock().unwrap().insert(file.into(), page);
     }
 
     /// Makes `file` unreadable, for `reason`.
@@ -88,9 +95,12 @@ impl Pdf for FakePdf {
         self.render(file, page, region.size())
     }
 
-    /// Page 1, without text.
+    /// The page given, else page 1 without text.
     fn first_page_of_music(&self, file: &Path) -> Result<PageChars, PdfError> {
         let first = self.page_sizes(file)?.all()[0];
+        if let Some(page) = self.first_pages.lock().unwrap().get(file) {
+            return Ok(page.clone());
+        }
         Ok(PageChars {
             width: first.width(),
             height: first.height(),

@@ -12,6 +12,7 @@ mod name;
 mod order;
 mod score;
 mod selection;
+mod suggestion;
 mod tool;
 
 #[cfg(any(test, feature = "test-support"))]
@@ -20,8 +21,10 @@ pub mod testing;
 pub use files::{Files, Walk};
 pub use filter::{Filter, Match, TagCount};
 pub use import::{Candidate, Item, Plan, Problem, Progress, Proposal, Status};
+pub use myguitar_score_header::Category;
 pub use name::{InvalidName, TagName, Title, fold};
 pub use order::Order;
 pub use score::{Fingerprint, Score, ScoreId, is_pdf};
 pub use selection::{SelectMode, Selection};
+pub use suggestion::Suggestion;
 pub use tool::{Library, LibraryError, Merge};
