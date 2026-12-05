@@ -414,7 +414,7 @@
     moved = { left: area.scrollLeft, top: area.scrollTop };
   }
 
-  /** Keeps a page that arrived, and shows the wanted sheet once all its
+  /** Keeps a page that arrived, and refines the sheet shown once all its
    * pages are there. */
   function arrived(shot: Shot) {
     arrivedSrc.set(keyOf(shot.page), shot.src);
@@ -422,17 +422,26 @@
       refine();
       return;
     }
-    const all = wanted.every(
-      ({ page, src }) => arrivedSrc.get(keyOf(page)) === src,
-    );
-    if (!all || !score || !wantedLayout) return;
-    const first = wantedLayout.sheets[0].first;
-    if (shown?.id === score.id && shown.first === first) {
+    // A new sheet is shown by the effect below; the one shown is refined.
+    const first = wantedLayout?.sheets[0].first;
+    if (allArrived() && shown?.id === score?.id && shown?.first === first) {
       void refineLater();
-      return;
     }
-    show(first);
   }
+
+  /** Whether every page wanted is there, at the size wanted. */
+  function allArrived(): boolean {
+    return wanted.every(({ page, src }) => arrivedSrc.get(keyOf(page)) === src);
+  }
+
+  // Page by page, shows the wanted sheet once all its pages are there:
+  // they may be there already, rendered at the same size continuously.
+  $effect(() => {
+    if (continuous || !score || !wantedLayout || !allArrived()) return;
+    const first = wantedLayout.sheets[0].first;
+    if (shown?.id === score.id && shown.first === first) return;
+    untrack(() => show(first));
+  });
 
   /** Shows the sheet of `first`, from its top, or at the place the backend
    * gives, if any: where the History left it, or where a Link leads. */

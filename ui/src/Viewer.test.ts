@@ -1018,6 +1018,38 @@ test("back to Page by page, the page shows afresh at its place", async () => {
   expect([region.scrollLeft, region.scrollTop]).toEqual([200, 300]);
 });
 
+test("Page by page, then Vertical, then Page by page again, the page shows at once", async () => {
+  const { container, show } = setup(openScoreView({ page: 1 }));
+  layOut(400, 600);
+  resize(400, 600);
+  await arrive(container);
+  await show(openScoreView({ scrolling: "vertical", page: 1 }));
+  await arrive(container);
+  await show(openScoreView({ page: 1 }));
+  // Rendered at the same size Vertical: nothing to fetch again.
+  expect(asked(container)).toEqual([]);
+  expect(
+    screen.getByRole("img", { name: "Layla, page 1 of 7" }),
+  ).toBeInTheDocument();
+});
+
+test("back to Two pages, a Spread already rendered at its size shows at once", async () => {
+  const pagesShown = { count: "two", left: "odd" } as const;
+  const { container, show } = setup(
+    openScoreView({ scrolling: "vertical", page: 1, pagesShown }),
+  );
+  layOut(800, 600);
+  resize(800, 600);
+  while (loading(container)) await arrive(container);
+  await show(openScoreView({ page: 1, pagesShown }));
+  expect(asked(container)).toEqual([]);
+  for (const page of [1, 2]) {
+    expect(
+      screen.getByRole("img", { name: `Layla, page ${page} of 7` }),
+    ).toBeInTheDocument();
+  }
+});
+
 /** A Link of `page`, at the second quarter of its width and an eighth of
  * its height from its middle, to the point (`x`, `y`) of page `to`. */
 function link(page: number, to: number, x: number | null, y: number | null) {
