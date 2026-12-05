@@ -30,7 +30,7 @@
 - Run: `npm run tauri dev` (Vite dev server with hot reload, then the app). To drive it and check a change: the `run-app` skill, which backs up and restores the user's data.
 - Release build (MSI): `npm run tauri build`
 - Test: `cargo test --workspace` and `npm test`
-- All checks (format, clippy, types, tests, coverage >= 95% for Rust and for the UI): `powershell -File scripts/check.ps1`. Run it before every commit.
+- All checks (format, clippy, types, tests, coverage >= 95% for Rust and for the UI, release build): `powershell -File scripts/check.ps1`. Run it before every commit.
 
 ## Quality
 

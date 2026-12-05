@@ -1,5 +1,5 @@
 # Runs every check, Rust then UI: formatting, lints and types, tests and
-# coverage (95% of lines minimum on each side).
+# coverage (95% of lines minimum on each side), then the release build (MSI).
 # Usage: powershell -File scripts/check.ps1   (after `npm install` once)
 
 $ErrorActionPreference = "Stop"
@@ -18,7 +18,8 @@ $steps = @(
     @("cargo", "llvm-cov", "--workspace", "--ignore-filename-regex", $excluded, "--fail-under-lines", "95"),
     @("npm", "run", "format:check"),
     @("npm", "run", "check"),
-    @("npm", "run", "coverage")
+    @("npm", "run", "coverage"),
+    @("npm", "run", "tauri", "build")
 )
 
 foreach ($step in $steps) {
