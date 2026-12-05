@@ -332,3 +332,28 @@ test("F11 puts the window in full screen or out of it", async () => {
   await fireEvent.keyDown(window, { key: "F11", ctrlKey: true });
   expect(fake.platform.toggleFullscreen).toHaveBeenCalledOnce();
 });
+
+test("Escape leaves full screen, unless something else takes it", async () => {
+  const fake = fakePlatform();
+  render(App, { send: fakeBackend(view()).send, platform: fake.platform });
+  await screen.findByRole("main");
+  await fireEvent.keyDown(window, { key: "Escape" });
+  expect(fake.platform.leaveFullscreen).toHaveBeenCalledOnce();
+
+  const taken = new KeyboardEvent("keydown", {
+    key: "Escape",
+    cancelable: true,
+  });
+  taken.preventDefault();
+  window.dispatchEvent(taken);
+  const field = document.createElement("input");
+  document.body.append(field);
+  await fireEvent.keyDown(field, { key: "Escape" });
+  field.remove();
+  const dialog = document.createElement("div");
+  dialog.setAttribute("aria-modal", "true");
+  document.body.append(dialog);
+  await fireEvent.keyDown(window, { key: "Escape" });
+  dialog.remove();
+  expect(fake.platform.leaveFullscreen).toHaveBeenCalledOnce();
+});

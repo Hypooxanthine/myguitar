@@ -21,6 +21,8 @@ export interface Platform {
   onDrag(handler: (drag: Drag) => void): Promise<() => void>;
   /** Puts the window in full screen, or out of it. */
   toggleFullscreen(): Promise<void>;
+  /** Takes the window out of full screen, if it is in. */
+  leaveFullscreen(): Promise<void>;
 }
 
 function list(picked: string | string[] | null): string[] {
@@ -49,5 +51,8 @@ export const platform: Platform = {
   async toggleFullscreen() {
     const window = getCurrentWindow();
     await window.setFullscreen(!(await window.isFullscreen()));
+  },
+  async leaveFullscreen() {
+    await getCurrentWindow().setFullscreen(false);
   },
 };

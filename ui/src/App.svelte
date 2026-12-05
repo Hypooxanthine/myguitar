@@ -9,6 +9,7 @@
   import {
     type WalkCommand,
     fullscreenShortcut,
+    ownsKey,
     walkButton,
     walkShortcut,
   } from "./shortcuts";
@@ -58,18 +59,32 @@
 
   act({ type: "refresh" });
 
+  /** Whether a dialog or a menu holds the window. */
+  const held = () =>
+    document.querySelector('[aria-modal="true"], [role="menu"]') !== null;
+
   /** Walks the History, unless a dialog, a menu or a long action holds
    * the window. The WebView never walks its own history. */
   function walk(command: WalkCommand, event: Event) {
     event.preventDefault();
-    const held = document.querySelector('[aria-modal="true"], [role="menu"]');
-    if (view?.tool && !busy && !held) act(command);
+    if (view?.tool && !busy && !held()) act(command);
+  }
+
+  /** Whether Escape is left to leave full screen: not taken by a dialog,
+   * a menu, a text field or the Library's selection. */
+  function escapes(event: KeyboardEvent): boolean {
+    if (event.key !== "Escape" || event.defaultPrevented) return false;
+    return !held() && !ownsKey(event.target, event.key);
   }
 
   function onkeydown(event: KeyboardEvent) {
     if (fullscreenShortcut(event)) {
       event.preventDefault();
       platform.toggleFullscreen();
+      return;
+    }
+    if (escapes(event)) {
+      platform.leaveFullscreen();
       return;
     }
     const command = walkShortcut(event);

@@ -117,6 +117,7 @@ export function fakePlatform() {
       };
     }),
     toggleFullscreen: vi.fn(async () => {}),
+    leaveFullscreen: vi.fn(async () => {}),
   };
   return Object.assign(fake, { platform });
 }
