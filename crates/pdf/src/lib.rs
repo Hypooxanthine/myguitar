@@ -33,8 +33,33 @@ impl PdfiumReader {
     }
 }
 
+/// Why PDFium cannot read a PDF, in words the user can act on: the error's
+/// own text is a Rust debug dump.
 fn unreadable(error: PdfiumError) -> PdfError {
-    PdfError::Unreadable(error.to_string())
+    use std::io::ErrorKind;
+
+    use pdfium_render::prelude::PdfiumInternalError as Internal;
+
+    let reason = match &error {
+        PdfiumError::IoError(io) if io.kind() == ErrorKind::NotFound => "its file is missing",
+        PdfiumError::IoError(_) | PdfiumError::PdfiumLibraryInternalError(Internal::FileError) => {
+            "its file cannot be read"
+        }
+        PdfiumError::PdfiumLibraryInternalError(Internal::FormatError) => {
+            "it is not a valid PDF, or it is damaged"
+        }
+        PdfiumError::PdfiumLibraryInternalError(Internal::PasswordError) => {
+            "it is protected by a password"
+        }
+        PdfiumError::PdfiumLibraryInternalError(Internal::SecurityError) => {
+            "its security settings forbid reading it"
+        }
+        PdfiumError::PdfiumLibraryInternalError(Internal::PageError) => {
+            "one of its pages is damaged"
+        }
+        _ => return PdfError::Unreadable(format!("PDFium cannot read it ({error:?})")),
+    };
+    PdfError::Unreadable(reason.to_owned())
 }
 
 /// A page of `document`, if it has it.
@@ -193,6 +218,47 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn says_why_a_pdf_is_unreadable_in_words() {
+        use std::io::{Error, ErrorKind};
+
+        use pdfium_render::prelude::PdfiumInternalError as Internal;
+
+        let reason = |error| match unreadable(error) {
+            PdfError::Unreadable(reason) => reason,
+            other => panic!("{other:?}"),
+        };
+        let internal = |error| reason(PdfiumError::PdfiumLibraryInternalError(error));
+        assert_eq!(
+            reason(PdfiumError::IoError(Error::from(ErrorKind::NotFound))),
+            "its file is missing"
+        );
+        assert_eq!(
+            reason(PdfiumError::IoError(Error::from(
+                ErrorKind::PermissionDenied
+            ))),
+            "its file cannot be read"
+        );
+        assert_eq!(internal(Internal::FileError), "its file cannot be read");
+        assert_eq!(
+            internal(Internal::FormatError),
+            "it is not a valid PDF, or it is damaged"
+        );
+        assert_eq!(
+            internal(Internal::PasswordError),
+            "it is protected by a password"
+        );
+        assert_eq!(
+            internal(Internal::SecurityError),
+            "its security settings forbid reading it"
+        );
+        assert_eq!(internal(Internal::PageError), "one of its pages is damaged");
+        assert_eq!(
+            internal(Internal::Unknown),
+            "PDFium cannot read it (PdfiumLibraryInternalError(Unknown))"
+        );
+    }
+
     /// The DLL fetched by `scripts/fetch-pdfium.ps1`.
     fn dll() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../pdfium/pdfium.dll")
@@ -348,6 +414,15 @@ mod tests {
         let folder = sample(&reader, "unreadable", 1).with_file_name("");
         let text = folder.join("text.pdf");
         std::fs::write(&text, "not a PDF").unwrap();
+        let reason = |text: &str| Err(PdfError::Unreadable(text.to_owned()));
+        assert_eq!(
+            reader.page_sizes(&text),
+            reason("it is not a valid PDF, or it is damaged")
+        );
+        assert_eq!(
+            reader.page_sizes(&folder.join("gone.pdf")),
+            reason("its file is missing")
+        );
         for file in [text, folder.join("gone.pdf")] {
             let error = reader.page_sizes(&file).unwrap_err();
             assert!(
