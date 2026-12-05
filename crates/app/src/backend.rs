@@ -963,6 +963,12 @@ pub(crate) mod tests {
             })
         );
         assert_eq!(
+            action(json!({ "type": "setRelevance", "relevance": "many" })),
+            Action::Library(LibraryAction::SetRelevance {
+                relevance: myguitar_core::library::Relevance::Many
+            })
+        );
+        assert_eq!(
             action(json!({ "type": "useImportTitles" })),
             Action::Library(LibraryAction::UseImportTitles)
         );

@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use myguitar_core::library::{
-    Category, Files, Library, LibraryError, Match, Order, Problem, Progress, ScoreId, SelectMode,
-    Status, Suggestion, TagName,
+    Category, Files, Library, LibraryError, Match, Order, Problem, Progress, Relevance, ScoreId,
+    SelectMode, Status, Suggestion, TagName,
 };
 use myguitar_core::viewer::Pdf;
 use serde::{Deserialize, Serialize};
@@ -109,6 +109,10 @@ pub enum LibraryAction {
     },
     /// Imports every item under the title printed in its header, if any.
     UseImportTitles,
+    /// Shows the Tag suggestions of this relevance level.
+    SetRelevance {
+        relevance: Relevance,
+    },
     ConfirmImport,
     CancelImport,
     DismissNotice,
@@ -182,6 +186,7 @@ pub fn apply<F: Files>(
         A::AcceptSuggestionForAll { tag } => library.accept_suggestion_for_all(&tag)?,
         A::UseImportTitle { index, used } => library.use_import_title(index, used)?,
         A::UseImportTitles => library.use_import_titles()?,
+        A::SetRelevance { relevance } => library.set_import_relevance(relevance)?,
         A::ConfirmImport => library.confirm_import(unix_now(), progress)?,
         A::CancelImport => library.cancel_import(),
         A::DismissNotice => library.dismiss_notice(),
@@ -255,6 +260,10 @@ pub struct ImportView {
     pub proposals: Vec<ProposalView>,
     /// Each tag suggested, in the order to show them.
     pub suggested: Vec<SuggestedTagView>,
+    /// Which Tag suggestions are shown.
+    pub relevance: Relevance,
+    /// Whether some item has Tag suggestions, shown or not.
+    pub has_suggestions: bool,
     /// How many items have a Title suggestion, and how many use it.
     pub suggested_titles: usize,
     pub titles_used: usize,
@@ -394,7 +403,7 @@ pub fn view<F: Files>(library: &Library<F>, location: &str) -> LibraryView {
                     title_used: item.title_used,
                     source: item.source.display().to_string(),
                     tags: names(&plan.final_tags(item)),
-                    suggestions: item.suggestions.iter().map(suggestion).collect(),
+                    suggestions: plan.suggestions(item).map(suggestion).collect(),
                     selected: item.selected,
                     selectable: item.can_be_selected(),
                     note: note(&item.status),
@@ -420,6 +429,8 @@ pub fn view<F: Files>(library: &Library<F>, location: &str) -> LibraryView {
                     accepted: s.accepted,
                 })
                 .collect(),
+            relevance: plan.relevance(),
+            has_suggestions: plan.has_suggestions(),
             suggested_titles: plan
                 .items()
                 .iter()
@@ -730,6 +741,7 @@ pub(crate) mod tests {
             ]
         );
         assert_eq!((import.suggested_titles, import.titles_used), (2, 0));
+
         act_reading(&mut library, &reader, json!({ "type": "useImportTitles" })).unwrap();
         act_reading(
             &mut library,
@@ -759,6 +771,47 @@ pub(crate) mod tests {
                 suggested("Capo 2", "capo", 1)
             ]
         );
+    }
+
+    #[test]
+    fn the_relevance_level_chooses_the_tag_suggestions_shown() {
+        let mut library = sample();
+        let reader = FakePdf::default();
+        let mut chars = write("Lanterns of Avel", 150.0, 760.0, 24.0, "Serif");
+        chars.extend(write("Drop D", 50.0, 720.0, 10.0, "Serif"));
+        // A name found by its place only: less sure than a tuning.
+        chars.extend(write("Corin Ashby", 450.0, 720.0, 10.0, "Serif"));
+        library.files_mut().add("C:/New/a.pdf", b"%PDF-1.7 a");
+        reader.set_pages("C:/New/a.pdf", 1);
+        let page = PageChars {
+            width: 595.0,
+            height: 842.0,
+            chars,
+        };
+        reader.set_first_page("C:/New/a.pdf", page);
+        let mut act = |value| act_reading(&mut library, &reader, value).unwrap();
+        act(json!({ "type": "prepareImport", "paths": ["C:/New"] }));
+        let shown = |library: &Library<MemoryFiles>| {
+            let import = view(library, "").import.unwrap();
+            let tags: Vec<String> = import.items[0]
+                .suggestions
+                .iter()
+                .map(|s| s.tag.clone())
+                .collect();
+            assert!(import.has_suggestions);
+            (import.relevance, tags, import.suggested.len())
+        };
+        assert_eq!(
+            shown(&library),
+            (
+                Relevance::Balanced,
+                vec!["Corin Ashby".into(), "Drop D".into()],
+                2
+            )
+        );
+        let mut act = |value| act_reading(&mut library, &reader, value).unwrap();
+        act(json!({ "type": "setRelevance", "relevance": "few" }));
+        assert_eq!(shown(&library), (Relevance::Few, vec!["Drop D".into()], 1));
     }
 
     #[test]

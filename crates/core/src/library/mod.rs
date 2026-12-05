@@ -20,7 +20,9 @@ pub mod testing;
 
 pub use files::{Files, Walk};
 pub use filter::{Filter, Match, TagCount};
-pub use import::{Candidate, Item, Plan, Problem, Progress, Proposal, Status, SuggestedTag};
+pub use import::{
+    Candidate, Item, Plan, Problem, Progress, Proposal, Relevance, Status, SuggestedTag,
+};
 pub use myguitar_score_header::Category;
 pub use name::{InvalidName, TagName, Title, fold};
 pub use order::Order;

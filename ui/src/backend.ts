@@ -67,6 +67,7 @@ export type LibraryAction =
   | { type: "acceptSuggestionForAll"; tag: string }
   | { type: "useImportTitle"; index: number; used: boolean }
   | { type: "useImportTitles" }
+  | { type: "setRelevance"; relevance: Relevance }
   | { type: "confirmImport" }
   | { type: "cancelImport" }
   | { type: "dismissNotice" };
@@ -139,6 +140,9 @@ export interface SuggestionView {
   accepted: boolean;
 }
 
+/** How many Tag suggestions an import shows: those sure enough. */
+export type Relevance = "few" | "balanced" | "many";
+
 /** A tag suggested for some items of an import. */
 export interface SuggestedTagView {
   tag: string;
@@ -160,6 +164,9 @@ export interface ImportView {
   extra: string[];
   proposals: ProposalView[];
   suggested: SuggestedTagView[];
+  relevance: Relevance;
+  /** Whether some item has Tag suggestions, shown or not. */
+  hasSuggestions: boolean;
   /** How many items have a Title suggestion, and how many use it. */
   suggestedTitles: number;
   titlesUsed: number;

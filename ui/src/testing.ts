@@ -98,6 +98,8 @@ export function importView(changes: Partial<ImportView> = {}): ImportView {
     extra: [],
     proposals: [],
     suggested: [],
+    relevance: "balanced",
+    hasSuggestions: false,
     suggestedTitles: 0,
     titlesUsed: 0,
     selected: 1,

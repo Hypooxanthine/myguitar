@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use myguitar_score_header::{Category, Header};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::name::{TagName, Title};
 use super::score::{Fingerprint, Score};
@@ -125,6 +125,38 @@ struct NewTag {
     uses: usize,
 }
 
+/// How many Tag suggestions an import shows: those its reader is sure
+/// enough of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Relevance {
+    /// Markers ("Arranged by", "From"), tunings, capo.
+    Few,
+    /// Also names found by their place in the layout.
+    #[default]
+    Balanced,
+    /// Also names found loose, and existing tags printed in the title.
+    Many,
+}
+
+impl Relevance {
+    /// The least confidence of a suggestion shown. Values from the R&D
+    /// (ADR 0008), to revisit once used on real imports.
+    fn threshold(self) -> f32 {
+        match self {
+            Relevance::Few => 0.8,
+            Relevance::Balanced => 0.5,
+            Relevance::Many => 0.3,
+        }
+    }
+
+    /// Whether `suggestion` is shown at this level: sure enough, or
+    /// accepted, which the user chose.
+    fn shows(self, suggestion: &Suggestion) -> bool {
+        suggestion.accepted || suggestion.confidence >= self.threshold()
+    }
+}
+
 /// A tag suggested for some items of an import, to accept for all of them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SuggestedTag {
@@ -145,6 +177,7 @@ pub struct Plan {
     /// The tags of the library when the import was prepared.
     existing: Vec<TagName>,
     proposals: Vec<Proposal>,
+    relevance: Relevance,
     /// Folders or files found but that could not be listed.
     pub unreadable: usize,
 }
@@ -222,6 +255,7 @@ impl Plan {
             extra: Vec::new(),
             existing,
             proposals: Vec::new(),
+            relevance: Relevance::default(),
             unreadable,
         };
         plan.suggest();
@@ -270,6 +304,27 @@ impl Plan {
         self.propose();
     }
 
+    pub fn relevance(&self) -> Relevance {
+        self.relevance
+    }
+
+    /// Shows the suggestions of this level: nothing is read again.
+    pub fn set_relevance(&mut self, relevance: Relevance) {
+        self.relevance = relevance;
+    }
+
+    /// Whether some item has Tag suggestions, shown or not.
+    pub fn has_suggestions(&self) -> bool {
+        self.items.iter().any(|item| !item.suggestions.is_empty())
+    }
+
+    /// The suggestions of `item` shown at the relevance level: those sure
+    /// enough, and those accepted, which the user chose.
+    pub fn suggestions<'a>(&self, item: &'a Item) -> impl Iterator<Item = &'a Suggestion> {
+        let relevance = self.relevance;
+        item.suggestions.iter().filter(move |s| relevance.shows(s))
+    }
+
     /// Imports item `index` under its suggested title, or under the one
     /// from its file name. False if it has no suggested title.
     pub fn use_title(&mut self, index: usize, used: bool) -> bool {
@@ -299,7 +354,7 @@ impl Plan {
     /// then the most suggested first, then by name.
     pub fn suggested_tags(&self) -> Vec<SuggestedTag> {
         let mut out: Vec<SuggestedTag> = Vec::new();
-        for suggestion in self.items.iter().flat_map(|item| &item.suggestions) {
+        for suggestion in self.items.iter().flat_map(|item| self.suggestions(item)) {
             let accepted = usize::from(suggestion.accepted);
             match out.iter_mut().find(|s| s.tag.same_as(&suggestion.tag)) {
                 Some(kept) => {
@@ -324,10 +379,12 @@ impl Plan {
     /// Accepts or refuses the suggestion `tag` for item `index`. False if
     /// the item has no such suggestion.
     pub fn accept(&mut self, index: usize, tag: &TagName, accepted: bool) -> bool {
-        let suggestion = self
-            .items
-            .get_mut(index)
-            .and_then(|item| item.suggestions.iter_mut().find(|s| s.tag.same_as(tag)));
+        let relevance = self.relevance;
+        let suggestion = self.items.get_mut(index).and_then(|item| {
+            item.suggestions
+                .iter_mut()
+                .find(|s| relevance.shows(s) && s.tag.same_as(tag))
+        });
         let Some(suggestion) = suggestion else {
             return false;
         };
@@ -340,8 +397,9 @@ impl Plan {
     /// none has it.
     pub fn accept_for_all(&mut self, tag: &TagName) -> bool {
         let mut found = false;
+        let relevance = self.relevance;
         for suggestion in self.items.iter_mut().flat_map(|item| &mut item.suggestions) {
-            if suggestion.tag.same_as(tag) {
+            if relevance.shows(suggestion) && suggestion.tag.same_as(tag) {
                 suggestion.accepted = true;
                 found = true;
             }
@@ -963,6 +1021,67 @@ mod tests {
                 ("Live".into(), None, 1, 0),
             ]
         );
+    }
+
+    /// The tags shown for item `index`, as (tag, accepted).
+    fn shown(plan: &Plan, index: usize) -> Vec<(String, bool)> {
+        plan.suggestions(&plan.items()[index])
+            .map(|s| (s.tag.to_string(), s.accepted))
+            .collect()
+    }
+
+    #[test]
+    fn the_relevance_level_hides_the_suggestions_below_its_confidence() {
+        let unit = |text: &str, confidence| Unit {
+            text: text.to_owned(),
+            category: None,
+            confidence,
+        };
+        let header = Header {
+            title: None,
+            units: vec![unit("Sure", 0.8), unit("Likely", 0.5), unit("Loose", 0.3)],
+        };
+        let candidates = vec![
+            Candidate {
+                header: header.clone(),
+                ..file("C:/In/a.pdf", &[], "a")
+            },
+            Candidate {
+                header,
+                ..file("C:/In/b.pdf", &[], "b")
+            },
+        ];
+        let mut plan = Plan::new(candidates, &[], 0);
+        assert_eq!(plan.relevance(), Relevance::Balanced);
+        let names = |plan: &Plan| -> Vec<String> {
+            shown(plan, 0).into_iter().map(|(tag, _)| tag).collect()
+        };
+        assert_eq!(names(&plan), ["Sure", "Likely"]);
+        plan.set_relevance(Relevance::Many);
+        assert_eq!(names(&plan), ["Sure", "Likely", "Loose"]);
+        assert!(plan.accept(0, &tag("Loose"), true));
+        plan.set_relevance(Relevance::Few);
+        // An accepted suggestion stays, as the user chose it.
+        assert_eq!(
+            shown(&plan, 0),
+            [("Sure".into(), false), ("Loose".into(), true)]
+        );
+        assert_eq!(plan.final_tags(&plan.items()[0]), tags(&["Loose"]));
+        assert_eq!(shown(&plan, 1), [("Sure".into(), false)]);
+        // Hidden suggestions are neither counted nor accepted.
+        let counted: Vec<(String, usize)> = plan
+            .suggested_tags()
+            .into_iter()
+            .map(|s| (s.tag.to_string(), s.items))
+            .collect();
+        assert_eq!(counted, [("Sure".into(), 2), ("Loose".into(), 1)]);
+        assert!(!plan.accept(1, &tag("Likely"), true));
+        assert!(plan.accept_for_all(&tag("Loose")));
+        assert_eq!(shown(&plan, 1), [("Sure".into(), false)]);
+        assert!(plan.final_tags(&plan.items()[1]).is_empty());
+        assert!(!plan.accept_for_all(&tag("Likely")));
+        assert!(plan.has_suggestions());
+        assert!(!Plan::new(vec![file("C:/In/c.pdf", &[], "c")], &[], 0).has_suggestions());
     }
 
     /// A file whose Score header prints `title`.

@@ -881,6 +881,7 @@ test("tag suggestions are accepted per file or for all their files", async () =>
           { tag: "Drop D", category: "tuning", items: 2, accepted: 1 },
           { tag: "Live", category: null, items: 1, accepted: 1 },
         ],
+        hasSuggestions: true,
       }),
     }),
   );
@@ -1023,6 +1024,38 @@ test("once all printed titles are used, the button says so", async () => {
 test("no printed title, no button to use them", () => {
   setup(libraryView({ import: importView() }));
   expect(screen.queryByRole("button", { name: /printed titles/i })).toBeNull();
+});
+
+test("the relevance level of tag suggestions can be changed", async () => {
+  const { act, user } = setup(
+    libraryView({
+      import: importView({
+        relevance: "few",
+        hasSuggestions: true,
+        suggested: [],
+      }),
+    }),
+  );
+  const dialog = screen.getByRole("dialog", { name: "Import 2 files" });
+  const level = within(dialog).getByRole("radiogroup", { name: "Relevance" });
+  expect(
+    within(level)
+      .getAllByRole("radio")
+      .map((radio) => radio.closest("label")?.textContent?.trim()),
+  ).toEqual(["Few", "Balanced", "Many"]);
+  expect(within(level).getByRole("radio", { name: "Few" })).toBeChecked();
+  expect(dialog).toHaveTextContent("No tag suggestion at this level.");
+  await user.click(within(level).getByRole("radio", { name: "Many" }));
+  expect(act).toHaveBeenLastCalledWith({
+    type: "setRelevance",
+    relevance: "many",
+  });
+});
+
+test("without tag suggestions, no relevance level", () => {
+  setup(libraryView({ import: importView() }));
+  expect(screen.queryByRole("radiogroup", { name: "Relevance" })).toBeNull();
+  expect(screen.queryByText("Tag suggestions")).toBeNull();
 });
 
 test("an import with nothing to import says so", async () => {

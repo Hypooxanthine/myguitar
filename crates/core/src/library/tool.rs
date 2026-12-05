@@ -10,7 +10,7 @@ use thiserror::Error;
 
 use super::files::Files;
 use super::filter::{Filter, Match, TagCount};
-use super::import::{Candidate, Plan, Problem, Progress, Status};
+use super::import::{Candidate, Plan, Problem, Progress, Relevance, Status};
 use super::name::{InvalidName, TagName, Title};
 use super::order::Order;
 use super::score::{Fingerprint, Score, ScoreId, is_pdf};
@@ -690,6 +690,12 @@ impl<F: Files> Library<F> {
 
     pub fn toggle_import(&mut self, index: usize) -> Result<()> {
         self.plan_mut()?.toggle(index);
+        Ok(())
+    }
+
+    /// Shows the Tag suggestions of this relevance level.
+    pub fn set_import_relevance(&mut self, relevance: Relevance) -> Result<()> {
+        self.plan_mut()?.set_relevance(relevance);
         Ok(())
     }
 
@@ -2126,10 +2132,16 @@ mod tests {
             .unwrap();
         library.use_import_titles().unwrap();
         library.use_import_title(1, false).unwrap();
+        library.set_import_relevance(Relevance::Many).unwrap();
+        assert_eq!(library.plan().unwrap().relevance(), Relevance::Many);
         library.confirm_import(NOW, &mut |_| {}).unwrap();
         let titles: Vec<&str> = library.scores().iter().map(|s| s.title.as_str()).collect();
         assert_eq!(titles, ["Lanterns of Avel", "b"]);
         assert_eq!(library.use_import_titles(), Err(LibraryError::NoImport));
+        assert_eq!(
+            library.set_import_relevance(Relevance::Few),
+            Err(LibraryError::NoImport)
+        );
         assert_eq!(
             library.use_import_title(0, true),
             Err(LibraryError::NoImport)

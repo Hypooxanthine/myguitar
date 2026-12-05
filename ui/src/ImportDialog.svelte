@@ -1,7 +1,12 @@
 <!-- Shows what an import will do and lets the user adjust it before it
      happens. Every change goes to the backend, which recomputes the plan. -->
 <script lang="ts">
-  import type { ImportView, LibraryAction, SuggestedTagView } from "./backend";
+  import type {
+    ImportView,
+    LibraryAction,
+    Relevance,
+    SuggestedTagView,
+  } from "./backend";
   import Modal from "./Modal.svelte";
   import TagInput from "./TagInput.svelte";
 
@@ -18,6 +23,13 @@
 
   const count = (n: number, one: string, many: string) =>
     `${n} ${n === 1 ? one : many}`;
+
+  /** The relevance levels, from the fewest suggestions to the most. */
+  const levels: [Relevance, string][] = [
+    ["few", "Few"],
+    ["balanced", "Balanced"],
+    ["many", "Many"],
+  ];
 
   /** Whether every item it is suggested for accepted it. */
   const done = (suggested: SuggestedTagView) =>
@@ -123,8 +135,31 @@
     onchange={(tags) => act({ type: "setImportTags", tags })}
   />
 
-  {#if plan.suggested.length > 0}
-    <h3 id="suggested-heading">Tag suggestions</h3>
+  {#if plan.hasSuggestions}
+    <div class="suggested-head">
+      <h3 id="suggested-heading">Tag suggestions</h3>
+      <div
+        class="relevance"
+        role="radiogroup"
+        aria-labelledby="relevance-label"
+      >
+        <span id="relevance-label">Relevance</span>
+        {#each levels as [value, name] (value)}
+          <label>
+            <input
+              type="radio"
+              name="relevance"
+              checked={plan.relevance === value}
+              onchange={() => act({ type: "setRelevance", relevance: value })}
+            />
+            {name}
+          </label>
+        {/each}
+      </div>
+    </div>
+    {#if plan.suggested.length === 0}
+      <p class="hint">No tag suggestion at this level.</p>
+    {/if}
     <ul class="suggested" aria-labelledby="suggested-heading">
       {#each plan.suggested as suggested (suggested.tag)}
         <li>
@@ -265,6 +300,23 @@
   .suggested li > :last-child {
     justify-self: end;
     white-space: nowrap;
+  }
+
+  .suggested-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .relevance {
+    display: flex;
+    gap: 12px;
+    font-size: 0.85rem;
+  }
+
+  .relevance > span {
+    color: var(--muted);
   }
 
   .titles {
