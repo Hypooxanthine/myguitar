@@ -94,3 +94,13 @@ _Avoid_: fit page
 **Full width**:
 The **Zoom** where the page fills the width of the **Viewer** and scrolls vertically.
 _Avoid_: fit width
+
+**History**:
+The sequence of **Tools** shown during a session, walked with **Back** and **Forward**. For the **Viewer**, each step also holds its **Open score** and where it was on the page, so **Back** can open a previous **Score** again. Only showing another **Tool**, or opening a **Score**, adds to it; it starts afresh at each launch.
+_Avoid_: navigation stack, back stack
+
+**Back**:
+Showing again the step before the current one in the **History**, skipping any whose **Score** has left the **Library**. Opening a **Score** this way counts for its **Last opened**.
+
+**Forward**:
+Showing again the step left by **Back**. Showing another **Tool** after **Back** forgets it.

@@ -3,6 +3,7 @@
 //! Each tool is a module. Side effects (sound, storage, window) go through
 //! traits defined here and implemented by the other crates.
 
+pub mod history;
 pub mod library;
 pub mod metronome;
 pub mod viewer;
