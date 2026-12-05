@@ -9,6 +9,7 @@
     PartView,
     ScoreView,
     SelectMode,
+    TagOrder,
     TagView,
   } from "./backend";
   import ImportDialog from "./ImportDialog.svelte";
@@ -401,6 +402,21 @@
           >
             Clear
           </button>
+          <label class="order">
+            Order
+            <select
+              aria-label="Tag order"
+              value={view.tagOrder}
+              onchange={(event) =>
+                act({
+                  type: "setTagOrder",
+                  order: event.currentTarget.value as TagOrder,
+                })}
+            >
+              <option value="name">Name</option>
+              <option value="scores">Scores</option>
+            </select>
+          </label>
         </div>
         <div class="tag-list" role="group" aria-label="Tags">
           {#each view.tags as tag, index (tag.name)}

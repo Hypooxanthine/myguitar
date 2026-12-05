@@ -30,6 +30,18 @@ impl Order {
     }
 }
 
+/// How the filter sorts the tags that are not selected but count at least
+/// one shown score. The others always come by name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TagOrder {
+    /// By name, from A to Z.
+    #[default]
+    Name,
+    /// The tags carried by the most shown scores first, then by name.
+    Scores,
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::score::tests::score;

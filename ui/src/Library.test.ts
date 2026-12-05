@@ -290,6 +290,19 @@ test("the order sorts the list by title or by last opened", async () => {
   expect(order).toHaveValue("lastOpened");
 });
 
+test("the tag order sorts the tags by name or by scores", async () => {
+  const { act, user, show } = setup();
+  const order = screen.getByRole("combobox", { name: "Tag order" });
+  expect(order).toHaveValue("name");
+  await user.selectOptions(order, "Scores");
+  expect(act).toHaveBeenLastCalledWith({
+    type: "setTagOrder",
+    order: "scores",
+  });
+  show(libraryView({ tagOrder: "scores" }));
+  expect(order).toHaveValue("scores");
+});
+
 test("an opened score keeps the focus when it moves to the top", async () => {
   const { act, user, show } = setup(libraryView({ order: "lastOpened" }));
   const layla = score();

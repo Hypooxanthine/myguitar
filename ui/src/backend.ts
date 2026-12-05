@@ -4,6 +4,8 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 
 export type ToolId = "metronome" | "library" | "viewer";
 export type Order = "title" | "lastOpened";
+/** How the tags not selected but carried by shown scores are sorted. */
+export type TagOrder = "name" | "scores";
 export type Subdivision = "Off" | "Two" | "Three" | "Four";
 /** How a click changes the selection: alone, with Ctrl, Shift, or both. */
 export type SelectMode = "replace" | "toggle" | "range" | "addRange";
@@ -39,6 +41,7 @@ export type LibraryAction =
   | { type: "toggleTag"; tag: string }
   | { type: "clearTags" }
   | { type: "setOrder"; order: Order }
+  | { type: "setTagOrder"; order: TagOrder }
   | { type: "select"; id: number; mode: SelectMode }
   | { type: "selectAll" }
   | { type: "clearSelection" }
@@ -187,6 +190,8 @@ export interface LibraryView {
   broken: string | null;
   search: string;
   order: Order;
+  tagOrder: TagOrder;
+  /** Selected first, then by the tag order, then those counting 0. */
   tags: TagView[];
   total: number;
   /** The scores the filter lets through, sorted by the order. */

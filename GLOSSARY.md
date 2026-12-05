@@ -78,6 +78,10 @@ The search, over the titles and the **Tag** names, and the selected **Tags**, th
 A **Score** that matches the **Filter**.
 _Avoid_: visible score, filtered score
 
+**Tag order**:
+How the **Filter** sorts its **Tags**: by name, or by the number of **Shown scores** that carry them, most first. Either way, the selected **Tags** come first, sorted by name, and the **Tags** that no **Shown score** carries come last, sorted by name.
+_Avoid_: tag sort
+
 **Last opened**:
 The last moment a **Score** was opened from myguitar. Opening it outside myguitar does not count, nor does renaming, tagging or **Reimport**. A **Score** never opened from myguitar has none.
 _Avoid_: last used, recent

@@ -57,6 +57,7 @@ export function libraryView(changes: Partial<LibraryView> = {}): LibraryView {
     broken: null,
     search: "",
     order: "title",
+    tagOrder: "name",
     tags: [
       { name: "Blues", count: 1, selected: false },
       { name: "Clapton", count: 2, selected: false },

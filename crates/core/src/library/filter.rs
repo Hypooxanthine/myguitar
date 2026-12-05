@@ -1,12 +1,14 @@
 //! Which scores are shown: a search over titles and tag names, and a
 //! selection of tags.
 
+use std::cmp::Reverse;
 use std::ops::Range;
 
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
 use super::name::TagName;
+use super::order::TagOrder;
 use super::score::Score;
 
 /// `text` without case nor accents, and for each of its bytes, the
@@ -117,9 +119,10 @@ impl Filter {
     }
 
     /// Every tag carried by a score, with its count, in three groups: the
-    /// selected tags, then those counting at least one score, then the
-    /// others, each group sorted by name.
-    pub fn tag_counts(&self, scores: &[Score]) -> Vec<TagCount> {
+    /// selected tags, then those counting at least one score, sorted by
+    /// `order`, then the others. The first and last groups are sorted by
+    /// name.
+    pub fn tag_counts(&self, scores: &[Score], order: TagOrder) -> Vec<TagCount> {
         let mut tags: Vec<TagName> = Vec::new();
         for tag in scores.iter().flat_map(|score| &score.tags) {
             if !tags.iter().any(|known| known.same_as(tag)) {
@@ -142,11 +145,19 @@ impl Filter {
                 }
             })
             .collect();
-        // Stable: each group stays sorted by name.
-        counts.sort_by_key(|tag| match (tag.selected, tag.count) {
-            (true, _) => 0,
-            (false, 1..) => 1,
-            (false, 0) => 2,
+        // Stable: ties stay sorted by name.
+        counts.sort_by_key(|tag| {
+            let group = match (tag.selected, tag.count) {
+                (true, _) => 0,
+                (false, 1..) => 1,
+                (false, 0) => 2,
+            };
+            // Only the middle group may come by count, most first.
+            let by_count = match order {
+                TagOrder::Scores if group == 1 => tag.count,
+                _ => 0,
+            };
+            (group, Reverse(by_count))
         });
         counts
     }
@@ -311,7 +322,7 @@ mod tests {
 
     fn counts(filter: &Filter) -> Vec<(String, usize, bool)> {
         filter
-            .tag_counts(&library())
+            .tag_counts(&library(), TagOrder::Name)
             .into_iter()
             .map(|c| (c.tag.to_string(), c.count, c.selected))
             .collect()
@@ -354,6 +365,40 @@ mod tests {
                 ("Fingerstyle".into(), 1, false),
                 ("Blues".into(), 0, false),
                 ("Clapton".into(), 0, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn by_scores_most_carried_tags_come_first_among_those_not_selected() {
+        let names = |order| -> Vec<String> {
+            filter(&["Folk"])
+                .tag_counts(&library(), order)
+                .into_iter()
+                .map(|c| c.tag.to_string())
+                .collect()
+        };
+        assert_eq!(
+            names(TagOrder::Name),
+            ["Folk", "Clapton", "Fingerstyle", "Blues"]
+        );
+        assert_eq!(
+            names(TagOrder::Scores),
+            ["Folk", "Fingerstyle", "Clapton", "Blues"]
+        );
+        // Ties stay sorted by name.
+        let counted: Vec<(String, usize)> = Filter::default()
+            .tag_counts(&library(), TagOrder::Scores)
+            .into_iter()
+            .map(|c| (c.tag.to_string(), c.count))
+            .collect();
+        assert_eq!(
+            counted,
+            [
+                ("Clapton".into(), 2),
+                ("Fingerstyle".into(), 2),
+                ("Folk".into(), 2),
+                ("Blues".into(), 1),
             ]
         );
     }

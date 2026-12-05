@@ -25,7 +25,7 @@ pub use import::{
 };
 pub use myguitar_score_header::Category;
 pub use name::{InvalidName, TagName, Title, fold};
-pub use order::Order;
+pub use order::{Order, TagOrder};
 pub use score::{Fingerprint, Score, ScoreId, is_pdf};
 pub use selection::{SelectMode, Selection};
 pub use suggestion::Suggestion;

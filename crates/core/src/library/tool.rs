@@ -12,7 +12,7 @@ use super::files::Files;
 use super::filter::{Filter, TagCount};
 use super::import::{Candidate, Plan, Problem, Progress, Relevance, Status};
 use super::name::{InvalidName, TagName, Title};
-use super::order::Order;
+use super::order::{Order, TagOrder};
 use super::score::{Fingerprint, Score, ScoreId, is_pdf};
 use super::selection::{SelectMode, Selection};
 use crate::viewer::{Pdf, Settings};
@@ -83,6 +83,7 @@ pub struct Library<F> {
     missing: HashSet<ScoreId>,
     filter: Filter,
     order: Order,
+    tag_order: TagOrder,
     selection: Selection,
     plan: Option<Plan>,
     merge: Option<Merge>,
@@ -101,6 +102,7 @@ impl<F: Files> Library<F> {
             missing: HashSet::new(),
             filter: Filter::default(),
             order: Order::default(),
+            tag_order: TagOrder::default(),
             selection: Selection::default(),
             plan: None,
             merge: None,
@@ -157,6 +159,10 @@ impl<F: Files> Library<F> {
         self.order
     }
 
+    pub fn tag_order(&self) -> TagOrder {
+        self.tag_order
+    }
+
     /// The scores the filter lets through, sorted by the order.
     pub fn shown(&self) -> Vec<&Score> {
         let mut shown = self.filter.apply(&self.scores);
@@ -178,7 +184,7 @@ impl<F: Files> Library<F> {
     }
 
     pub fn tag_counts(&self) -> Vec<TagCount> {
-        self.filter.tag_counts(&self.scores)
+        self.filter.tag_counts(&self.scores, self.tag_order)
     }
 
     pub fn plan(&self) -> Option<&Plan> {
@@ -298,6 +304,10 @@ impl<F: Files> Library<F> {
     /// Never hides a score: the selection stays as it is.
     pub fn set_order(&mut self, order: Order) {
         self.order = order;
+    }
+
+    pub fn set_tag_order(&mut self, order: TagOrder) {
+        self.tag_order = order;
     }
 
     // Selection.
@@ -1238,6 +1248,23 @@ mod tests {
         );
         library.set_order(Order::Title);
         assert_eq!(titles(&library), ["Blackbird", "Tears"]);
+    }
+
+    #[test]
+    fn the_tag_order_sorts_the_tags() {
+        let mut library = sample();
+        let names = |library: &Library<MemoryFiles>| -> Vec<String> {
+            library
+                .tag_counts()
+                .into_iter()
+                .map(|c| c.tag.to_string())
+                .collect()
+        };
+        assert_eq!(library.tag_order(), TagOrder::Name);
+        assert_eq!(names(&library), ["Blues", "Clapton", "Folk"]);
+        library.set_tag_order(TagOrder::Scores);
+        assert_eq!(library.tag_order(), TagOrder::Scores);
+        assert_eq!(names(&library), ["Clapton", "Folk", "Blues"]);
     }
 
     #[test]

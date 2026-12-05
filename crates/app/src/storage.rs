@@ -7,7 +7,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use myguitar_core::library::{Order, ScoreId};
+use myguitar_core::library::{Order, ScoreId, TagOrder};
 use myguitar_core::metronome::Settings;
 use myguitar_core::viewer::Page;
 use serde::Deserialize;
@@ -21,6 +21,7 @@ const TOOL_KEY: &str = "tool";
 const PANEL_OPEN_KEY: &str = "toolsPanelOpen";
 const OPEN_SCORE_KEY: &str = "openScore";
 const ORDER_KEY: &str = "order";
+const TAG_ORDER_KEY: &str = "tagOrder";
 
 /// What is kept between runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -31,6 +32,8 @@ pub struct Saved {
     pub open_score: Option<(ScoreId, Page)>,
     /// The Order of the Library.
     pub order: Order,
+    /// The Tag order of the Library's filter.
+    pub tag_order: TagOrder,
 }
 
 /// The Open score as stored.
@@ -56,6 +59,7 @@ impl Saved {
                 Some((ScoreId(stored.id), page))
             }),
             order: field(&root, ORDER_KEY).unwrap_or_default(),
+            tag_order: field(&root, TAG_ORDER_KEY).unwrap_or_default(),
         }
     }
 
@@ -69,6 +73,7 @@ impl Saved {
                 "page": page.number(),
             })),
             ORDER_KEY: self.order,
+            TAG_ORDER_KEY: self.tag_order,
         })
         .to_string()
     }
@@ -108,7 +113,7 @@ fn field<T: DeserializeOwned>(root: &Value, key: &str) -> Option<T> {
 mod tests {
     use std::path::PathBuf;
 
-    use myguitar_core::library::{Order, ScoreId};
+    use myguitar_core::library::{Order, ScoreId, TagOrder};
     use myguitar_core::metronome::{Subdivision, Tempo};
     use myguitar_core::viewer::Page;
 
@@ -127,6 +132,7 @@ mod tests {
             },
             open_score: Some((ScoreId(3), Page::new(5).unwrap())),
             order: Order::LastOpened,
+            tag_order: TagOrder::Scores,
         }
     }
 
@@ -174,11 +180,12 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_or_corrupt_order_sorts_by_title() {
+    fn an_unknown_or_corrupt_order_sorts_by_title_or_name() {
         for order in [r#""rating""#, "42", "null"] {
-            let text = format!(r#"{{"order": {order}, "tool": "library"}}"#);
+            let text = format!(r#"{{"order": {order}, "tagOrder": {order}, "tool": "library"}}"#);
             let saved = Saved::from_json(&text);
             assert_eq!(saved.order, Order::Title, "{order}");
+            assert_eq!(saved.tag_order, TagOrder::Name, "{order}");
             assert_eq!(saved.layout.tool, Some(ToolId::Library));
         }
     }

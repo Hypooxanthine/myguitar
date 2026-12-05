@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use myguitar_core::library::{
     Category, Files, Library, LibraryError, Order, Problem, Progress, Relevance, ScoreId,
-    SelectMode, Status, Suggestion, TagName,
+    SelectMode, Status, Suggestion, TagName, TagOrder,
 };
 use myguitar_core::viewer::Pdf;
 use serde::{Deserialize, Serialize};
@@ -36,6 +36,9 @@ pub enum LibraryAction {
     ClearTags,
     SetOrder {
         order: Order,
+    },
+    SetTagOrder {
+        order: TagOrder,
     },
     /// A click on a score, with or without Ctrl and Shift.
     Select {
@@ -140,6 +143,7 @@ pub fn apply<F: Files>(
         A::ToggleTag { tag } => library.toggle_tag(&tag)?,
         A::ClearTags => library.clear_tags(),
         A::SetOrder { order } => library.set_order(order),
+        A::SetTagOrder { order } => library.set_tag_order(order),
         A::Select { id, mode } => library.select(ScoreId(id), mode)?,
         A::SelectAll => library.select_all(),
         A::ClearSelection => library.clear_selection(),
@@ -208,7 +212,8 @@ pub struct LibraryView {
     pub broken: Option<String>,
     pub search: String,
     pub order: Order,
-    /// Every tag, sorted.
+    pub tag_order: TagOrder,
+    /// Every tag, sorted by the tag order.
     pub tags: Vec<TagView>,
     /// How many scores the library holds.
     pub total: usize,
@@ -395,6 +400,7 @@ pub fn view<F: Files>(library: &Library<F>, location: &str) -> LibraryView {
         broken: library.broken().map(str::to_owned),
         search: filter.search.clone(),
         order: library.order(),
+        tag_order: library.tag_order(),
         tags: library
             .tag_counts()
             .into_iter()
@@ -583,6 +589,7 @@ pub(crate) mod tests {
                 "broken": null,
                 "search": "lay",
                 "order": "title",
+                "tagOrder": "name",
                 "tags": [
                     { "name": "Clapton", "count": 1, "selected": true },
                     { "name": "Blues", "count": 1, "selected": false },
@@ -1078,6 +1085,26 @@ pub(crate) mod tests {
         )
         .unwrap();
         assert_eq!(ids(&library), [2, 1]);
+    }
+
+    #[test]
+    fn the_tag_order_sorts_the_tags_not_selected() {
+        let mut library = sample();
+        act(
+            &mut library,
+            json!({ "type": "setTagOrder", "order": "scores" }),
+        )
+        .unwrap();
+        let shown = view(&library, "");
+        assert_eq!(shown.tag_order, TagOrder::Scores);
+        let names: Vec<&str> = shown.tags.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["Blues", "Clapton", "Folk"], "ties by name");
+        act(
+            &mut library,
+            json!({ "type": "setTagOrder", "order": "name" }),
+        )
+        .unwrap();
+        assert_eq!(view(&library, "").tag_order, TagOrder::Name);
     }
 
     #[test]
