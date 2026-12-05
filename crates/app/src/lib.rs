@@ -9,6 +9,7 @@ mod library;
 mod pages;
 mod storage;
 mod viewer;
+mod window;
 
 pub use backend::{
     APP_NAME, Action, ActionError, Backend, Layout, LibrarySetup, MetronomeView, ToolId, View,
@@ -18,3 +19,4 @@ pub use disk::DiskFiles;
 pub use library::{Desktop, LibraryAction, LibraryView};
 pub use pages::serve_page;
 pub use storage::Saved;
+pub use window::{Change, Frame, Placement, Seen, Tracker};

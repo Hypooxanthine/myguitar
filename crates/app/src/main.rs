@@ -8,18 +8,25 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
-use myguitar::{Action, Backend, Desktop, DiskFiles, LibrarySetup, Saved, View, serve_page};
+use myguitar::{
+    Action, Backend, Change, Desktop, DiskFiles, Frame, LibrarySetup, Placement, Saved, Seen,
+    Tracker, View, serve_page,
+};
 use myguitar_core::library::{Library, Progress};
 use myguitar_core::metronome::{NullPlayer, Player};
 use myguitar_core::viewer::{NullPdf, Pdf};
 use myguitar_pdf::PdfiumReader;
 use tauri::ipc::Channel;
-use tauri::{Manager, RunEvent, State, WebviewWindow};
+use tauri::{
+    Manager, Monitor, PhysicalPosition, PhysicalSize, RunEvent, State, WebviewWindow, WindowEvent,
+};
 
 type AppBackend = Backend<Box<dyn Player + Send>, DiskFiles>;
 type Shared = Mutex<AppBackend>;
 /// The PDF reader, shared by the backend and the page renderer.
 type SharedPdf = Arc<dyn Pdf + Send + Sync>;
+/// Follows the main window, to reopen it as it was.
+type SharedTracker = Mutex<Tracker>;
 
 /// The UI's only entry point: applies one user gesture. Async so that a
 /// long import runs off the window's thread, telling its progress to the
@@ -52,6 +59,66 @@ fn lock(state: &Shared) -> MutexGuard<'_, AppBackend> {
 
 fn state_file(app: &tauri::AppHandle) -> tauri::Result<PathBuf> {
     Ok(app.path().app_config_dir()?.join("state.json"))
+}
+
+fn window_file(app: &tauri::AppHandle) -> tauri::Result<PathBuf> {
+    Ok(app.path().app_config_dir()?.join("window.json"))
+}
+
+/// What the window looks like now: outer position, inner size, as the
+/// window system restores them.
+fn seen(window: &WebviewWindow) -> tauri::Result<Seen> {
+    let position = window.outer_position()?;
+    let size = window.inner_size()?;
+    Ok(Seen {
+        frame: Frame {
+            x: position.x,
+            y: position.y,
+            width: size.width,
+            height: size.height,
+        },
+        maximized: window.is_maximized()?,
+        minimized: window.is_minimized()?,
+        fullscreen: window.is_fullscreen()?,
+    })
+}
+
+fn frame(monitor: &Monitor) -> Frame {
+    let (position, size) = (monitor.position(), monitor.size());
+    Frame {
+        x: position.x,
+        y: position.y,
+        width: size.width,
+        height: size.height,
+    }
+}
+
+/// Puts the window back as it was saved, then shows it: hidden until then,
+/// it never jumps. Out of reach on today's screens, it keeps its size but
+/// goes to the middle of the main screen.
+fn restore_window(window: &WebviewWindow, saved: Option<Placement>) -> tauri::Result<()> {
+    if let Some(placement) = saved {
+        let screens: Vec<Frame> = window.available_monitors()?.iter().map(frame).collect();
+        let Frame {
+            x,
+            y,
+            width,
+            height,
+        } = placement.frame;
+        let reachable = placement.is_reachable(&screens);
+        // Position first: on a screen with another scale, the size follows.
+        if reachable {
+            window.set_position(PhysicalPosition::new(x, y))?;
+        }
+        window.set_size(PhysicalSize::new(width, height))?;
+        if !reachable {
+            window.center()?;
+        }
+        if placement.maximized {
+            window.maximize()?;
+        }
+    }
+    window.show()
 }
 
 /// The library folder: in Documents, for the user to back it up.
@@ -120,6 +187,25 @@ fn main() {
             app.manage::<SharedPdf>(pdf.clone());
             let backend = Backend::new(saved, player, error, library, pdf);
             app.manage::<Shared>(Mutex::new(backend));
+            let window = app
+                .get_webview_window("main")
+                .ok_or("the main window is missing")?;
+            let placement = Placement::load(&window_file(app.handle())?);
+            app.manage::<SharedTracker>(Mutex::new(Tracker::new(placement)));
+            let watched = window.clone();
+            window.on_window_event(move |event| {
+                let change = match event {
+                    WindowEvent::Moved(_) => Change::Moved,
+                    WindowEvent::Resized(_) => Change::Resized,
+                    _ => return,
+                };
+                if let Ok(now) = seen(&watched) {
+                    let state = watched.state::<SharedTracker>();
+                    let mut tracker = state.lock().unwrap_or_else(PoisonError::into_inner);
+                    tracker.observe(change, now);
+                }
+            });
+            restore_window(&window, placement)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![dispatch])
@@ -132,6 +218,16 @@ fn main() {
             let saved = backend.saved();
             if let Err(error) = state_file(app).and_then(|path| Ok(saved.save(&path)?)) {
                 eprintln!("could not save the settings: {error}");
+            }
+            let placement = app
+                .state::<SharedTracker>()
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .placement();
+            if let Some(placement) = placement
+                && let Err(error) = window_file(app).and_then(|path| Ok(placement.save(&path)?))
+            {
+                eprintln!("could not save the window: {error}");
             }
         }
     });

@@ -13,6 +13,7 @@ $backup = Join-Path $run "backup"
 $data = @{
     "library.json" = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "myguitar\Library\library.json"
     "state.json"   = Join-Path $env:APPDATA "local.myguitar\state.json"
+    "window.json"  = Join-Path $env:APPDATA "local.myguitar\window.json"
 }
 
 if (Get-Process myguitar -ErrorAction SilentlyContinue) {
@@ -25,6 +26,8 @@ if (Test-Path $backup) {
 New-Item -ItemType Directory -Force $backup | Out-Null
 foreach ($name in $data.Keys) {
     if (Test-Path $data[$name]) { Copy-Item $data[$name] (Join-Path $backup $name) }
+    # Missing before the run: stop.ps1 deletes what the run creates.
+    else { New-Item -ItemType File (Join-Path $backup "$name.absent") | Out-Null }
 }
 "Backed up the user's data to $backup"
 

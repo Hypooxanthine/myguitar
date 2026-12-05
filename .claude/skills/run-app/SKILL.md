@@ -30,11 +30,14 @@ It refuses to start if myguitar is already running, or if a backup from an earli
 
 1. Backs up the user's data to `%TEMP%\myguitar-run\backup`:
    - `Documents\myguitar\Library\library.json`: Scores, Tags, Zoom, Last opened;
-   - `%APPDATA%\local.myguitar\state.json`: metronome, Tool, Open score.
+   - `%APPDATA%\local.myguitar\state.json`: metronome, Tool, Open score;
+   - `%APPDATA%\local.myguitar\window.json`: the window's position, size, maximized.
+
+   A file missing before the run is deleted again by `stop.ps1`.
 2. Starts `npm run tauri dev`, with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`. The log goes to `%TEMP%\myguitar-run\app.log`.
 3. Waits until the page answers on CDP. A cold build can take minutes; run it in the background if needed.
 
-The app opens on the user's real Library and state. **Only use actions that change the two files above**: navigating, opening, turning pages, zooming, tagging, renaming, filtering. **Never import, reimport or delete Scores**: they add or remove PDFs in the Library, which the backup does not cover.
+The app opens on the user's real Library and state. **Only use actions that change the files above**: navigating, opening, turning pages, zooming, tagging, renaming, filtering. **Never import, reimport or delete Scores**: they add or remove PDFs in the Library, which the backup does not cover.
 
 ## 2. Look: `cdp.mjs`
 

@@ -75,18 +75,23 @@ impl Saved {
             .unwrap_or_default()
     }
 
-    /// Writes the file at `path`, creating its folder if needed.
-    ///
-    /// Writes a temporary file first, then renames it: a crash while saving
-    /// leaves the previous file intact.
+    /// Writes the file at `path`, safely: see [`write_safely`].
     pub fn save(&self, path: &Path) -> io::Result<()> {
-        if let Some(folder) = path.parent() {
-            fs::create_dir_all(folder)?;
-        }
-        let temporary = path.with_extension("json.tmp");
-        fs::write(&temporary, self.to_json())?;
-        fs::rename(&temporary, path)
+        write_safely(path, &self.to_json())
     }
+}
+
+/// Writes `text` to the file at `path`, creating its folder if needed.
+///
+/// Writes a temporary file first, then renames it: a crash while saving
+/// leaves the previous file intact.
+pub(crate) fn write_safely(path: &Path, text: &str) -> io::Result<()> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let temporary = path.with_extension("json.tmp");
+    fs::write(&temporary, text)?;
+    fs::rename(&temporary, path)
 }
 
 /// The value of `key`, if present and valid.

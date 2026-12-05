@@ -18,6 +18,7 @@ if ($left) { "Still listening, check by hand: port(s) $($left.LocalPort -join ',
 $data = @{
     "library.json" = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "myguitar\Library\library.json"
     "state.json"   = Join-Path $env:APPDATA "local.myguitar\state.json"
+    "window.json"  = Join-Path $env:APPDATA "local.myguitar\window.json"
 }
 if (-not (Test-Path $backup)) {
     "No backup to restore."
@@ -25,6 +26,10 @@ if (-not (Test-Path $backup)) {
 }
 foreach ($name in $data.Keys) {
     $saved = Join-Path $backup $name
+    if (Test-Path (Join-Path $backup "$name.absent")) {
+        if (Test-Path $data[$name]) { Remove-Item $data[$name] }
+        continue
+    }
     if (-not (Test-Path $saved)) { continue }
     Copy-Item $saved $data[$name] -Force
     if ((Get-FileHash $saved).Hash -ne (Get-FileHash $data[$name]).Hash) {
