@@ -2,7 +2,7 @@
 
 use myguitar_core::library::{Files, Library, ScoreId};
 use myguitar_core::viewer::{
-    Contents, Link, Page, PageSize, PagesPerSpread, Pdf, Place, Scrolling, Viewer, Zoom,
+    Contents, Link, Page, PageSize, PagesPerSpread, Pdf, Place, Scrolling, SpreadTime, Viewer, Zoom,
 };
 use serde::Serialize;
 
@@ -37,6 +37,8 @@ pub struct OpenScoreView {
     pub first_page_of_music: u16,
     /// `"pageByPage"`, `"vertical"` or `"horizontal"`.
     pub scrolling: Scrolling,
+    /// The seconds the Autoscroll takes per Spread, from 1 to 600.
+    pub spread_time: SpreadTime,
     /// Where on the page to show, as shares of it; `null` is its top.
     pub place: Option<Place>,
     /// The Links between its pages, page by page; empty when the PDF cannot
@@ -119,6 +121,7 @@ pub fn view<F: Files>(viewer: &Viewer, library: &Library<F>) -> ViewerView {
             pages_per_spread: settings.pages_per_spread,
             first_page_of_music: music.number(),
             scrolling: settings.scrolling,
+            spread_time: settings.spread_time,
             place: open.place,
             links,
         }
@@ -211,7 +214,7 @@ mod tests {
                 "id": 1, "title": "Layla", "page": 1, "pages": 7, "sizes": vec![a4; 7],
                 "problem": null,
                 "zoom": "wholePage", "pagesPerSpread": 2, "firstPageOfMusic": 1,
-                "scrolling": "pageByPage", "place": null, "links": []
+                "scrolling": "pageByPage", "spreadTime": 60, "place": null, "links": []
             } })
         );
     }
@@ -263,7 +266,7 @@ mod tests {
                 "id": 2, "title": "Blackbird", "page": 1, "pages": null, "sizes": [],
                 "problem": "damaged",
                 "zoom": "wholePage", "pagesPerSpread": 2, "firstPageOfMusic": 1,
-                "scrolling": "pageByPage", "place": null, "links": []
+                "scrolling": "pageByPage", "spreadTime": 60, "place": null, "links": []
             } })
         );
     }
@@ -701,6 +704,26 @@ mod tests {
         assert_eq!(shown(&view)["score"]["scrolling"], json!("vertical"));
         let action = json!({ "type": "setScrolling", "scrolling": "diagonal" });
         assert!(serde_json::from_value::<Action>(action).is_err());
+    }
+
+    #[test]
+    fn each_score_keeps_its_spread_time() {
+        let (mut backend, _) = backend();
+        let view = send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        assert_eq!(shown(&view)["score"]["spreadTime"], json!(60));
+        let view = send(
+            &mut backend,
+            json!({ "type": "setSpreadTime", "spreadTime": 42 }),
+        );
+        assert_eq!(shown(&view)["score"]["spreadTime"], json!(42));
+        let view = send(&mut backend, json!({ "type": "openScore", "id": 2 }));
+        assert_eq!(shown(&view)["score"]["spreadTime"], json!(60));
+        let view = send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        assert_eq!(shown(&view)["score"]["spreadTime"], json!(42));
+        for wrong in [json!(0), json!(601), json!(2.5), json!("42"), json!(null)] {
+            let action = json!({ "type": "setSpreadTime", "spreadTime": wrong });
+            assert!(serde_json::from_value::<Action>(action).is_err(), "{wrong}");
+        }
     }
 
     #[test]

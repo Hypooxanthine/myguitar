@@ -3,7 +3,7 @@
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use super::{Page, PageSizes, PagesPerSpread, Spreads, Zoom};
+use super::{Page, PageSizes, PagesPerSpread, SpreadTime, Spreads, Zoom};
 
 /// How the Viewer moves from one page to the next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -48,6 +48,12 @@ pub struct Settings {
         deserialize_with = "or_default"
     )]
     pub scrolling: Scrolling,
+    #[serde(
+        default,
+        skip_serializing_if = "is_default",
+        deserialize_with = "or_default"
+    )]
+    pub spread_time: SpreadTime,
 }
 
 impl Settings {
@@ -100,6 +106,7 @@ mod tests {
             pages_per_spread: PagesPerSpread::new(3).unwrap(),
             first_page_of_music: Page::new(2).unwrap(),
             scrolling: Scrolling::Horizontal,
+            spread_time: SpreadTime::new(45).unwrap(),
         };
         let value = serde_json::to_value(settings).unwrap();
         assert_eq!(
@@ -108,7 +115,8 @@ mod tests {
                 "zoom": "fullWidth",
                 "pagesPerSpread": 3,
                 "firstPageOfMusic": 2,
-                "scrolling": "horizontal"
+                "scrolling": "horizontal",
+                "spreadTime": 45
             })
         );
         assert_eq!(serde_json::from_value::<Settings>(value).unwrap(), settings);
@@ -120,7 +128,8 @@ mod tests {
             "zoom": "huge",
             "pagesPerSpread": 5,
             "firstPageOfMusic": 0,
-            "scrolling": "diagonal"
+            "scrolling": "diagonal",
+            "spreadTime": 0
         }))
         .unwrap();
         assert_eq!(read, Settings::default());

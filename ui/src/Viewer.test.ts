@@ -1039,6 +1039,54 @@ test("the Scrolling buttons choose how the pages move", async () => {
   });
 });
 
+test("the Spread time field sets the seconds per spread, refusing others", async () => {
+  const { act, user, show } = setup();
+  const field = () =>
+    screen.getByRole("spinbutton", { name: "Seconds per spread" });
+  expect(field()).toBeDisabled();
+  expect(field()).toHaveAttribute(
+    "title",
+    "Autoscroll needs continuous scrolling",
+  );
+  await show(openScoreView({ scrolling: "vertical", spreadTime: 60 }));
+  expect(field()).toBeEnabled();
+  expect(field()).toHaveValue(60);
+  await user.clear(field());
+  await user.type(field(), "45");
+  await user.tab();
+  expect(act).toHaveBeenLastCalledWith({
+    type: "setSpreadTime",
+    spreadTime: 45,
+  });
+  act.mockClear();
+  for (const wrong of ["0", "601", "2.5", "-3"]) {
+    await user.clear(field());
+    await user.type(field(), wrong);
+    await user.tab();
+    expect(field()).toHaveValue(60);
+  }
+  await user.clear(field());
+  await user.tab();
+  expect(field()).toHaveValue(60);
+  expect(act).not.toHaveBeenCalled();
+  await show(openScoreView({ scrolling: "horizontal", spreadTime: 90 }));
+  expect(field()).toHaveValue(90);
+});
+
+test("the Spread time field is disabled for an unreadable score", () => {
+  setup(
+    openScoreView({
+      scrolling: "vertical",
+      pages: null,
+      sizes: [],
+      problem: "damaged",
+    }),
+  );
+  expect(
+    screen.queryByRole("spinbutton", { name: "Seconds per spread" }),
+  ).toBeNull();
+});
+
 test("back to Page by page, the page shows afresh at its place", async () => {
   const { container, region, show } = vertical({ page: 2 });
   await show(openScoreView({ page: 2, zoom: 200, place: { x: 0.5, y: 0.5 } }));

@@ -12,7 +12,9 @@ use myguitar_core::library::{Files, Library, Progress, ScoreId};
 use myguitar_core::metronome::{
     BeatUnit, InvalidSetting, Metronome, Player, Subdivision, Tempo, TimeSignature, Volume,
 };
-use myguitar_core::viewer::{Page, PagesPerSpread, Pdf, Place, Scrolling, Viewer, Zoom};
+use myguitar_core::viewer::{
+    Page, PagesPerSpread, Pdf, Place, Scrolling, SpreadTime, Viewer, Zoom,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::library::{self, Desktop, LibraryAction, LibraryFailure, LibraryView};
@@ -140,6 +142,11 @@ pub enum Action {
     /// Shows the Open score's pages in another Scrolling, which it keeps.
     SetScrolling {
         scrolling: Scrolling,
+    },
+    /// Sets the seconds the Open score's Autoscroll takes per Spread, which
+    /// it keeps.
+    SetSpreadTime {
+        spread_time: SpreadTime,
     },
     /// Tells where the Viewer is looking once scrolling settles: the page
     /// at the centre of the view, which becomes the Open score's page, and
@@ -329,6 +336,9 @@ impl<P: Player, F: Files> Backend<P, F> {
             }
             Action::SetScrolling { scrolling } => {
                 self.change_settings(|viewer| viewer.set_scrolling(scrolling))?;
+            }
+            Action::SetSpreadTime { spread_time } => {
+                self.change_settings(|viewer| viewer.set_spread_time(spread_time))?;
             }
             Action::SetPlace { page, place } => self.viewer.set_place(page, place),
             Action::FollowLink { page, place } => {

@@ -155,6 +155,7 @@ export function openScoreView(
     pagesPerSpread: 1,
     firstPageOfMusic: 1,
     scrolling: "pageByPage",
+    spreadTime: 60,
     place: null,
     links: [],
     ...changes,

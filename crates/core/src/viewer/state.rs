@@ -1,6 +1,8 @@
 //! The Viewer's state: the Open score and the page shown.
 
-use super::{Link, Page, PageSizes, PagesPerSpread, Place, Scrolling, Settings, Spreads, Zoom};
+use super::{
+    Link, Page, PageSizes, PagesPerSpread, Place, Scrolling, Settings, SpreadTime, Spreads, Zoom,
+};
 use crate::library::ScoreId;
 
 /// What the Viewer knows of a Score's PDF.
@@ -90,6 +92,13 @@ impl Viewer {
     pub fn set_scrolling(&mut self, scrolling: Scrolling) {
         if let Some(open) = &mut self.open {
             open.settings.scrolling = scrolling;
+        }
+    }
+
+    /// Sets how long the Autoscroll of the Open score takes per Spread.
+    pub fn set_spread_time(&mut self, spread_time: SpreadTime) {
+        if let Some(open) = &mut self.open {
+            open.settings.spread_time = spread_time;
         }
     }
 
@@ -559,6 +568,17 @@ mod tests {
         let open = viewer.open_score().unwrap();
         assert_eq!(open.settings.scrolling, Scrolling::Horizontal);
         assert_eq!((open.page, open.place), (page(5), Some(middle)));
+    }
+
+    #[test]
+    fn the_open_score_keeps_its_spread_time() {
+        let mut viewer = Viewer::default();
+        let time = SpreadTime::new(42).unwrap();
+        viewer.set_spread_time(time);
+        assert_eq!(viewer.open_score(), None);
+        viewer.open(LAYLA, pages(7), Settings::default());
+        viewer.set_spread_time(time);
+        assert_eq!(viewer.open_score().unwrap().settings.spread_time, time);
     }
 
     #[test]

@@ -204,6 +204,7 @@ button,
 select,
 input[type="search"],
 input[type="text"],
+input[type="number"],
 input:not([type]) {
   font: inherit;
   color: inherit;
@@ -216,6 +217,7 @@ input:not([type]) {
 
 input[type="search"],
 input[type="text"],
+input[type="number"],
 input:not([type]) {
   background: var(--surface);
   padding: 6px 10px;
@@ -226,6 +228,7 @@ input:not([type]) {
 
 input[type="search"]:focus,
 input[type="text"]:focus,
+input[type="number"]:focus,
 input:not([type]):focus {
   border-color: var(--focus);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 20%, transparent);

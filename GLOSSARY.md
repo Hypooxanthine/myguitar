@@ -54,7 +54,7 @@ The first step of an **Import**: myguitar examines the chosen files and folders 
 The file on the computer a **Score** was imported from, as it was named at **Import**.
 
 **Reimport**:
-Replacing the PDF of a **Score** with the current content of its **Source**. Its title, **Tags**, **Zoom**, **Scrolling** and **Pages per spread** are kept; its **First page of music** is found again.
+Replacing the PDF of a **Score** with the current content of its **Source**. Its title, **Tags**, **Zoom**, **Scrolling**, **Pages per spread** and **Spread time** are kept; its **First page of music** is found again.
 
 **Tag**:
 A label the user attaches to **Scores** to group them. A **Score** can have any number of **Tags**.
@@ -132,6 +132,14 @@ _Avoid_: pages shown, two-up, book mode
 **Spread**:
 The pages the **Viewer** shows side by side, as many as **Pages per spread**. The **First page of music** always starts one; the **Cover pages** are grouped back from it, so the first **Spread** may lack pages, which leaves its left side empty. The last **Spread** may lack pages too, which leaves its right side empty. Turning a page moves by a whole **Spread**.
 _Avoid_: double page, block
+
+**Autoscroll**:
+The **Viewer** moving by itself through a **Score**, one **Spread** every **Spread time**, until the user stops it or the **Score** ends. Only with **Vertical** or **Horizontal** **Scrolling**. Scrolling by hand moves it on without stopping it; opening another **Score**, showing another **Tool**, **Back** or **Forward** stop it. It is always stopped when a **Score** opens.
+_Avoid_: auto-scroll, play, playback
+
+**Spread time**:
+The number of whole seconds, from 1 to 600, the **Autoscroll** takes to move by one **Spread**, whatever its size and the **Zoom**. Each **Score** keeps its own; a **Score** never set has 60.
+_Avoid_: scroll speed, speed, tempo
 
 **Link**:
 An area of a page of a **Score** that leads to another place in the same **Score** when followed. Following it keeps the **Zoom**, and puts that place at the top of the **Viewer** as far as it can scroll.

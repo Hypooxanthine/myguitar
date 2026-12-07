@@ -32,6 +32,7 @@ export type Action =
   | { type: "setPagesPerSpread"; pagesPerSpread: number }
   | { type: "setFirstPageOfMusic"; page: number }
   | { type: "setScrolling"; scrolling: Scrolling }
+  | { type: "setSpreadTime"; spreadTime: number }
   | { type: "setPlace"; page: number; place: Place }
   | { type: "followLink"; page: number; place: Place }
   | LibraryAction;
@@ -209,6 +210,10 @@ export type Zoom = "wholePage" | "fullWidth" | number;
 /** How the viewer moves from one page to the next. */
 export type Scrolling = "pageByPage" | "vertical" | "horizontal";
 
+/** The bounds of a Spread time, in whole seconds. */
+export const MIN_SPREAD_TIME = 1;
+export const MAX_SPREAD_TIME = 600;
+
 /** The most pages a Spread holds. */
 export const MAX_PAGES_PER_SPREAD = 4;
 
@@ -231,6 +236,8 @@ export interface OpenScoreView {
    * pages, if they are known. */
   firstPageOfMusic: number;
   scrolling: Scrolling;
+  /** The seconds the Autoscroll takes per Spread, from 1 to 600. */
+  spreadTime: number;
   /** Where on the page to show, as shares of it; null is its top. */
   place: Place | null;
   /** The Links between its pages, page by page. */

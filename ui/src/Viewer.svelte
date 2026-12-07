@@ -12,7 +12,11 @@
     ViewerView,
     Zoom,
   } from "./backend";
-  import { MAX_PAGES_PER_SPREAD } from "./backend";
+  import {
+    MAX_PAGES_PER_SPREAD,
+    MAX_SPREAD_TIME,
+    MIN_SPREAD_TIME,
+  } from "./backend";
   import {
     type Box,
     type Layout,
@@ -114,6 +118,28 @@
   let scrolling = $derived<Scrolling>(score?.scrolling ?? "pageByPage");
   /** Whether every page is laid out, in a column or a row. */
   let continuous = $derived(scrolling !== "pageByPage");
+  /** Why the Autoscroll cannot run, if so: its tooltip. */
+  let noAutoscroll = $derived(
+    continuous ? undefined : "Autoscroll needs continuous scrolling",
+  );
+
+  /** Sends a Spread time typed in whole seconds within the bounds; any
+   * other entry gives back the one kept. */
+  function setSpreadTime(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const seconds = Number(input.value);
+    const valid =
+      input.value !== "" &&
+      Number.isInteger(seconds) &&
+      seconds >= MIN_SPREAD_TIME &&
+      seconds <= MAX_SPREAD_TIME;
+    if (valid) {
+      act({ type: "setSpreadTime", spreadTime: seconds });
+    } else {
+      input.value = String(score!.spreadTime);
+    }
+  }
+
   /** The Zoom the pages show at: Full width shows at Whole page
    * Horizontal. */
   let shownZoom = $derived(zoomOf({ zoom, scrolling }));
@@ -805,6 +831,22 @@
             </button>
           {/each}
         </div>
+        <div class="autoscroll">
+          <label title={noAutoscroll ?? "Seconds per spread"}>
+            <input
+              type="number"
+              min={MIN_SPREAD_TIME}
+              max={MAX_SPREAD_TIME}
+              step="1"
+              aria-label="Seconds per spread"
+              title={noAutoscroll ?? "Seconds per spread"}
+              disabled={!continuous}
+              value={score.spreadTime}
+              onchange={setSpreadTime}
+            />
+            <span aria-hidden="true">s / spread</span>
+          </label>
+        </div>
         <div class="pages" role="group" aria-label="Pages per spread">
           {#each PER_SPREAD as per (per)}
             {@const label =
@@ -1012,12 +1054,23 @@
 
   .zoom,
   .scrolling,
+  .autoscroll,
+  .autoscroll label,
   .pages,
   .turns {
     display: flex;
     align-items: center;
     gap: 4px;
     flex: none;
+  }
+
+  .autoscroll input {
+    width: 5em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .autoscroll input:disabled {
+    opacity: 0.5;
   }
 
   .turns button {

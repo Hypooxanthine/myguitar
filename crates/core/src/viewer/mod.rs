@@ -9,6 +9,7 @@ mod place;
 mod settings;
 mod size;
 mod spread;
+mod spread_time;
 mod state;
 mod zoom;
 
@@ -22,5 +23,6 @@ pub use place::{InvalidPlace, Place};
 pub use settings::{Scrolling, Settings};
 pub use size::{InvalidPageCount, InvalidPageSize, PageSize, PageSizes};
 pub use spread::{InvalidPagesPerSpread, PagesPerSpread, Spreads};
+pub use spread_time::{InvalidSpreadTime, SpreadTime};
 pub use state::{Contents, OpenScore, Viewer};
 pub use zoom::{InvalidZoom, Zoom};

@@ -995,7 +995,7 @@ mod tests {
     use super::super::testing::MemoryFiles;
     use super::*;
     use crate::viewer::testing::FakePdf;
-    use crate::viewer::{PagesPerSpread, Scrolling, Zoom};
+    use crate::viewer::{PagesPerSpread, Scrolling, SpreadTime, Zoom};
     use myguitar_score_header::PageChars;
     use myguitar_score_header::testing::write;
 
@@ -1252,13 +1252,14 @@ mod tests {
     }
 
     /// The settings of a Score shown at `zoom`, 3 pages per spread, its
-    /// music from page 2.
+    /// music from page 2, scrolling vertically at 45 s per Spread.
     fn settings(zoom: Zoom) -> Settings {
         Settings {
             zoom,
             pages_per_spread: PagesPerSpread::new(3).unwrap(),
             first_page_of_music: Page::new(2).unwrap(),
             scrolling: Scrolling::Vertical,
+            spread_time: SpreadTime::new(45).unwrap(),
         }
     }
 
@@ -1407,6 +1408,9 @@ mod tests {
             r#""pagesPerSpread": "two","#,
             r#""firstPageOfMusic": 0,"#,
             r#""firstPageOfMusic": "3","#,
+            r#""spreadTime": 0,"#,
+            r#""spreadTime": 601,"#,
+            r#""spreadTime": "slow","#,
         ] {
             assert_eq!(settings_read(2, fields), Settings::default(), "{fields}");
         }
