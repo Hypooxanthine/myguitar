@@ -201,7 +201,9 @@ function place(
 /** Lays out the sheet of `page` alone Page by page: centred in the area
  * when smaller, from its top left corner when larger. Continuously, lays
  * out every sheet in a column or a row at one scale, the largest sheet's,
- * each centred across. Pages are top-aligned in their sheet. */
+ * each centred across, with half the area of empty space before the first
+ * and after the last, so that the Autoscroll can bring them to the centre.
+ * Pages are top-aligned in their sheet. */
 export function layOut(scene: Scene, page: number): Layout {
   const { sizes, spreads, area } = scene;
   if (scene.scrolling !== "pageByPage") return layOutAll(scene);
@@ -259,9 +261,12 @@ function layOutAll(scene: Scene): Layout {
   }));
   const along = (size: Size) => (vertical ? size.height : size.width);
   const across = (size: Size) => (vertical ? size.width : size.height);
+  const space = along(area) / 2;
   const length =
+    space +
     extents.reduce((sum, size) => sum + along(size), 0) +
-    SHEET_GAP * (extents.length - 1);
+    SHEET_GAP * (extents.length - 1) +
+    space;
   const breadth = Math.max(...extents.map(across));
   const content = vertical
     ? {
@@ -272,7 +277,7 @@ function layOutAll(scene: Scene): Layout {
         width: extent(length, area.width),
         height: extent(breadth, area.height),
       };
-  let start = 0;
+  let start = space;
   const placed = sheets.map(({ first, slots, natural }, index) => {
     const size = extents[index];
     const side = (across(content) - across(size)) / 2;

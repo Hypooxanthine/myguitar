@@ -172,13 +172,28 @@ test("the first page of every sheet", () => {
 
 test("Vertical stacks every page at one scale, centred across", () => {
   const { content, sheets } = layOut(scene({ scrolling: "vertical" }), 2);
-  // The largest page is 600 points high: 1 CSS pixel per point.
-  expect(content).toEqual({ width: 800, height: 1600 + 2 * SHEET_GAP });
+  // The largest page is 600 points high: 1 CSS pixel per point. Half the
+  // area's height comes before the first page and after the last.
+  const space = 300;
+  expect(content).toEqual({
+    width: 800,
+    height: space + 1600 + 2 * SHEET_GAP + space,
+  });
   expect(sheets.map(({ first, box }) => [first, box])).toEqual([
-    [1, { left: 200, top: 0, width: 400, height: 600 }],
-    [2, { left: 200, top: 600 + SHEET_GAP, width: 400, height: 600 }],
-    [3, { left: 100, top: 1200 + 2 * SHEET_GAP, width: 600, height: 400 }],
+    [1, { left: 200, top: space, width: 400, height: 600 }],
+    [2, { left: 200, top: space + 600 + SHEET_GAP, width: 400, height: 600 }],
+    [
+      3,
+      { left: 100, top: space + 1200 + 2 * SHEET_GAP, width: 600, height: 400 },
+    ],
   ]);
+});
+
+test("a Score that fits the area still scrolls by the empty space", () => {
+  const one = scene({ scrolling: "vertical", sizes: [[400, 600]] });
+  const { content, sheets } = layOut(one, 1);
+  expect(content).toEqual({ width: 800, height: 300 + 600 + 300 });
+  expect(sheets[0].box.top).toBe(300);
 });
 
 test("Full width fills the width with the widest page, Vertical", () => {
@@ -197,11 +212,16 @@ test("Horizontal lays the Spreads side by side, centred down", () => {
   const scale = (800 - SPREAD_GAP) / 1000;
   const spread = 800 * scale + SPREAD_GAP;
   expect(sheets.map(({ first }) => first)).toEqual([1, 2]);
+  // Half the area's width comes before the first Spread and after the last.
+  const space = 400;
+  expect(sheets[0].box.left).toBe(space);
   expect(sheets[0].box.width).toBeCloseTo(spread);
-  expect(sheets[0].pages[0].box.left).toBeCloseTo(400 * scale + SPREAD_GAP);
-  expect(sheets[1].box.left).toBeCloseTo(spread + SHEET_GAP);
+  expect(sheets[0].pages[0].box.left).toBeCloseTo(
+    space + 400 * scale + SPREAD_GAP,
+  );
+  expect(sheets[1].box.left).toBeCloseTo(space + spread + SHEET_GAP);
   expect(sheets[1].box.top).toBeCloseTo((600 - 600 * scale) / 2);
-  expect(content.width).toBeCloseTo(spread + SHEET_GAP + 800);
+  expect(content.width).toBeCloseTo(space + spread + SHEET_GAP + 800 + space);
   expect(content.height).toBe(600);
 });
 
@@ -215,10 +235,12 @@ test("Full width shows at Whole page Horizontal", () => {
 
 test("the sheet at a point, or the nearest along the scrolling", () => {
   const vertical = layOut(scene({ scrolling: "vertical" }), 1);
-  expect(sheetAt(vertical, 0, 300, true).first).toBe(1);
-  expect(sheetAt(vertical, 0, 600 + SHEET_GAP / 4, true).first).toBe(1);
-  expect(sheetAt(vertical, 0, 600 + SHEET_GAP, true).first).toBe(2);
+  // Half the area's height, 300, comes before the first page.
+  expect(sheetAt(vertical, 0, 0, true).first).toBe(1);
+  expect(sheetAt(vertical, 0, 300 + 300, true).first).toBe(1);
+  expect(sheetAt(vertical, 0, 300 + 600 + SHEET_GAP / 4, true).first).toBe(1);
+  expect(sheetAt(vertical, 0, 300 + 600 + SHEET_GAP, true).first).toBe(2);
   expect(sheetAt(vertical, 0, 5000, true).first).toBe(3);
   const horizontal = layOut(scene({ scrolling: "horizontal" }), 1);
-  expect(sheetAt(horizontal, 500, 0, false).first).toBe(2);
+  expect(sheetAt(horizontal, 400 + 500, 0, false).first).toBe(2);
 });

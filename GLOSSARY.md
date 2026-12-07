@@ -111,8 +111,8 @@ The **Zoom** where the **Spread** fills the width of the **Viewer** and scrolls 
 _Avoid_: fit width
 
 **Scrolling**:
-How the **Viewer** moves from one page to the next: **Page by page**, or continuously through all the pages, either **Vertical** (pages one under the other) or **Horizontal** (pages side by side, the wheel moving sideways). Continuously, the page at the centre of the **Viewer** is the one it is on. Each **Score** keeps its own; a **Score** never set has **Page by page**.
-_Avoid_: mode, layout, flow
+How the **Viewer** moves from one page to the next: **Page by page**, or continuously through all the pages, either **Vertical** (pages one under the other) or **Horizontal** (pages side by side, the wheel moving sideways). Continuously, the page at the centre of the **Viewer** is the one it is on, and half a **Viewer** of empty space comes before the first page and after the last, so that the **Autoscroll** can bring them to the centre. Each **Score** keeps its own; a **Score** never set has **Page by page**.
+_Avoid_: mode, layout, flow, margin (the white printed around the music of a page)
 
 **Page by page**:
 The **Scrolling** where the **Viewer** shows one **Spread** at a time. The wheel moves through it, and one more notch at its edge turns to the next or previous one.

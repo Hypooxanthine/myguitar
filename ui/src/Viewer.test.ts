@@ -889,7 +889,8 @@ test("the wheel turns no page past the ends, sideways or continuously", async ()
 });
 
 /** Laid out Vertical from page 1, in a 400 × 600 area: each page is
- * 400 × 600 CSS pixels, 16 apart. */
+ * 400 × 600 CSS pixels, 16 apart, the first 300 down, past half the area
+ * of empty space. */
 function vertical(changes: Partial<OpenScoreView> = {}) {
   const result = setup(
     openScoreView({ scrolling: "vertical", page: 1, ...changes }),
@@ -911,7 +912,7 @@ test("Vertical lays every page in a column, rendering those near the view", asyn
   const content = container.querySelector<HTMLElement>(".content")!;
   expect(content).toHaveStyle({
     width: "400px",
-    height: `${7 * 600 + 6 * 16}px`,
+    height: `${300 + 7 * 600 + 6 * 16 + 300}px`,
   });
   expect(asked(container)).toEqual([
     "http://score.localhost/1/1?width=400&height=600",
@@ -921,22 +922,22 @@ test("Vertical lays every page in a column, rendering those near the view", asyn
   await arrive(container);
   await arrive(container);
   expect(screen.getByRole("img", { name: "Layla, page 2 of 7" })).toHaveStyle({
-    top: "616px",
+    top: "916px",
   });
   expect(container.querySelectorAll("div.page")).toHaveLength(0);
 });
 
 test("continuously, the view opens at the page and place the backend gives", () => {
-  expect(vertical({ page: 3 }).region.scrollTop).toBe(1232);
+  expect(vertical({ page: 3 }).region.scrollTop).toBe(300 + 1232);
   cleanup();
   const { region } = vertical({ page: 3, place: { x: 0.5, y: 0.75 } });
-  expect(region.scrollTop).toBe(1232 + 450 - 300);
+  expect(region.scrollTop).toBe(300 + 1232 + 450 - 300);
 });
 
 test("continuously, the page at the centre is told once scrolling settles", async () => {
   vi.useFakeTimers();
   const { act, region } = vertical();
-  await scrollTo(region, 0, 1300);
+  await scrollTo(region, 0, 300 + 1300);
   expect(act).toHaveBeenLastCalledWith({
     type: "setPlace",
     page: 3,
@@ -948,8 +949,8 @@ test("a place the Viewer scrolled to itself is not told", async () => {
   vi.useFakeTimers();
   const { act, region, show } = vertical();
   await show(openScoreView({ scrolling: "vertical", page: 2 }));
-  expect(region.scrollTop).toBe(616);
-  await scrollTo(region, 0, 616);
+  expect(region.scrollTop).toBe(300 + 616);
+  await scrollTo(region, 0, 300 + 616);
   expect(act).not.toHaveBeenCalled();
 });
 
@@ -984,6 +985,9 @@ test("continuously, a page zoomed past its render is refined where seen", async 
 test("Horizontal, the wheel glides along the row, Shift+wheel up and down", async () => {
   const { region, show } = vertical();
   await show(openScoreView({ scrolling: "horizontal", page: 1, zoom: 200 }));
+  // From the top left corner, before the empty space.
+  region.scrollLeft = 0;
+  region.scrollTop = 0;
   const glide = vi.fn();
   region.scrollTo = glide;
   expect(wheel(100)).toBe(true);
@@ -1231,7 +1235,7 @@ test("Page by page, a new place on the same page is shown, not its own", async (
 
 test("continuously, a new place on the same page is shown", async () => {
   const { region, show } = vertical();
-  expect(region.scrollTop).toBe(0);
+  expect(region.scrollTop).toBe(300);
   await show(
     openScoreView({
       scrolling: "vertical",
@@ -1239,7 +1243,7 @@ test("continuously, a new place on the same page is shown", async () => {
       place: { x: 0.5, y: 0.75 },
     }),
   );
-  expect(region.scrollTop).toBe(150);
+  expect(region.scrollTop).toBe(300 + 150);
 });
 
 test("every page has a ♪ button, pressed on the First page of music", async () => {
@@ -1313,7 +1317,7 @@ test("continuously, every page in sight has its ♪ button", async () => {
   const { act, user } = vertical({ firstPageOfMusic: 2 });
   expect(button("Page 2 is the first page of music")).toHaveStyle({
     left: "0px",
-    top: "616px",
+    top: "916px",
   });
   await user.click(button("Make page 1 the first page of music"));
   expect(act).toHaveBeenLastCalledWith({
@@ -1357,7 +1361,7 @@ test("the Autoscroll moves one Spread per Spread time, until stopped", async () 
   await user.click(autoscroll());
   expect(autoscroll()).toHaveAttribute("aria-pressed", "true");
   vi.advanceTimersByTime(1000);
-  expect(region.scrollTop).toBeCloseTo(61.6, -1);
+  expect(region.scrollTop).toBeCloseTo(300 + 61.6, -1);
   await user.click(autoscroll());
   expect(autoscroll()).toHaveAttribute("aria-pressed", "false");
   const stopped = region.scrollTop;
@@ -1374,7 +1378,7 @@ test("zoomed in, the Autoscroll moves as many more pixels in the same time", asy
   const { region, user } = vertical({ spreadTime: 10, zoom: 200 });
   await user.click(autoscroll());
   vi.advanceTimersByTime(1000);
-  expect(region.scrollTop).toBeCloseTo(121.6, -1);
+  expect(region.scrollTop).toBeCloseTo(300 + 121.6, -1);
 });
 
 test("Horizontal, the Autoscroll moves along the row", async () => {
@@ -1383,10 +1387,13 @@ test("Horizontal, the Autoscroll moves along the row", async () => {
   await show(
     openScoreView({ scrolling: "horizontal", page: 1, spreadTime: 10 }),
   );
+  // The page starts past half the area of empty space, 200 pixels.
+  expect(region.scrollLeft).toBe(200);
+  const top = region.scrollTop;
   await user.click(autoscroll());
   vi.advanceTimersByTime(1000);
-  expect(region.scrollTop).toBe(0);
-  expect(region.scrollLeft).toBeGreaterThan(30);
+  expect(region.scrollTop).toBe(top);
+  expect(region.scrollLeft).toBeGreaterThan(200 + 30);
 });
 
 test("scrolling by hand moves the Autoscroll on, after a pause", async () => {
@@ -1418,13 +1425,14 @@ test("the wheel pauses the Autoscroll while it scrolls", async () => {
 
 test("the Autoscroll stops at the end, and does not start there", async () => {
   fakeTime();
-  // The column is 7 × 616 − 16 = 4296 pixels high: it scrolls to 3696.
+  // The column is 300 + 7 × 616 − 16 + 300 = 4896 pixels high: it scrolls
+  // to 4296, the bottom of the last page at the centre.
   const { region, user, show } = vertical({ page: 6, spreadTime: 1 });
-  expect(region.scrollTop).toBe(3080);
+  expect(region.scrollTop).toBe(300 + 3080);
   await user.click(autoscroll());
   vi.advanceTimersByTime(5000);
   flushSync();
-  expect(region.scrollTop).toBe(3696);
+  expect(region.scrollTop).toBe(4296);
   expect(autoscroll()).toHaveAttribute("aria-pressed", "false");
   await user.click(autoscroll());
   expect(autoscroll()).toHaveAttribute("aria-pressed", "false");
