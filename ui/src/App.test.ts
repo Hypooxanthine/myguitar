@@ -180,6 +180,38 @@ test("the viewer is a tool of its own", async () => {
   expect(screen.queryByText("120 BPM")).not.toBeInTheDocument();
 });
 
+test("a step of the History stops the Autoscroll", async () => {
+  // The page area is 400 × 600 as soon as it is observed.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe() {
+        const entry = {
+          contentRect: { width: 400, height: 600 },
+        } as ResizeObserverEntry;
+        // After the area is set up, as a browser does.
+        queueMicrotask(() =>
+          this.callback([entry], this as unknown as ResizeObserver),
+        );
+      }
+      disconnect() {}
+    },
+  );
+  const score = openScoreView({ scrolling: "vertical" });
+  const { backend, user } = await setup(
+    view({ tool: "viewer", viewer: { score } }),
+  );
+  const autoscroll = await screen.findByRole("button", { name: "Autoscroll" });
+  await vi.waitFor(async () => {
+    await user.click(autoscroll);
+    expect(autoscroll).toHaveAttribute("aria-pressed", "true");
+  });
+  await user.keyboard("{Alt>}{ArrowLeft}{/Alt}");
+  expect(walked(backend)).toContainEqual({ type: "back" });
+  expect(autoscroll).toHaveAttribute("aria-pressed", "false");
+});
+
 /** The library open, with `files` to pick, and an action that stays under
  * way until `finish` is called. */
 async function slowImport(files: string[]) {

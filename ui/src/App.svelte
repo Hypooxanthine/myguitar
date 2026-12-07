@@ -34,6 +34,9 @@
   /** The action under way that reports its progress, if any. */
   let task = $state<{ progress: Progress; shown: boolean } | null>(null);
   let running = $derived(view?.metronome.running ?? false);
+  /** How many steps of the History were walked, for the viewer to stop
+   * its Autoscroll. */
+  let walks = $state(0);
   let busy = $derived(task !== null);
 
   async function act(action: Action) {
@@ -67,7 +70,10 @@
    * the window. The WebView never walks its own history. */
   function walk(command: WalkCommand, event: Event) {
     event.preventDefault();
-    if (view?.tool && !busy && !held()) act(command);
+    if (view?.tool && !busy && !held()) {
+      walks += 1;
+      act(command);
+    }
   }
 
   /** Whether Escape is left to leave full screen: not taken by a dialog,
@@ -195,7 +201,7 @@
             {:else if view.tool === "library" && view.library}
               <Library view={view.library} {act} {platform} />
             {:else if view.viewer}
-              <Viewer view={view.viewer} {act} />
+              <Viewer view={view.viewer} {act} {walks} />
             {/if}
           </div>
         {/key}

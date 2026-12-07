@@ -1321,3 +1321,170 @@ test("continuously, every page in sight has its ♪ button", async () => {
     page: 1,
   });
 });
+
+/** Fake time, animation frames included. */
+function fakeTime() {
+  vi.useFakeTimers({
+    toFake: [
+      "setTimeout",
+      "clearTimeout",
+      "setInterval",
+      "clearInterval",
+      "Date",
+      "performance",
+      "requestAnimationFrame",
+      "cancelAnimationFrame",
+    ],
+  });
+}
+
+const autoscroll = () => button("Autoscroll");
+
+test("the Autoscroll is disabled in Page by page", () => {
+  setup();
+  expect(autoscroll()).toBeDisabled();
+  expect(autoscroll()).toHaveAttribute(
+    "title",
+    "Autoscroll needs continuous scrolling",
+  );
+});
+
+test("the Autoscroll moves one Spread per Spread time, until stopped", async () => {
+  fakeTime();
+  // Each Spread is a page and its gap: 616 pixels in 10 s.
+  const { act, region, user } = vertical({ spreadTime: 10 });
+  expect(autoscroll()).toHaveAttribute("title", "Autoscroll (Space)");
+  await user.click(autoscroll());
+  expect(autoscroll()).toHaveAttribute("aria-pressed", "true");
+  vi.advanceTimersByTime(1000);
+  expect(region.scrollTop).toBeCloseTo(61.6, -1);
+  await user.click(autoscroll());
+  expect(autoscroll()).toHaveAttribute("aria-pressed", "false");
+  const stopped = region.scrollTop;
+  vi.advanceTimersByTime(1000);
+  expect(region.scrollTop).toBe(stopped);
+  expect(act).not.toHaveBeenCalledWith(
+    expect.objectContaining({ type: "setSpreadTime" }),
+  );
+});
+
+test("zoomed in, the Autoscroll moves as many more pixels in the same time", async () => {
+  fakeTime();
+  // At 200 %, a page and its gap are 1216 pixels.
+  const { region, user } = vertical({ spreadTime: 10, zoom: 200 });
+  await user.click(autoscroll());
+  vi.advanceTimersByTime(1000);
+  expect(region.scrollTop).toBeCloseTo(121.6, -1);
+});
+
+test("Horizontal, the Autoscroll moves along the row", async () => {
+  fakeTime();
+  const { region, show, user } = vertical({ spreadTime: 10 });
+  await show(
+    openScoreView({ scrolling: "horizontal", page: 1, spreadTime: 10 }),
+  );
+  await user.click(autoscroll());
+  vi.advanceTimersByTime(1000);
+  expect(region.scrollTop).toBe(0);
+  expect(region.scrollLeft).toBeGreaterThan(30);
+});
+
+test("scrolling by hand moves the Autoscroll on, after a pause", async () => {
+  fakeTime();
+  const { region, user } = vertical({ spreadTime: 10 });
+  await user.click(autoscroll());
+  vi.advanceTimersByTime(500);
+  region.scrollTop = 1000;
+  await fireEvent.scroll(region);
+  vi.advanceTimersByTime(100);
+  expect(region.scrollTop).toBe(1000);
+  vi.advanceTimersByTime(1050);
+  expect(region.scrollTop).toBeCloseTo(1000 + 61.6, -1);
+  expect(autoscroll()).toHaveAttribute("aria-pressed", "true");
+});
+
+test("the wheel pauses the Autoscroll while it scrolls", async () => {
+  fakeTime();
+  const { region, user } = vertical({ spreadTime: 10 });
+  await user.click(autoscroll());
+  vi.advanceTimersByTime(100);
+  const before = region.scrollTop;
+  wheel(100);
+  vi.advanceTimersByTime(100);
+  expect(region.scrollTop).toBe(before);
+  vi.advanceTimersByTime(1000);
+  expect(region.scrollTop).toBeGreaterThan(before + 40);
+});
+
+test("the Autoscroll stops at the end, and does not start there", async () => {
+  fakeTime();
+  // The column is 7 × 616 − 16 = 4296 pixels high: it scrolls to 3696.
+  const { region, user, show } = vertical({ page: 6, spreadTime: 1 });
+  expect(region.scrollTop).toBe(3080);
+  await user.click(autoscroll());
+  vi.advanceTimersByTime(5000);
+  flushSync();
+  expect(region.scrollTop).toBe(3696);
+  expect(autoscroll()).toHaveAttribute("aria-pressed", "false");
+  await user.click(autoscroll());
+  expect(autoscroll()).toHaveAttribute("aria-pressed", "false");
+  await show(openScoreView({ scrolling: "vertical", page: 6, spreadTime: 1 }));
+  expect(autoscroll()).toHaveAttribute("aria-pressed", "false");
+});
+
+test("Space starts and stops the Autoscroll, except in a field", async () => {
+  fakeTime();
+  const { user } = vertical();
+  await user.keyboard(" ");
+  expect(autoscroll()).toHaveAttribute("aria-pressed", "true");
+  // A focused button does not click on Space as well.
+  autoscroll().focus();
+  await user.keyboard(" ");
+  expect(autoscroll()).toHaveAttribute("aria-pressed", "false");
+  await user.click(
+    screen.getByRole("spinbutton", { name: "Seconds per spread" }),
+  );
+  await user.keyboard(" ");
+  expect(autoscroll()).toHaveAttribute("aria-pressed", "false");
+});
+
+test("Page by page, Space is left to the focused control", async () => {
+  setup();
+  expect(await fireEvent.keyDown(document.body, { key: " " })).toBe(true);
+  expect(await fireEvent.keyUp(document.body, { key: " " })).toBe(true);
+});
+
+test("Page by page, another Score or a step of the History stop the Autoscroll", async () => {
+  fakeTime();
+  const { act, user, show, rerender } = vertical();
+  const start = async () => {
+    await user.click(autoscroll());
+    expect(autoscroll()).toHaveAttribute("aria-pressed", "true");
+  };
+  await start();
+  await show(openScoreView({ scrolling: "vertical", page: 1 }));
+  expect(autoscroll()).toHaveAttribute("aria-pressed", "true");
+  await show(openScoreView({ scrolling: "pageByPage", page: 1 }));
+  expect(autoscroll()).toHaveAttribute("aria-pressed", "false");
+  await show(openScoreView({ scrolling: "vertical", page: 1 }));
+  await start();
+  await show(openScoreView({ id: 2, scrolling: "vertical", page: 1 }));
+  expect(autoscroll()).toHaveAttribute("aria-pressed", "false");
+  await start();
+  const score = openScoreView({ id: 2, scrolling: "vertical", page: 1 });
+  await rerender({ view: { score }, act, walks: 1 });
+  expect(autoscroll()).toHaveAttribute("aria-pressed", "false");
+});
+
+test("a new Spread time applies at once, from where the Autoscroll is", async () => {
+  fakeTime();
+  const { region, show, user } = vertical({ spreadTime: 10 });
+  await user.click(autoscroll());
+  vi.advanceTimersByTime(10000);
+  // Past page 1, not told yet: the view still gives page 1.
+  const reached = region.scrollTop;
+  expect(reached).toBeGreaterThan(600);
+  await show(openScoreView({ scrolling: "vertical", page: 1, spreadTime: 5 }));
+  vi.advanceTimersByTime(1000);
+  expect(region.scrollTop).toBeCloseTo(reached + 123.2, -1);
+});

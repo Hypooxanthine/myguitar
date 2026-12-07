@@ -58,6 +58,12 @@ export function pageShortcut(event: Keys): PageCommand | null {
   return type ? { type } : null;
 }
 
+/** Whether a key press starts or stops the Autoscroll: Space alone. A
+ * held Space counts too, so that it never scrolls the page. */
+export function autoscrollShortcut(event: Keys): boolean {
+  return event.key === " " && !combined(event) && !event.shiftKey;
+}
+
 /** What a viewer zoom shortcut does: the same action as its button. */
 export type ZoomCommand =
   | { type: "zoomIn" }

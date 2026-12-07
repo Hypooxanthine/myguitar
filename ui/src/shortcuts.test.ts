@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  autoscrollShortcut,
   commandKey,
   fullscreenShortcut,
   ownsKey,
@@ -242,5 +243,25 @@ describe("typesText", () => {
     ["@", { ctrlKey: true, altKey: true, metaKey: true }],
   ])("%s with %o types no text", (key, modifiers) => {
     expect(typesText(keys(key, modifiers))).toBe(false);
+  });
+});
+
+describe("autoscrollShortcut", () => {
+  test("Space alone starts and stops the Autoscroll", () => {
+    expect(autoscrollShortcut(keys(" "))).toBe(true);
+    expect(autoscrollShortcut(keys(" ", { repeat: true }))).toBe(true);
+  });
+
+  test.each([
+    { shiftKey: true },
+    { ctrlKey: true },
+    { altKey: true },
+    { metaKey: true },
+  ])("Space with %o does not", (modifiers) => {
+    expect(autoscrollShortcut(keys(" ", modifiers))).toBe(false);
+  });
+
+  test("another key does not", () => {
+    expect(autoscrollShortcut(keys("a"))).toBe(false);
   });
 });

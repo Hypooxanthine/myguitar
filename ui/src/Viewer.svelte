@@ -4,6 +4,7 @@
   import { onDestroy, tick, untrack } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
   import { type Anchor, anchorAt, scrollToKeep } from "./anchor";
+  import { type Direction, end, glide as glideFor } from "./autoscroll";
   import type {
     Action,
     Link,
@@ -33,6 +34,7 @@
   import {
     type PageCommand,
     type ZoomCommand,
+    autoscrollShortcut,
     ownsKey,
     pageShortcut,
     zoomShortcut,
@@ -53,8 +55,17 @@
    * more, a touchpad pinch sends many small steps. */
   const WHEEL_STEP = 50;
 
-  let { view, act }: { view: ViewerView; act: (action: Action) => void } =
-    $props();
+  let {
+    view,
+    act,
+    walks = 0,
+  }: {
+    view: ViewerView;
+    act: (action: Action) => void;
+    /** How many steps of the History were walked: each stops the
+     * Autoscroll. */
+    walks?: number;
+  } = $props();
 
   /** A page to render: where to get it and what it shows. */
   type Shot = { page: number; src: string; alt: string };
@@ -139,6 +150,97 @@
       input.value = String(score!.spreadTime);
     }
   }
+
+  /** Whether the Autoscroll runs. Never saved: a Score opens without. */
+  let autoscrolling = $state(false);
+  /** Until when the Autoscroll lets the user scroll, in the time of
+   * `performance.now()`. */
+  let handUntil = 0;
+
+  /** Lets the user scroll, the Autoscroll following on once it settles. */
+  function byHand() {
+    handUntil = performance.now() + SETTLE_MS;
+  }
+
+  /** Where the area is scrolled along the Scrolling. */
+  function offset(): number {
+    return scrolling === "horizontal" ? area!.scrollLeft : area!.scrollTop;
+  }
+
+  function scrollAlong(position: number) {
+    if (scrolling === "horizontal") area!.scrollLeft = position;
+    else area!.scrollTop = position;
+  }
+
+  /** The farthest the area scrolls along the Scrolling. */
+  function farthest(): number {
+    return end(layout!, direction, size!);
+  }
+
+  let direction = $derived<Direction>(
+    scrolling === "horizontal" ? "horizontal" : "vertical",
+  );
+
+  /** Starts or stops the Autoscroll; at the end, it does not start. */
+  function toggleAutoscroll() {
+    if (autoscrolling) {
+      autoscrolling = false;
+      return;
+    }
+    if (!continuous || !area || !layout || !size) return;
+    // A pixel of slack: scrolling stops on fractions.
+    if (offset() >= farthest() - 1) return;
+    autoscrolling = true;
+  }
+
+  // Another Score, Page by page or a step of the History stop it.
+  let stops = $derived(`${score?.id}/${continuous}/${walks}`);
+  $effect(() => {
+    void stops;
+    autoscrolling = false;
+  });
+
+  // Each frame, moves on by the time elapsed: a frame late, as when the
+  // WebView slows a hidden window, catches up. The position is kept with
+  // its fractions, which the area rounds away at slow speeds.
+  $effect(() => {
+    if (!autoscrolling) return;
+    let previous = performance.now();
+    let position = untrack(offset);
+    let written = position;
+    let frame = requestAnimationFrame(step);
+    function step(now: number) {
+      const seconds = Math.max(0, now - previous) / 1000;
+      previous = now;
+      if (!area || !layout || !size || !score) {
+        autoscrolling = false;
+        return;
+      }
+      const at = offset();
+      // Moved otherwise: by hand, a turn or a Link.
+      if (Math.abs(at - written) >= 1) byHand();
+      if (now < handUntil || anchor || grab) {
+        position = written = at;
+      } else {
+        position = glideFor(
+          layout,
+          direction,
+          size,
+          position,
+          seconds,
+          score.spreadTime,
+        );
+        scrollAlong(position);
+        written = offset();
+        if (position >= farthest()) {
+          autoscrolling = false;
+          return;
+        }
+      }
+      frame = requestAnimationFrame(step);
+    }
+    return () => cancelAnimationFrame(frame);
+  });
 
   /** The Zoom the pages show at: Full width shows at Whole page
    * Horizontal. */
@@ -413,10 +515,15 @@
   function follow(key: string, page: number, place: Place | null) {
     // Page by page starts afresh after continuous scrolling.
     shown = null;
+    const spot = spotOf(page, place);
+    // The page and place given or told already: the view may have scrolled
+    // on since, by hand or by the Autoscroll, and stays where it is.
+    const known = spot === given || spot === told;
     const moves = moving(page, place);
     if (anchor || !area) return;
     const fresh = key !== followed;
     followed = key;
+    if (!fresh && known) return;
     if (!fresh && !moves && sheetUnder(centreOf())?.first === page) return;
     const sheet = layout!.sheets.find((sheet) => sheet.first === page);
     if (!sheet) return;
@@ -637,6 +744,8 @@
   /** Holding the middle button drags the page under the cursor; the
    * WebView's own autoscroll never starts. */
   function onmousedown(event: MouseEvent) {
+    // A drag of the page or of a scrollbar: the Autoscroll lets it.
+    byHand();
     if (event.button !== 1) return;
     event.preventDefault();
     const { scrollLeft: left, scrollTop: top } = area!;
@@ -664,10 +773,30 @@
       return;
     }
     if (ownsKey(event.target, event.key)) return;
+    if (continuous && autoscrollShortcut(event)) {
+      // Also keeps a focused button from reacting to Space.
+      event.preventDefault();
+      if (!event.repeat) toggleAutoscroll();
+      return;
+    }
+    // Any other key may scroll the area: the Autoscroll lets it.
+    byHand();
     const command = pageShortcut(event);
     if (!command) return;
     event.preventDefault();
     if (enabled(command)) act(command);
+  }
+
+  /** A focused button clicks when Space is released: Space is a shortcut,
+   * continuously. */
+  function onkeyup(event: KeyboardEvent) {
+    if (
+      continuous &&
+      autoscrollShortcut(event) &&
+      !ownsKey(event.target, event.key)
+    ) {
+      event.preventDefault();
+    }
   }
 
   /** Ctrl+wheel zooms a step each time the wheel adds up to `WHEEL_STEP`.
@@ -678,6 +807,7 @@
     let zooming = 0;
     let pushing = 0;
     const onwheel = (event: WheelEvent) => {
+      if (!event.ctrlKey) byHand();
       if (event.ctrlKey) {
         event.preventDefault();
         zooming += event.deltaY;
@@ -777,7 +907,7 @@
   ];
 </script>
 
-<svelte:window {onkeydown} {onmousemove} {onmouseup} />
+<svelte:window {onkeydown} {onkeyup} {onmousemove} {onmouseup} />
 
 <section class="viewer" aria-label="Viewer">
   {#if !score}
@@ -832,6 +962,15 @@
           {/each}
         </div>
         <div class="autoscroll">
+          <button
+            aria-label="Autoscroll"
+            aria-pressed={autoscrolling}
+            title={noAutoscroll ?? "Autoscroll (Space)"}
+            disabled={!continuous}
+            onclick={toggleAutoscroll}
+          >
+            {autoscrolling ? "⏸" : "▶"}
+          </button>
           <label title={noAutoscroll ?? "Seconds per spread"}>
             <input
               type="number"
