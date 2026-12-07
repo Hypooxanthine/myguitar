@@ -42,6 +42,9 @@
 
   /** How long the area keeps a new size before its page is asked again. */
   const SETTLE_MS = 150;
+  /** How often the Autoscroll renders the seen region sharp and tells
+   * the backend where the view is, as scrolling never settles. */
+  const AUTOSCROLL_SETTLE_MS = 500;
   /** The largest side the backend renders (`Size::MAX` in the core). */
   const MAX_SIDE = 4096;
   /** The widest page a region is rendered from (`Region::MAX_PAGE_SIDE`
@@ -209,6 +212,15 @@
     let position = untrack(offset);
     let written = position;
     let frame = requestAnimationFrame(step);
+    // Scrolling never settles meanwhile: what it does then is done every
+    // so often.
+    const settling = setInterval(() => {
+      if (!area) return;
+      scrolled = { left: area.scrollLeft, top: area.scrollTop };
+      forget();
+      refine();
+      tellPlace();
+    }, AUTOSCROLL_SETTLE_MS);
     function step(now: number) {
       const seconds = Math.max(0, now - previous) / 1000;
       previous = now;
@@ -239,7 +251,10 @@
       }
       frame = requestAnimationFrame(step);
     }
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearInterval(settling);
+    };
   });
 
   /** The Zoom the pages show at: Full width shows at Whole page

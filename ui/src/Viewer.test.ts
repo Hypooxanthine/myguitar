@@ -1488,3 +1488,29 @@ test("a new Spread time applies at once, from where the Autoscroll is", async ()
   vi.advanceTimersByTime(1000);
   expect(region.scrollTop).toBeCloseTo(reached + 123.2, -1);
 });
+
+test("while the Autoscroll runs, the seen region is refined and told every 500 ms", async () => {
+  fakeTime();
+  // 3200 × 4800 CSS pixels a page, 4816 with its gap: 481.6 px/s.
+  const { act, container, region, user } = vertical({
+    zoom: 800,
+    spreadTime: 10,
+  });
+  await arrive(container);
+  await user.click(autoscroll());
+  act.mockClear();
+  vi.advanceTimersByTime(520);
+  flushSync();
+  const top = region.scrollTop;
+  expect(top).toBeGreaterThan(200);
+  expect(act).toHaveBeenLastCalledWith({
+    type: "setPlace",
+    page: 1,
+    place: expect.objectContaining({ x: 0.0625 }),
+  });
+  const sharp = new URL(asked(container).at(-1)!).searchParams;
+  expect(sharp.get("pageWidth")).toBe("3200");
+  expect(Number(sharp.get("top"))).toBeGreaterThan(200);
+  vi.advanceTimersByTime(500);
+  expect(act).toHaveBeenCalledTimes(2);
+});
