@@ -22,6 +22,10 @@ pub struct MemoryFiles {
     pub full: bool,
     /// How many times the index was written.
     pub index_writes: usize,
+    /// The saved Annotations of each score.
+    pub annotations: BTreeMap<ScoreId, String>,
+    /// Makes reading Annotations fail.
+    pub annotations_unreadable: bool,
 }
 
 impl MemoryFiles {
@@ -108,5 +112,23 @@ impl Files for MemoryFiles {
 
     fn score_path(&self, id: ScoreId) -> PathBuf {
         PathBuf::from(format!("Library/{id}.pdf"))
+    }
+
+    fn read_annotations(&self, id: ScoreId) -> io::Result<Option<String>> {
+        if self.annotations_unreadable {
+            return Err(io::Error::other("bad sector"));
+        }
+        Ok(self.annotations.get(&id).cloned())
+    }
+
+    fn write_annotations(&mut self, id: ScoreId, text: &str) -> io::Result<()> {
+        self.check_space()?;
+        self.annotations.insert(id, text.to_owned());
+        Ok(())
+    }
+
+    fn remove_annotations(&mut self, id: ScoreId) -> io::Result<()> {
+        self.annotations.remove(&id);
+        Ok(())
     }
 }

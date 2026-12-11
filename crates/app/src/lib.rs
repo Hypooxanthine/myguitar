@@ -3,6 +3,7 @@
 //! The UI (in `ui/`) only sends user gestures as [`Action`]s and shows the
 //! returned [`View`]; every rule lives in `myguitar-core`.
 
+mod annotations;
 mod backend;
 mod disk;
 mod library;

@@ -32,4 +32,12 @@ pub trait Files {
     fn has_score(&self, id: ScoreId) -> bool;
     /// Where a score's PDF is stored.
     fn score_path(&self, id: ScoreId) -> PathBuf;
+
+    /// The saved Annotations of a score, `None` if it has none yet.
+    fn read_annotations(&self, id: ScoreId) -> io::Result<Option<String>>;
+    /// Replaces a score's Annotations all at once: a failure leaves the
+    /// previous ones.
+    fn write_annotations(&mut self, id: ScoreId, text: &str) -> io::Result<()>;
+    /// Removes a score's Annotations; having none is no error.
+    fn remove_annotations(&mut self, id: ScoreId) -> io::Result<()>;
 }

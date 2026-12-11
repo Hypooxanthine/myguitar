@@ -4,9 +4,11 @@
   import { onDestroy, tick, untrack } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
   import { type Anchor, anchorAt, scrollToKeep } from "./anchor";
+  import PageAnnotations from "./PageAnnotations.svelte";
   import { type Direction, end, glide as glideFor } from "./autoscroll";
   import type {
     Action,
+    AnnotationView,
     Link,
     Place,
     Scrolling,
@@ -120,6 +122,25 @@
     }
     return byPage;
   });
+  /** The Annotations of the Open score, by the page they sit on. */
+  let annotations = $derived.by(() => {
+    const byPage = new Map<number, AnnotationView[]>();
+    for (const annotation of score?.annotations ?? []) {
+      const page = annotation.page;
+      byPage.set(page, [...(byPage.get(page) ?? []), annotation]);
+    }
+    return byPage;
+  });
+  /** Whether a click on a page places an Annotation there. Never saved,
+   * and never together with the Autoscroll. */
+  let annotating = $state(false);
+
+  /** Starts or ends Annotating; starting stops the Autoscroll. */
+  function toggleAnnotating() {
+    annotating = !annotating;
+    if (annotating) autoscrolling = false;
+  }
+
   /** Null without a readable open score. */
   let pages = $derived(score?.pages ?? null);
   let sizes = $derived(score?.sizes ?? []);
@@ -194,6 +215,7 @@
     // A pixel of slack: scrolling stops on fractions.
     if (offset() >= farthest() - 1) return;
     autoscrolling = true;
+    annotating = false;
   }
 
   // Another Score, Page by page or a step of the History stop it.
@@ -201,6 +223,13 @@
   $effect(() => {
     void stops;
     autoscrolling = false;
+  });
+
+  // Another Score or a step of the History end Annotating.
+  let ends = $derived(`${score?.id}/${walks}`);
+  $effect(() => {
+    void ends;
+    annotating = false;
   });
 
   // Each frame, moves on by the time elapsed: a frame late, as when the
@@ -1001,6 +1030,17 @@
             <span aria-hidden="true">s / spread</span>
           </label>
         </div>
+        <div class="annotate">
+          <button
+            aria-pressed={annotating}
+            title={score.annotationsProblem ??
+              "Annotate: click a page to write on it"}
+            disabled={score.annotationsProblem !== null}
+            onclick={toggleAnnotating}
+          >
+            Annotate
+          </button>
+        </div>
         <div class="pages" role="group" aria-label="Pages per spread">
           {#each PER_SPREAD as per (per)}
             {@const label =
@@ -1047,6 +1087,9 @@
         This score cannot be shown: {score.problem}
       </p>
     {:else}
+      {#if score.annotationsProblem}
+        <p class="error" role="alert">{score.annotationsProblem}</p>
+      {/if}
       <!-- Focusable, so that the keyboard can scroll a zoomed page; the
            middle button drag is a mouse shortcut for the same scrolling. -->
       <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -1137,6 +1180,13 @@
                 >
                   ♪
                 </button>
+                <PageAnnotations
+                  {page}
+                  {box}
+                  annotations={annotations.get(page) ?? []}
+                  {annotating}
+                  {act}
+                />
               {/each}
             {/each}
           </div>
@@ -1209,6 +1259,7 @@
   .zoom,
   .scrolling,
   .autoscroll,
+  .annotate,
   .autoscroll label,
   .pages,
   .turns {

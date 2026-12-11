@@ -158,6 +158,8 @@ export function openScoreView(
     spreadTime: 60,
     place: null,
     links: [],
+    annotations: [],
+    annotationsProblem: null,
     ...changes,
   };
 }

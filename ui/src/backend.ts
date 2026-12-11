@@ -35,6 +35,10 @@ export type Action =
   | { type: "setSpreadTime"; spreadTime: number }
   | { type: "setPlace"; page: number; place: Place }
   | { type: "followLink"; page: number; place: Place }
+  | { type: "addAnnotation"; page: number; place: Place; text: string }
+  | { type: "setAnnotationText"; id: number; text: string }
+  | { type: "moveAnnotation"; id: number; place: Place }
+  | { type: "removeAnnotation"; id: number }
   | LibraryAction;
 
 /** A library gesture. Score ids come from the view. */
@@ -242,6 +246,21 @@ export interface OpenScoreView {
   place: Place | null;
   /** The Links between its pages, page by page. */
   links: Link[];
+  /** Its Annotations on its pages, in the order they were placed. */
+  annotations: AnnotationView[];
+  /** Why its Annotations cannot be shown or changed, if so. */
+  annotationsProblem: string | null;
+}
+
+/** A mark placed on a page of a Score: a text, for now. */
+export interface AnnotationView {
+  id: number;
+  /** The page it sits on, from 1. */
+  page: number;
+  /** Its top left corner, as shares of the page. */
+  place: Place;
+  kind: "text";
+  text: string;
 }
 
 /** An area of a page that leads to another place of the same Score. */

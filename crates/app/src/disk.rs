@@ -1,4 +1,5 @@
-//! The library's files on disk: `<folder>/library.json` and `<folder>/<id>.pdf`.
+//! The library's files on disk: `<folder>/library.json`, `<folder>/<id>.pdf`
+//! and `<folder>/<id>.annotations.json`.
 
 use std::fs;
 use std::io;
@@ -21,6 +22,10 @@ impl DiskFiles {
 
     pub fn folder(&self) -> &Path {
         &self.folder
+    }
+
+    fn annotations_path(&self, id: ScoreId) -> PathBuf {
+        self.folder.join(format!("{id}.annotations.json"))
     }
 
     /// Writes a temporary file then renames it over `path`: a crash while
@@ -94,6 +99,25 @@ impl Files for DiskFiles {
     fn score_path(&self, id: ScoreId) -> PathBuf {
         self.folder.join(format!("{id}.pdf"))
     }
+
+    fn read_annotations(&self, id: ScoreId) -> io::Result<Option<String>> {
+        match fs::read_to_string(self.annotations_path(id)) {
+            Ok(text) => Ok(Some(text)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn write_annotations(&mut self, id: ScoreId, text: &str) -> io::Result<()> {
+        self.replace(&self.annotations_path(id), text.as_bytes())
+    }
+
+    fn remove_annotations(&mut self, id: ScoreId) -> io::Result<()> {
+        match fs::remove_file(self.annotations_path(id)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -142,6 +166,27 @@ mod tests {
         files.remove_score(id).unwrap();
         assert!(!files.has_score(id));
         assert!(files.remove_score(id).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn annotations_are_stored_by_id() {
+        let root = temp_folder("annotations");
+        let mut files = DiskFiles::new(root.clone());
+        let id = ScoreId(7);
+        assert_eq!(files.read_annotations(id).unwrap(), None);
+        files.remove_annotations(id).unwrap();
+        files.write_annotations(id, "one").unwrap();
+        files.write_annotations(id, "two").unwrap();
+        assert_eq!(files.read_annotations(id).unwrap().as_deref(), Some("two"));
+        assert!(root.join("7.annotations.json").is_file());
+        assert!(!root.join("7.annotations.json.tmp").exists());
+        files.remove_annotations(id).unwrap();
+        assert_eq!(files.read_annotations(id).unwrap(), None);
+        // A folder in its place can be neither read nor removed.
+        fs::create_dir_all(root.join("8.annotations.json/inside")).unwrap();
+        assert!(files.read_annotations(ScoreId(8)).is_err());
+        assert!(files.remove_annotations(ScoreId(8)).is_err());
         fs::remove_dir_all(root).unwrap();
     }
 

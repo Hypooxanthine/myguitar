@@ -6,6 +6,8 @@
 #   input.ps1 -Button Left -X 300 -Y 200  at a point, in CSS pixels of the page
 #   input.ps1 -Button Left -Double -At "text=Some score"
 #   input.ps1 -Wheel 3 [-Ctrl] [-Shift] [-At ...]   notches down (negative: up)
+#   input.ps1 -Button Left -At "text=Some note" -DragX 40 -DragY 20
+#                                         press, move by CSS pixels, release
 #   input.ps1 -Window "^Open$" -Text "C:\x.pdf" -Key Enter   a native dialog
 #   input.ps1 -Shot C:\...\shot.png       a screenshot of the window, as on screen
 # Keys are System.Windows.Forms.Keys names (Left, PageDown, Space, A, F2,
@@ -26,6 +28,9 @@ param(
     [string]$At,
     [int]$X = -1,
     [int]$Y = -1,
+    # With -Button: a drag by this many CSS pixels instead of a click.
+    [int]$DragX = 0,
+    [int]$DragY = 0,
     # A regex on the title of another window of myguitar, such as a file
     # dialog. Default: the main window.
     [string]$Window,
@@ -179,10 +184,24 @@ if ($Button) {
     $data = @{ X1 = 1; X2 = 2 }[$Button]
     if (-not $data) { $data = 0 }
     $clicks = if ($Double) { 2 } else { 1 }
-    foreach ($click in 1..$clicks) {
+    if ($DragX -or $DragY) {
+        # Pressed, moved in small steps as a hand would, then released.
         [Input]::mouse_event($flags[$Button][0], 0, 0, $data, [UIntPtr]::Zero)
+        $steps = 10
+        foreach ($step in 1..$steps) {
+            Start-Sleep -Milliseconds 20
+            $toX = $atX + [int]($DragX * $scale * $step / $steps)
+            $toY = $atY + [int]($DragY * $scale * $step / $steps)
+            [Input]::SetCursorPos($toX, $toY) | Out-Null
+        }
+        Start-Sleep -Milliseconds 50
         [Input]::mouse_event($flags[$Button][1], 0, 0, $data, [UIntPtr]::Zero)
-        if ($Double) { Start-Sleep -Milliseconds 60 }
+    } else {
+        foreach ($click in 1..$clicks) {
+            [Input]::mouse_event($flags[$Button][0], 0, 0, $data, [UIntPtr]::Zero)
+            [Input]::mouse_event($flags[$Button][1], 0, 0, $data, [UIntPtr]::Zero)
+            if ($Double) { Start-Sleep -Milliseconds 60 }
+        }
     }
 }
 

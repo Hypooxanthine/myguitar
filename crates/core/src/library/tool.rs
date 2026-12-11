@@ -183,6 +183,11 @@ impl<F: Files> Library<F> {
         &self.files
     }
 
+    /// Saves the Annotations of a score, replacing them all at once.
+    pub fn write_annotations(&mut self, id: ScoreId, text: &str) -> std::io::Result<()> {
+        self.files.write_annotations(id, text)
+    }
+
     /// Lets tests change the files behind the library's back.
     #[cfg(any(test, feature = "test-support"))]
     pub fn files_mut(&mut self) -> &mut F {
@@ -509,8 +514,8 @@ impl<F: Files> Library<F> {
         Ok(())
     }
 
-    /// Removes the selected scores and their stored PDFs, all or none, in
-    /// one save; their sources are never touched.
+    /// Removes the selected scores with their stored PDFs and Annotations,
+    /// all or none, in one save; their sources are never touched.
     pub fn delete_selected(&mut self) -> Result<()> {
         let ids = self.selected();
         if ids.is_empty() {
@@ -526,6 +531,7 @@ impl<F: Files> Library<F> {
         for id in ids {
             // The index no longer knows it: a leftover file is harmless.
             let _ = self.files.remove_score(id);
+            let _ = self.files.remove_annotations(id);
             self.missing.remove(&id);
         }
         self.selection.clear();
@@ -1614,11 +1620,18 @@ mod tests {
     fn deleting_the_selection_removes_the_copies_only() {
         let mut library = sample();
         let (layla, tears) = (id_of(&library, "Layla"), id_of(&library, "Tears"));
+        let blackbird = id_of(&library, "Blackbird");
+        for id in [layla, blackbird] {
+            library.files_mut().write_annotations(id, "{}").unwrap();
+        }
         select(&mut library, &["Layla", "Tears"]);
         library.delete_selected().unwrap();
         assert_eq!(titles(&library), ["Blackbird"]);
         assert!(library.selection().is_empty());
         assert!(!library.files().has_score(layla) && !library.files().has_score(tears));
+        // Their Annotations go with them.
+        let annotated: Vec<_> = library.files().annotations.keys().copied().collect();
+        assert_eq!(annotated, [blackbird]);
         assert!(
             library
                 .files()
@@ -2096,6 +2109,15 @@ mod tests {
         }
         fn score_path(&self, id: ScoreId) -> PathBuf {
             self.0.score_path(id)
+        }
+        fn read_annotations(&self, id: ScoreId) -> std::io::Result<Option<String>> {
+            self.0.read_annotations(id)
+        }
+        fn write_annotations(&mut self, id: ScoreId, text: &str) -> std::io::Result<()> {
+            self.0.write_annotations(id, text)
+        }
+        fn remove_annotations(&mut self, id: ScoreId) -> std::io::Result<()> {
+            self.0.remove_annotations(id)
         }
     }
 

@@ -7,16 +7,18 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
+use myguitar_core::annotation::{self, Annotation, AnnotationId, Annotations, Mark, Text};
 use myguitar_core::history::History;
 use myguitar_core::library::{Files, Library, Progress, ScoreId};
 use myguitar_core::metronome::{
     BeatUnit, InvalidSetting, Metronome, Player, Subdivision, Tempo, TimeSignature, Volume,
 };
 use myguitar_core::viewer::{
-    Page, PagesPerSpread, Pdf, Place, Scrolling, SpreadTime, Viewer, Zoom,
+    Contents, Page, PagesPerSpread, Pdf, Place, Scrolling, SpreadTime, Viewer, Zoom,
 };
 use serde::{Deserialize, Serialize};
 
+use crate::annotations::{AnnotationFailure, Notes};
 use crate::library::{self, Desktop, LibraryAction, LibraryFailure, LibraryView};
 use crate::storage::Saved;
 use crate::viewer::{self, ViewerView};
@@ -162,6 +164,27 @@ pub enum Action {
         page: Page,
         place: Place,
     },
+    /// Places a text Annotation on `page` of the Open score, its top left
+    /// corner at `place`. A text left empty places nothing.
+    AddAnnotation {
+        page: Page,
+        place: Place,
+        text: String,
+    },
+    /// Changes the text of an Annotation of the Open score; an empty text
+    /// removes it.
+    SetAnnotationText {
+        id: u64,
+        text: String,
+    },
+    /// Moves an Annotation of the Open score within its page.
+    MoveAnnotation {
+        id: u64,
+        place: Place,
+    },
+    RemoveAnnotation {
+        id: u64,
+    },
     /// Any other type: a library action.
     #[serde(untagged)]
     Library(LibraryAction),
@@ -174,6 +197,8 @@ pub enum ActionError {
     Setting(#[from] InvalidSetting),
     #[error(transparent)]
     Library(#[from] LibraryFailure),
+    #[error(transparent)]
+    Annotation(#[from] AnnotationFailure),
 }
 
 /// Everything the UI shows, sent back after every action.
@@ -225,6 +250,8 @@ pub struct Backend<P, F> {
     metronome: Metronome<P>,
     library: LibrarySetup<F>,
     viewer: Viewer,
+    /// The Annotations of the Open score.
+    notes: Notes,
     /// Shared with the page renderer, which runs outside the backend.
     pdf: Arc<dyn Pdf + Send + Sync>,
     layout: Layout,
@@ -255,6 +282,7 @@ impl<P: Player, F: Files> Backend<P, F> {
             metronome: Metronome::new(saved.settings, player),
             library,
             viewer,
+            notes: Notes::default(),
             pdf,
             layout: saved.layout,
             history: History::default(),
@@ -264,6 +292,7 @@ impl<P: Player, F: Files> Backend<P, F> {
         if let Some(start) = backend.step() {
             backend.history = History::starting_at(start);
         }
+        backend.follow_notes();
         backend
     }
 
@@ -346,6 +375,28 @@ impl<P: Player, F: Files> Backend<P, F> {
                 self.viewer.set_place(page, place);
                 self.visited(now);
             }
+            Action::AddAnnotation { page, place, text } => {
+                let Some(text) = Text::new(&text).map_err(AnnotationFailure::from)? else {
+                    return Ok(self.view());
+                };
+                self.within(page)?;
+                let annotation = Annotation {
+                    page,
+                    place,
+                    mark: Mark::Text { text },
+                };
+                self.annotate(|annotations| Some(annotations.add(annotation)))?;
+            }
+            Action::SetAnnotationText { id, text } => {
+                let text = Text::new(&text).map_err(AnnotationFailure::from)?;
+                self.annotate_existing(id, |annotations, id| annotations.set_text(id, text))?;
+            }
+            Action::MoveAnnotation { id, place } => {
+                self.annotate_existing(id, |annotations, id| annotations.move_to(id, place))?;
+            }
+            Action::RemoveAnnotation { id } => {
+                self.annotate_existing(id, |annotations, id| annotations.remove(id))?;
+            }
             Action::Library(action) => {
                 let reimport = action == LibraryAction::ReimportSelected;
                 let LibrarySetup {
@@ -355,10 +406,63 @@ impl<P: Player, F: Files> Backend<P, F> {
                 let applied = library::apply(library, desktop.as_ref(), pdf, action, progress);
                 // Even a failed action may have changed some scores.
                 viewer::follow(&mut self.viewer, library, self.pdf.as_ref(), reimport);
+                self.follow_notes();
                 applied?;
             }
         }
+        self.follow_notes();
         Ok(self.view())
+    }
+
+    /// Reads the Annotations of the Open score when another one opens.
+    fn follow_notes(&mut self) {
+        let open = self.viewer.open_score().map(|open| open.id);
+        self.notes.follow(open, self.library.library.files());
+    }
+
+    /// Checks that `page` is a page of the Open score.
+    fn within(&self, page: Page) -> Result<(), AnnotationFailure> {
+        let open = self.viewer.open_score().ok_or(AnnotationFailure::NoScore)?;
+        match &open.contents {
+            Contents::Pages { sizes, .. } if page.number() <= sizes.count().get() => Ok(()),
+            _ => Err(AnnotationFailure::NoPage(page.number())),
+        }
+    }
+
+    /// Changes the Annotations of the Open score, and saves them.
+    fn annotate(
+        &mut self,
+        change: impl FnOnce(&mut Annotations) -> Option<annotation::Step>,
+    ) -> Result<(), AnnotationFailure> {
+        let id = self
+            .viewer
+            .open_score()
+            .ok_or(AnnotationFailure::NoScore)?
+            .id;
+        self.notes.change(id, &mut self.library.library, change)?;
+        Ok(())
+    }
+
+    /// Changes the Annotation `id` of the Open score, which must exist.
+    fn annotate_existing(
+        &mut self,
+        id: u64,
+        change: impl FnOnce(&mut Annotations, AnnotationId) -> Option<annotation::Step>,
+    ) -> Result<(), AnnotationFailure> {
+        let id = AnnotationId(id);
+        let mut missing = false;
+        self.annotate(|annotations| {
+            missing = annotations.get(id).is_none();
+            if missing {
+                None
+            } else {
+                change(annotations, id)
+            }
+        })?;
+        if missing {
+            return Err(AnnotationFailure::NoAnnotation);
+        }
+        Ok(())
     }
 
     /// Shows a Score in the Viewer, and records it as opened. A missing
@@ -482,7 +586,7 @@ impl<P: Player, F: Files> Backend<P, F> {
             library: (self.layout.tool == Some(ToolId::Library))
                 .then(|| library::view(&self.library.library, &self.library.location)),
             viewer: (self.layout.tool == Some(ToolId::Viewer))
-                .then(|| viewer::view(&self.viewer, &self.library.library)),
+                .then(|| viewer::view(&self.viewer, &self.library.library, &self.notes)),
         }
     }
 

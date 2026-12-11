@@ -54,7 +54,7 @@ The first step of an **Import**: myguitar examines the chosen files and folders 
 The file on the computer a **Score** was imported from, as it was named at **Import**.
 
 **Reimport**:
-Replacing the PDF of a **Score** with the current content of its **Source**. Its title, **Tags**, **Zoom**, **Scrolling**, **Pages per spread** and **Spread time** are kept; its **First page of music** is found again.
+Replacing the PDF of a **Score** with the current content of its **Source**. Its title, **Tags**, **Zoom**, **Scrolling**, **Pages per spread**, **Spread time**, **Annotations** and whether they are hidden are kept, those on pages the new PDF lacks hidden until a later **Reimport** brings the pages back; its **First page of music** is found again.
 
 **Tag**:
 A label the user attaches to **Scores** to group them. A **Score** can have any number of **Tags**.
@@ -134,7 +134,7 @@ The pages the **Viewer** shows side by side, as many as **Pages per spread**. Th
 _Avoid_: double page, block
 
 **Autoscroll**:
-The **Viewer** moving by itself through a **Score**, one **Spread** every **Spread time**, until the user stops it or the **Score** ends. Only with **Vertical** or **Horizontal** **Scrolling**. Scrolling by hand moves it on without stopping it; opening another **Score**, showing another **Tool**, **Back** or **Forward** stop it. It is always stopped when a **Score** opens.
+The **Viewer** moving by itself through a **Score**, one **Spread** every **Spread time**, until the user stops it or the **Score** ends. Only with **Vertical** or **Horizontal** **Scrolling**. Scrolling by hand moves it on without stopping it; opening another **Score**, showing another **Tool**, **Annotating**, **Back** or **Forward** stop it. It is always stopped when a **Score** opens.
 _Avoid_: auto-scroll, play, playback
 
 **Spread time**:
@@ -144,6 +144,24 @@ _Avoid_: scroll speed, speed, tempo
 **Link**:
 An area of a page of a **Score** that leads to another place in the same **Score** when followed. Following it keeps the **Zoom**, and puts that place at the top of the **Viewer** as far as it can scroll.
 _Avoid_: anchor, hyperlink
+
+**Annotation**:
+A mark the user places at a spot of a page of a **Score** in the **Viewer**, such as a short text, which grows and shrinks with the page. myguitar keeps it apart from the PDF, which stays untouched, so it shows only in myguitar.
+_Avoid_: note (a musical note), comment, memo
+
+**Annotating**:
+The state of the **Viewer** in which a click on a page places an **Annotation** there and the **Annotations** can be changed; outside it they are only shown. It shows the **Annotations** if they were hidden, never runs together with the **Autoscroll**, and ends when another **Score** opens, another **Tool** shows, or with **Back** or **Forward**.
+_Avoid_: edit mode, annotation mode
+
+**Undo**:
+Taking back, while **Annotating**, the last creation, move, deletion or text edit of an **Annotation** of the **Open score**. Each **Score** keeps its own steps until myguitar closes; hiding the **Annotations** or **Annotating** itself are not steps.
+_Avoid_: cancel, revert
+
+**Redo**:
+Doing again a step taken back by **Undo**. Any new change of an **Annotation** forgets the steps left to redo.
+
+**Hidden annotations**:
+A **Score** whose **Annotations** the **Viewer** does not show, as the user chose from the **Viewer**. Hiding them ends **Annotating**. Each **Score** keeps its own choice; a **Score** never set shows them.
 
 **History**:
 The sequence of **Tools** shown during a session, walked with **Back** and **Forward**. For the **Viewer**, each step also holds its **Open score** and where it was on the page, so **Back** can open a previous **Score** again. Only showing another **Tool**, opening a **Score**, or following a **Link** adds to it; it starts afresh at each launch.

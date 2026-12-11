@@ -6,6 +6,8 @@ use myguitar_core::viewer::{
 };
 use serde::Serialize;
 
+use crate::annotations::{AnnotationView, Notes};
+
 /// What the Viewer shows.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -44,6 +46,11 @@ pub struct OpenScoreView {
     /// The Links between its pages, page by page; empty when the PDF cannot
     /// be read.
     pub links: Vec<Link>,
+    /// Its Annotations on its pages, in the order they were placed; empty
+    /// when the PDF cannot be read.
+    pub annotations: Vec<AnnotationView>,
+    /// Why its Annotations cannot be shown or changed, if so.
+    pub annotations_problem: Option<String>,
 }
 
 /// What the Viewer can know of a Score's PDF. A missing file or a PDF
@@ -88,7 +95,7 @@ pub fn follow<F: Files>(viewer: &mut Viewer, library: &Library<F>, pdf: &dyn Pdf
     }
 }
 
-pub fn view<F: Files>(viewer: &Viewer, library: &Library<F>) -> ViewerView {
+pub fn view<F: Files>(viewer: &Viewer, library: &Library<F>, notes: &Notes) -> ViewerView {
     let score = viewer.open_score().map(|open| {
         let settings = open.settings;
         let (pages, sizes, links, problem, music) = match &open.contents {
@@ -107,6 +114,7 @@ pub fn view<F: Files>(viewer: &Viewer, library: &Library<F>) -> ViewerView {
                 settings.first_page_of_music,
             ),
         };
+        let (annotations, annotations_problem) = notes.view(open.id, pages.unwrap_or(0));
         OpenScoreView {
             id: open.id.0,
             title: library
@@ -124,6 +132,8 @@ pub fn view<F: Files>(viewer: &Viewer, library: &Library<F>) -> ViewerView {
             spread_time: settings.spread_time,
             place: open.place,
             links,
+            annotations,
+            annotations_problem,
         }
     });
     ViewerView { score }
@@ -214,7 +224,8 @@ mod tests {
                 "id": 1, "title": "Layla", "page": 1, "pages": 7, "sizes": vec![a4; 7],
                 "problem": null,
                 "zoom": "wholePage", "pagesPerSpread": 2, "firstPageOfMusic": 1,
-                "scrolling": "pageByPage", "spreadTime": 60, "place": null, "links": []
+                "scrolling": "pageByPage", "spreadTime": 60, "place": null, "links": [],
+                "annotations": [], "annotationsProblem": null
             } })
         );
     }
@@ -266,7 +277,8 @@ mod tests {
                 "id": 2, "title": "Blackbird", "page": 1, "pages": null, "sizes": [],
                 "problem": "damaged",
                 "zoom": "wholePage", "pagesPerSpread": 2, "firstPageOfMusic": 1,
-                "scrolling": "pageByPage", "spreadTime": 60, "place": null, "links": []
+                "scrolling": "pageByPage", "spreadTime": 60, "place": null, "links": [],
+                "annotations": [], "annotationsProblem": null
             } })
         );
     }
@@ -362,6 +374,163 @@ mod tests {
         let score = view.viewer.unwrap().score.unwrap();
         assert_eq!(score.first_page_of_music, 2, "found again");
         assert_eq!((score.page, score.pages), (4, Some(4)), "the last Spread");
+    }
+
+    /// The Annotations of the Open score, as the UI reads them.
+    fn annotations(view: &View) -> serde_json::Value {
+        shown(view)["score"]["annotations"].clone()
+    }
+
+    fn annotation(id: u64, page: u16, x: f64, text: &str) -> serde_json::Value {
+        json!({ "id": id, "page": page, "place": { "x": x, "y": 0.5 },
+            "kind": "text", "text": text })
+    }
+
+    #[test]
+    fn annotations_are_placed_edited_moved_and_removed() {
+        let (mut backend, _) = backend();
+        let view = send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        assert_eq!(annotations(&view), json!([]));
+        assert_eq!(shown(&view)["score"]["annotationsProblem"], json!(null));
+        let add = |page: u16, text: &str| {
+            json!({ "type": "addAnnotation", "page": page,
+                "place": { "x": 0.25, "y": 0.5 }, "text": text })
+        };
+        send(&mut backend, add(2, "  palm mute "));
+        let view = send(&mut backend, add(7, "let\nring"));
+        assert_eq!(
+            annotations(&view),
+            json!([
+                annotation(0, 2, 0.25, "palm mute"),
+                annotation(1, 7, 0.25, "let\nring")
+            ])
+        );
+        // An empty text places nothing.
+        let view = send(&mut backend, add(3, " \n "));
+        assert_eq!(annotations(&view).as_array().unwrap().len(), 2);
+
+        send(
+            &mut backend,
+            json!({ "type": "setAnnotationText", "id": 0, "text": "slide" }),
+        );
+        let view = send(
+            &mut backend,
+            json!({ "type": "moveAnnotation", "id": 0, "place": { "x": 0.75, "y": 0.5 } }),
+        );
+        assert_eq!(annotations(&view)[0], annotation(0, 2, 0.75, "slide"));
+        // An empty text removes it, as removing does.
+        send(
+            &mut backend,
+            json!({ "type": "setAnnotationText", "id": 0, "text": "" }),
+        );
+        let view = send(&mut backend, json!({ "type": "removeAnnotation", "id": 1 }));
+        assert_eq!(annotations(&view), json!([]));
+    }
+
+    #[test]
+    fn annotations_are_checked() {
+        let (mut backend, _) = backend();
+        let place = json!({ "x": 0.25, "y": 0.5 });
+        let add = |page: u16, text: &str| json!({ "type": "addAnnotation", "page": page, "place": place, "text": text });
+        assert_eq!(
+            act(&mut backend, add(1, "x")).unwrap_err().to_string(),
+            "No score is open."
+        );
+        send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        assert_eq!(
+            act(&mut backend, add(8, "x")).unwrap_err().to_string(),
+            "This score has no page 8."
+        );
+        assert_eq!(
+            act(&mut backend, add(1, &"x".repeat(1001)))
+                .unwrap_err()
+                .to_string(),
+            "an annotation holds at most 1000 characters"
+        );
+        for missing in [
+            json!({ "type": "setAnnotationText", "id": 5, "text": "x" }),
+            json!({ "type": "moveAnnotation", "id": 5, "place": place }),
+            json!({ "type": "removeAnnotation", "id": 5 }),
+        ] {
+            assert_eq!(
+                act(&mut backend, missing).unwrap_err().to_string(),
+                "This annotation no longer exists."
+            );
+        }
+        for wrong in [
+            json!({ "type": "addAnnotation", "page": 0, "place": place, "text": "x" }),
+            json!({ "type": "addAnnotation", "page": 1, "place": { "x": 1.5, "y": 0 }, "text": "x" }),
+            json!({ "type": "addAnnotation", "page": 1, "place": place }),
+            json!({ "type": "moveAnnotation", "id": -1, "place": place }),
+        ] {
+            assert!(
+                serde_json::from_value::<Action>(wrong.clone()).is_err(),
+                "{wrong}"
+            );
+        }
+        // An unreadable PDF has no page to place one on.
+        send(&mut backend, json!({ "type": "openScore", "id": 2 }));
+        assert_eq!(
+            act(&mut backend, add(1, "x")).unwrap_err().to_string(),
+            "This score has no page 1."
+        );
+    }
+
+    #[test]
+    fn each_score_shows_its_saved_annotations_on_its_pages() {
+        let mut library = library_setup();
+        let saved = json!({ "version": 1, "annotations": [
+            annotation(3, 2, 0.5, "palm mute"), annotation(4, 9, 0.5, "past the end")
+        ] });
+        let files = library.library.files_mut();
+        files.annotations.insert(ScoreId(1), saved.to_string());
+        files.annotations.insert(ScoreId(2), "{ damaged".into());
+        let (mut backend, _) = backend_over(saved_viewer(1, 1), library);
+        // Kept, but not shown past the last page.
+        assert_eq!(
+            annotations(&backend.view()),
+            json!([annotation(3, 2, 0.5, "palm mute")])
+        );
+        let view = send(&mut backend, json!({ "type": "openScore", "id": 2 }));
+        let problem = shown(&view)["score"]["annotationsProblem"].clone();
+        assert!(
+            problem
+                .as_str()
+                .unwrap()
+                .starts_with("The annotations of this score cannot be shown"),
+            "{problem}"
+        );
+        let view = send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        assert_eq!(annotations(&view).as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn reimport_keeps_the_annotations_past_the_last_page() {
+        let mut library = library_setup();
+        let source = "C:/In/Blues/Layla.pdf";
+        library
+            .library
+            .files_mut()
+            .add(source, b"%PDF-1.7 layla v2");
+        let (mut backend, pdf) = backend_over(in_library(), library);
+        send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        send(
+            &mut backend,
+            json!({ "type": "addAnnotation", "page": 6,
+                "place": { "x": 0.5, "y": 0.5 }, "text": "coda" }),
+        );
+        layla_selected_at_its_last_page(&mut backend);
+        pdf.set_pages("Library/1.pdf", 4);
+        send(&mut backend, json!({ "type": "reimportSelected" }));
+        let view = send(
+            &mut backend,
+            json!({ "type": "chooseTool", "tool": "viewer" }),
+        );
+        assert_eq!(annotations(&view), json!([]), "page 6 is gone");
+        // A PDF with the page again shows it again.
+        pdf.set_pages("Library/1.pdf", 7);
+        let view = send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        assert_eq!(annotations(&view), json!([annotation(0, 6, 0.5, "coda")]));
     }
 
     fn saved_viewer(id: u64, page: u16) -> Saved {

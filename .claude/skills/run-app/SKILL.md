@@ -39,7 +39,7 @@ It refuses to start if myguitar is already running, or if a backup from an earli
 2. Starts `npm run tauri dev`, with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`. The log goes to `%TEMP%\myguitar-run\app.log`. A Rust change is rebuilt there: a cold build can take minutes.
 3. Waits until the page answers on CDP.
 
-The app opens on the user's real Library and state. **Without `-WholeLibrary`, never import, reimport or delete Scores**, nor touch their PDFs: the backup would not cover them. With it, anything goes, even damaging `library.json` or a stored PDF by hand.
+The app opens on the user's real Library and state. **Without `-WholeLibrary`, never import, reimport or delete Scores, nor annotate them**, nor touch their PDFs or Annotations (`Library\<id>.annotations.json`): the backup would not cover them. With it, anything goes, even damaging `library.json` or a stored PDF by hand.
 
 ### Restart: what persists
 
@@ -85,10 +85,12 @@ Useful reads: `document.querySelector('section[aria-label]')` is the Library or 
 & $S/input.ps1 -Button X1                                 # mouse back; X2 forward
 & $S/input.ps1 -Wheel 3                                   # 3 notches down; -3 up
 & $S/input.ps1 -Wheel -1 -Ctrl -At "text=Page"            # zoom in over the page
+& $S/input.ps1 -Button Left -At "text=Annotation on page 1: x" -DragX 40 -DragY 20   # drag by CSS pixels
 & $S/input.ps1 -Shot C:\...\window.png                    # the window as on screen
 ```
 
 - It brings the window to the front, moves the cursor (to the element of `-At`, to `-X`/`-Y` in CSS pixels of the page, else the window's centre), then sends real input through Windows (`keybd_event` with scan codes, `SendInput` Unicode text, `mouse_event`): modifiers down, text, key, wheel, button, modifiers up. It waits 0.5 s after.
+- With `-DragX`/`-DragY`, the button is pressed, the cursor moved by that many CSS pixels in ten steps, then released: a drag rather than a click.
 - Key names are `System.Windows.Forms.Keys` names: `Left`, `PageDown`, `Space`, `F2`, `Delete`, `Back`, `Apps` (context menu key), `D0` for the 0 above the letters.
 - `-Text` types any characters whatever the keyboard layout (the user's is French AZERTY: never send letter keys to type text).
 - **Call it with `&` from PowerShell**, not `powershell -File`: `-File` mangles arguments holding double quotes. And PowerShell reads curly quotes “ ” as quotes: put such text in single quotes (`-At 'text=Use “Blues”'`).
