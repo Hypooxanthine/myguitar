@@ -1,6 +1,6 @@
 # Annotations are kept apart from the PDF, one file per Score
 
-The Annotations of a Score are saved in `Documents\myguitar\Library\<id>.annotations.json`, next to its `<id>.pdf`, versioned like every saved file (ADR 0009). The PDF is never written to, as ADR 0004 requires. Each Annotation is anchored to a page number and to a position given as a fraction of the page's width and height, so it follows the page through every Zoom, Spread and Scrolling, and its size is relative to the page too. Each Annotation carries its kind, text only for now: freehand ink and shapes are planned next and will use the same page coordinates.
+The Annotations of a Score are saved in `Documents\myguitar\Library\<id>.annotations.json`, next to its `<id>.pdf`, versioned like every saved file (ADR 0009). The PDF is never written to, as ADR 0004 requires. Each Annotation is anchored to a page number and to a position given as a fraction of the page's width and height, so it follows the page through every Zoom, Spread and Scrolling, and its size is relative to the page too. Each Annotation carries its kind: a text, or a Stroke drawn with the Pen through points in the same page coordinates. Shapes are planned next and will use them too.
 
 ## Considered Options
 

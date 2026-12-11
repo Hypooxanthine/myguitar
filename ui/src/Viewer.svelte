@@ -34,14 +34,17 @@
     zoomOf,
   } from "./layout";
   import {
+    type AnnotationKind,
     type PageCommand,
     type ZoomCommand,
     autoscrollShortcut,
     editShortcut,
+    kindShortcut,
     ownsKey,
     pageShortcut,
     zoomShortcut,
   } from "./shortcuts";
+  import { chosen } from "./annotation-kind";
 
   /** How long the area keeps a new size before its page is asked again. */
   const SETTLE_MS = 150;
@@ -135,6 +138,20 @@
   /** Whether a click on a page places an Annotation there. Never saved,
    * and never together with the Autoscroll. */
   let annotating = $state(false);
+
+  /** What Annotating places on a page, kept while myguitar runs. */
+  let kind = $state<AnnotationKind>(chosen.kind);
+
+  function choose(picked: AnnotationKind) {
+    kind = picked;
+    chosen.kind = picked;
+  }
+
+  const KINDS: [AnnotationKind, string, string][] = [
+    ["text", "Text", "Text (T): click a page to write on it"],
+    ["pen", "Pen", "Pen (P): draw on the pages"],
+    ["eraser", "Eraser", "Eraser (E): remove what it passes over"],
+  ];
 
   /** Whether the Open score's Annotations are hidden. */
   let hidden = $derived(score?.annotationsHidden ?? false);
@@ -838,6 +855,12 @@
       if (can) act(editing);
       return;
     }
+    const picked = annotating ? kindShortcut(event) : null;
+    if (picked) {
+      event.preventDefault();
+      choose(picked);
+      return;
+    }
     if (continuous && autoscrollShortcut(event)) {
       // Also keeps a focused button from reacting to Space.
       event.preventDefault();
@@ -1054,8 +1077,7 @@
         <div class="annotate">
           <button
             aria-pressed={annotating}
-            title={score.annotationsProblem ??
-              "Annotate: click a page to write on it"}
+            title={score.annotationsProblem ?? "Annotate the pages"}
             disabled={score.annotationsProblem !== null}
             onclick={toggleAnnotating}
           >
@@ -1070,6 +1092,17 @@
             Hide annotations
           </button>
           {#if annotating}
+            <div class="kinds" role="group" aria-label="Annotation kind">
+              {#each KINDS as [each, label, title] (each)}
+                <button
+                  aria-pressed={kind === each}
+                  {title}
+                  onclick={() => choose(each)}
+                >
+                  {label}
+                </button>
+              {/each}
+            </div>
             <button
               aria-label="Undo"
               title="Undo (Ctrl+Z)"
@@ -1232,6 +1265,7 @@
                   {box}
                   annotations={hidden ? [] : (annotations.get(page) ?? [])}
                   {annotating}
+                  {kind}
                   {act}
                 />
               {/each}
@@ -1307,6 +1341,7 @@
   .scrolling,
   .autoscroll,
   .annotate,
+  .kinds,
   .autoscroll label,
   .pages,
   .turns {

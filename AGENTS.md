@@ -10,8 +10,8 @@
 - Done: the metronome.
 - In progress: the score library (import, tags, filter). Scores stay opaque PDFs: no conversion to an internal format (see `docs/adr/0004-library-owns-copies-of-scores.md`).
 - Done: the score viewer inside myguitar, page by page (issue #1, `docs/adr/0005-scores-rendered-by-pdfium-in-the-backend.md`).
-- Done: in the viewer, zoom, Two pages, Page by page or continuous scrolling, Links within a Score (issues #7, #13, #14), the History of Tools and Scores (issue #12), the Autoscroll at a Spread time per Score (issue #29), and text Annotations on the pages, with Undo and Redo (issue #34, `docs/adr/0010-annotations-kept-apart-from-the-pdf.md`).
-- Next: ink and shape Annotations.
+- Done: in the viewer, zoom, Two pages, Page by page or continuous scrolling, Links within a Score (issues #7, #13, #14), the History of Tools and Scores (issue #12), the Autoscroll at a Spread time per Score (issue #29), text Annotations on the pages, with Undo and Redo (issue #34, `docs/adr/0010-annotations-kept-apart-from-the-pdf.md`), and Strokes drawn with the Pen and removed with the Eraser (issue #38).
+- Next: shape Annotations.
 - Later: PDF sheet compaction, image to PDF conversion, microphone listening. Do not implement any of these yet.
 
 ## Technical

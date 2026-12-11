@@ -98,6 +98,22 @@ export function editShortcut(event: Keys): EditCommand | null {
   return null;
 }
 
+/** What Annotating places on a page: a text, a Stroke with the Pen, or
+ * nothing, with the Eraser. */
+export type AnnotationKind = "text" | "pen" | "eraser";
+
+const KINDS = new Map<string, AnnotationKind>([
+  ["t", "text"],
+  ["p", "pen"],
+  ["e", "eraser"],
+]);
+
+/** The Annotation kind a key picks while Annotating: T, P or E. */
+export function kindShortcut(event: Keys): AnnotationKind | null {
+  if (combined(event) || event.shiftKey || event.repeat) return null;
+  return KINDS.get(event.key.toLowerCase()) ?? null;
+}
+
 /** A stable name for a command, to find its button. */
 export function commandKey(command: Command): string {
   return command.type === "nudge" ? `nudge${command.delta}` : command.type;

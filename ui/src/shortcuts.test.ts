@@ -11,6 +11,7 @@ import {
   walkShortcut,
   zoomShortcut,
   editShortcut,
+  kindShortcut,
 } from "./shortcuts";
 
 function keys(key: string, modifiers: Partial<KeyboardEvent> = {}) {
@@ -264,6 +265,21 @@ describe("autoscrollShortcut", () => {
 
   test("another key does not", () => {
     expect(autoscrollShortcut(keys("a"))).toBe(false);
+  });
+});
+
+describe("kindShortcut", () => {
+  test("T, P and E pick the text, the Pen and the Eraser", () => {
+    expect(kindShortcut(keys("t"))).toBe("text");
+    expect(kindShortcut(keys("P"))).toBe("pen");
+    expect(kindShortcut(keys("e"))).toBe("eraser");
+  });
+
+  test("other keys, combinations and repeats pick nothing", () => {
+    expect(kindShortcut(keys("a"))).toBeNull();
+    expect(kindShortcut(keys("p", { ctrlKey: true }))).toBeNull();
+    expect(kindShortcut(keys("P", { shiftKey: true }))).toBeNull();
+    expect(kindShortcut(keys("e", { repeat: true }))).toBeNull();
   });
 });
 

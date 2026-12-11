@@ -39,6 +39,8 @@ export type Action =
   | { type: "setAnnotationText"; id: number; text: string }
   | { type: "moveAnnotation"; id: number; place: Place }
   | { type: "removeAnnotation"; id: number }
+  | { type: "addStroke"; page: number; place: Place; points: Place[] }
+  | { type: "eraseAnnotations"; ids: number[] }
   | { type: "setAnnotationsHidden"; hidden: boolean }
   | { type: "undo" }
   | { type: "redo" }
@@ -224,6 +226,9 @@ export const MAX_SPREAD_TIME = 600;
 /** The most pages a Spread holds. */
 export const MAX_PAGES_PER_SPREAD = 4;
 
+/** The most points a Stroke is drawn through, past its start. */
+export const MAX_STROKE_POINTS = 20_000;
+
 export interface OpenScoreView {
   id: number;
   title: string;
@@ -262,7 +267,10 @@ export interface OpenScoreView {
 }
 
 /** A mark placed on a page of a Score: a text, for now. */
-export interface AnnotationView {
+export type AnnotationView = TextView | StrokeView;
+
+/** A text Annotation. */
+export interface TextView {
   id: number;
   /** The page it sits on, from 1. */
   page: number;
@@ -270,6 +278,16 @@ export interface AnnotationView {
   place: Place;
   kind: "text";
   text: string;
+}
+
+/** A Stroke: from its place through its points, as shares of the page. */
+export interface StrokeView {
+  id: number;
+  /** The page it sits on, from 1. */
+  page: number;
+  place: Place;
+  kind: "stroke";
+  points: Place[];
 }
 
 /** An area of a page that leads to another place of the same Score. */

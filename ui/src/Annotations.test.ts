@@ -1,11 +1,12 @@
 // Drives the Annotations of the viewer as a user would: by accessible
 // names, clicks, drags and keys.
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { flushSync } from "svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import Viewer from "./Viewer.svelte";
-import type { AnnotationView, OpenScoreView } from "./backend";
+import type { OpenScoreView, StrokeView, TextView } from "./backend";
+import { chosen } from "./annotation-kind";
 import { openScoreView } from "./testing";
 
 /** Stands for the browser's ResizeObserver: `resize` sets the size of
@@ -30,6 +31,7 @@ function resize(width: number, height: number) {
 }
 
 beforeEach(() => {
+  chosen.kind = "text";
   vi.stubGlobal("ResizeObserver", FakeResizeObserver);
   vi.stubGlobal("devicePixelRatio", 1);
 });
@@ -39,7 +41,7 @@ afterEach(() => {
   FakeResizeObserver.all.clear();
 });
 
-function note(changes: Partial<AnnotationView> = {}): AnnotationView {
+function note(changes: Partial<TextView> = {}): TextView {
   return {
     id: 4,
     page: 1,
@@ -372,5 +374,251 @@ test("while a text is typed, Ctrl+Z is the field's own", async () => {
   await fireEvent.click(layer, { clientX: 10, clientY: 310 });
   await user.type(screen.getByRole("textbox"), "ab");
   await user.keyboard("{Control>}z{/Control}");
+  expect(act).not.toHaveBeenCalled();
+});
+
+function line(changes: Partial<StrokeView> = {}): StrokeView {
+  return {
+    id: 7,
+    page: 1,
+    place: { x: 0.25, y: 0.5 },
+    kind: "stroke",
+    points: [
+      { x: 0.5, y: 0.5 },
+      { x: 0.5, y: 0.75 },
+    ],
+    ...changes,
+  };
+}
+
+/** Stands for the WebView's hit testing, which jsdom lacks: the elements
+ * under a point of the window. */
+function hitTest(under: (x: number, y: number) => Element[]) {
+  document.elementsFromPoint = under;
+}
+
+afterEach(() => {
+  delete (document as Partial<Document>).elementsFromPoint;
+});
+
+/** Picks an Annotation kind with its button. */
+const kind = (name: string) =>
+  within(screen.getByRole("group", { name: "Annotation kind" })).getByRole(
+    "button",
+    { name },
+  );
+
+/** Presses, moves through `points` and releases the pointer on `target`,
+ * in CSS pixels of the window. */
+async function stroke(target: HTMLElement, points: [number, number][]) {
+  const [[x, y], ...rest] = points;
+  const at = (clientX: number, clientY: number) => ({
+    pointerId: 1,
+    button: 0,
+    clientX,
+    clientY,
+  });
+  await fireEvent.pointerDown(target, at(x, y));
+  for (const [x, y] of rest) await fireEvent.pointerMove(target, at(x, y));
+  await fireEvent.pointerUp(target, at(...points[points.length - 1]));
+}
+
+test("while Annotating, the text, the Pen or the Eraser is chosen", async () => {
+  const { user, unmount } = setup();
+  expect(
+    screen.queryByRole("group", { name: "Annotation kind" }),
+  ).not.toBeInTheDocument();
+  await user.click(annotate());
+  expect(kind("Text")).toHaveAttribute("aria-pressed", "true");
+  await user.click(kind("Pen"));
+  expect(kind("Pen")).toHaveAttribute("aria-pressed", "true");
+  expect(kind("Text")).toHaveAttribute("aria-pressed", "false");
+  await user.keyboard("e");
+  expect(kind("Eraser")).toHaveAttribute("aria-pressed", "true");
+  await user.keyboard("t");
+  expect(kind("Text")).toHaveAttribute("aria-pressed", "true");
+  await user.keyboard("p");
+  // Kept until myguitar closes, even once the Viewer is gone.
+  unmount();
+  setup();
+  await user.click(annotate());
+  expect(kind("Pen")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("outside Annotating, or while a text is typed, T, P and E pick nothing", async () => {
+  const { user, container } = setup();
+  await user.keyboard("p");
+  await user.click(annotate());
+  expect(kind("Text")).toHaveAttribute("aria-pressed", "true");
+  await fireEvent.click(layer(container), { clientX: 10, clientY: 310 });
+  await user.type(screen.getByRole("textbox"), "pe");
+  expect(screen.getByRole("textbox")).toHaveValue("pe");
+  expect(kind("Text")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("strokes show on their page, and grow with it", () => {
+  setup({ annotations: [line()] });
+  const shown = screen.getByRole("img", { name: "Stroke on page 1" });
+  // 400 × 600 pixels: from a quarter across, half down.
+  expect(shown).toHaveAttribute("d", "M 100 300 Q 200 300 200 375 L 200 450");
+  expect(shown.closest("svg")).toHaveStyle({ left: "0px", top: "300px" });
+  expect(shown.closest("svg")).toHaveAttribute("stroke-width", "1.2");
+});
+
+test("the Pen draws a stroke from press to release", async () => {
+  const { act, user, container } = setup();
+  await user.click(annotate());
+  await user.click(kind("Pen"));
+  const pen = layer(container, 2);
+  await fireEvent.pointerDown(pen, {
+    pointerId: 1,
+    button: 0,
+    clientX: 100,
+    clientY: 916 + 150,
+  });
+  await fireEvent.pointerMove(pen, {
+    pointerId: 1,
+    clientX: 200,
+    clientY: 916 + 150,
+  });
+  // Another pointer draws nothing on it.
+  await fireEvent.pointerMove(pen, { pointerId: 2, clientX: 0, clientY: 0 });
+  // Shown while drawn.
+  const drawn = container.querySelectorAll(".strokes")[1];
+  expect(drawn.querySelector("path")).toHaveAttribute(
+    "d",
+    "M 100 150 L 200 150",
+  );
+  await fireEvent.pointerUp(pen, { pointerId: 1, button: 0 });
+  expect(act).toHaveBeenCalledWith({
+    type: "addStroke",
+    page: 2,
+    place: { x: 0.25, y: 0.25 },
+    points: [{ x: 0.5, y: 0.25 }],
+  });
+  expect(drawn.querySelector("path")).toBeNull();
+});
+
+test("a press of the Pen without moving draws a dot", async () => {
+  const { act, user, container } = setup();
+  await user.click(annotate());
+  await user.click(kind("Pen"));
+  await stroke(layer(container), [
+    [100, 450],
+    [100, 450],
+  ]);
+  expect(act).toHaveBeenCalledWith({
+    type: "addStroke",
+    page: 1,
+    place: { x: 0.25, y: 0.25 },
+    points: [],
+  });
+});
+
+test("a stroke that leaves its page stops at the edge", async () => {
+  const { act, user, container } = setup();
+  await user.click(annotate());
+  await user.click(kind("Pen"));
+  await stroke(layer(container), [
+    [200, 450],
+    [600, 450],
+    [300, 500],
+  ]);
+  expect(act).toHaveBeenCalledWith({
+    type: "addStroke",
+    page: 1,
+    place: { x: 0.5, y: 0.25 },
+    points: [{ x: 1, y: 0.25 }],
+  });
+});
+
+test("only the left button draws, and a lost pointer draws nothing", async () => {
+  const { act, user, container } = setup();
+  await user.click(annotate());
+  await user.click(kind("Pen"));
+  const pen = layer(container);
+  await fireEvent.pointerDown(pen, { pointerId: 1, button: 2 });
+  await fireEvent.pointerUp(pen, { pointerId: 1, button: 2 });
+  await fireEvent.pointerDown(pen, { pointerId: 1, button: 0 });
+  await fireEvent.pointerCancel(pen, { pointerId: 1 });
+  await fireEvent.pointerUp(pen, { pointerId: 1, button: 0 });
+  // The Pen places no text.
+  await fireEvent.click(pen, { clientX: 10, clientY: 310 });
+  expect(act).not.toHaveBeenCalled();
+  expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+});
+
+test("while Annotating, Delete removes the focused stroke", async () => {
+  const { act, user } = setup({ annotations: [line()] });
+  await user.click(annotate());
+  const shown = button("Stroke on page 1");
+  shown.focus();
+  await user.keyboard("{Enter}");
+  expect(act).not.toHaveBeenCalled();
+  await user.keyboard("{Delete}");
+  expect(act).toHaveBeenCalledWith({ type: "removeAnnotation", id: 7 });
+});
+
+test("the Eraser removes what it passes over, as one step", async () => {
+  const { act, user, container } = setup({
+    annotations: [line(), note(), line({ id: 9 })],
+  });
+  await user.click(annotate());
+  await user.click(kind("Eraser"));
+  const hit = (id: number) =>
+    container.querySelector(`[data-annotation="${id}"]`)!;
+  // Stands for the WebView's hit testing: the stroke 7 lies at x 150, the
+  // text 4 at x 300.
+  const seen: number[] = [];
+  hitTest((x) => {
+    seen.push(x);
+    if (Math.abs(x - 150) <= 2) return [hit(7)];
+    if (Math.abs(x - 300) <= 2) return [hit(4).firstElementChild!, hit(4)];
+    return [];
+  });
+  const eraser = layer(container);
+  await fireEvent.pointerDown(eraser, {
+    pointerId: 1,
+    button: 0,
+    clientX: 100,
+    clientY: 400,
+  });
+  await fireEvent.pointerMove(eraser, {
+    pointerId: 1,
+    clientX: 160,
+    clientY: 400,
+  });
+  // Erased at once, but nothing sent until the pass ends.
+  expect(
+    screen.getAllByRole("button", { name: "Stroke on page 1" }),
+  ).toHaveLength(1);
+  expect(act).not.toHaveBeenCalled();
+  // A quick move is looked along, every few pixels.
+  await fireEvent.pointerMove(eraser, {
+    pointerId: 1,
+    clientX: 400,
+    clientY: 400,
+  });
+  expect(seen.filter((x) => x > 160 && x <= 400).length).toBeGreaterThan(40);
+  expect(
+    screen.queryByRole("button", { name: "Annotation on page 1: palm mute" }),
+  ).not.toBeInTheDocument();
+  await fireEvent.pointerUp(eraser, { pointerId: 1, button: 0 });
+  expect(act).toHaveBeenCalledWith({ type: "eraseAnnotations", ids: [7, 4] });
+});
+
+test("a pass of the Eraser over nothing, or lost, erases nothing", async () => {
+  const { act, user, container } = setup({ annotations: [line()] });
+  await user.click(annotate());
+  await user.click(kind("Eraser"));
+  const target = container.querySelector('[data-annotation="7"]')!;
+  hitTest(() => [target]);
+  const eraser = layer(container);
+  await fireEvent.pointerDown(eraser, { pointerId: 1, button: 0 });
+  await fireEvent.pointerCancel(eraser, { pointerId: 1 });
+  expect(button("Stroke on page 1")).toBeInTheDocument();
+  hitTest(() => []);
+  await fireEvent.pointerDown(eraser, { pointerId: 1, button: 0 });
+  await fireEvent.pointerUp(eraser, { pointerId: 1, button: 0 });
   expect(act).not.toHaveBeenCalled();
 });

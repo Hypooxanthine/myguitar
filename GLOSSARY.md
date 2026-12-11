@@ -146,15 +146,31 @@ An area of a page of a **Score** that leads to another place in the same **Score
 _Avoid_: anchor, hyperlink
 
 **Annotation**:
-A mark the user places at a spot of a page of a **Score** in the **Viewer**, such as a short text, which grows and shrinks with the page. myguitar keeps it apart from the PDF, which stays untouched, so it shows only in myguitar.
+A mark the user places on a page of a **Score** in the **Viewer**, a short text or a **Stroke**, which grows and shrinks with the page. myguitar keeps it apart from the PDF, which stays untouched, so it shows only in myguitar.
 _Avoid_: note (a musical note), comment, memo
 
 **Annotating**:
-The state of the **Viewer** in which a click on a page places an **Annotation** there and the **Annotations** can be changed; outside it they are only shown. It shows the **Annotations** if they were hidden, never runs together with the **Autoscroll**, and ends when another **Score** opens, another **Tool** shows, or with **Back** or **Forward**.
+The state of the **Viewer** in which the pages take **Annotations** of the chosen **Annotation kind** and the **Annotations** can be changed; outside it they are only shown. It shows the **Annotations** if they were hidden, never runs together with the **Autoscroll**, and ends when another **Score** opens, another **Tool** shows, or with **Back** or **Forward**.
 _Avoid_: edit mode, annotation mode
 
+**Annotation kind**:
+What **Annotating** places on a page, as the user chose: a text, where a click lands, a **Stroke**, with the **Pen**, or nothing, with the **Eraser**. myguitar keeps the last choice until it closes, and starts with text.
+_Avoid_: tool (a **Tool** is the metronome or the **Viewer**), brush
+
+**Pen**:
+The **Annotation kind** that draws freehand on a page.
+_Avoid_: pencil, ink tool
+
+**Stroke**:
+An **Annotation** drawn with the **Pen** in one go, from pressing to releasing, a mere dot if the pointer did not move. It belongs to the page where it starts and stops at its edges.
+_Avoid_: line, drawing, scribble, ink
+
+**Eraser**:
+The **Annotation kind** that removes each whole **Annotation** it passes over, never part of a **Stroke**.
+_Avoid_: rubber, delete tool
+
 **Undo**:
-Taking back, while **Annotating**, the last creation, move, deletion or text edit of an **Annotation** of the **Open score**. Each **Score** keeps its own steps until myguitar closes; hiding the **Annotations** or **Annotating** itself are not steps.
+Taking back, while **Annotating**, the last change of the **Annotations** of the **Open score**: the creation, move, deletion or text edit of one, or all that one pass of the **Eraser** removed. Each **Score** keeps its own steps until myguitar closes; hiding the **Annotations** or **Annotating** itself are not steps.
 _Avoid_: cancel, revert
 
 **Redo**:
