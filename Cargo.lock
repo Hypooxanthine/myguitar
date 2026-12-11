@@ -2246,7 +2246,7 @@ dependencies = [
 
 [[package]]
 name = "myguitar"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "myguitar-audio",
  "myguitar-core",
@@ -2265,7 +2265,7 @@ dependencies = [
 
 [[package]]
 name = "myguitar-audio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cpal",
  "myguitar-core",
@@ -2274,7 +2274,7 @@ dependencies = [
 
 [[package]]
 name = "myguitar-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "myguitar-score-header",
  "serde",
@@ -2287,7 +2287,7 @@ dependencies = [
 
 [[package]]
 name = "myguitar-pdf"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "myguitar-core",
  "myguitar-score-header",
@@ -2296,7 +2296,7 @@ dependencies = [
 
 [[package]]
 name = "myguitar-score-header"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fancy-regex",
  "unicode-normalization",
