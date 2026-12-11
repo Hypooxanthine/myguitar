@@ -189,6 +189,10 @@ pub enum Action {
     RemoveAnnotation {
         id: u64,
     },
+    /// Takes back the last change of the Open score's Annotations.
+    Undo,
+    /// Does again the last change taken back by Undo.
+    Redo,
     /// Any other type: a library action.
     #[serde(untagged)]
     Library(LibraryAction),
@@ -404,6 +408,14 @@ impl<P: Player, F: Files> Backend<P, F> {
             Action::RemoveAnnotation { id } => {
                 self.annotate_existing(id, |annotations, id| annotations.remove(id))?;
             }
+            Action::Undo => {
+                let id = self.open_id()?;
+                self.notes.undo(id, &mut self.library.library)?;
+            }
+            Action::Redo => {
+                let id = self.open_id()?;
+                self.notes.redo(id, &mut self.library.library)?;
+            }
             Action::Library(action) => {
                 let reimport = action == LibraryAction::ReimportSelected;
                 let LibrarySetup {
@@ -441,13 +453,14 @@ impl<P: Player, F: Files> Backend<P, F> {
         &mut self,
         change: impl FnOnce(&mut Annotations) -> Option<annotation::Step>,
     ) -> Result<(), AnnotationFailure> {
-        let id = self
-            .viewer
-            .open_score()
-            .ok_or(AnnotationFailure::NoScore)?
-            .id;
-        self.notes.change(id, &mut self.library.library, change)?;
-        Ok(())
+        let id = self.open_id()?;
+        self.notes.change(id, &mut self.library.library, change)
+    }
+
+    /// The Open score, whose Annotations change.
+    fn open_id(&self) -> Result<ScoreId, AnnotationFailure> {
+        let open = self.viewer.open_score().ok_or(AnnotationFailure::NoScore)?;
+        Ok(open.id)
     }
 
     /// Changes the Annotation `id` of the Open score, which must exist.

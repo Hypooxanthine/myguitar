@@ -53,6 +53,10 @@ pub struct OpenScoreView {
     pub annotations_problem: Option<String>,
     /// Whether its Annotations are hidden.
     pub annotations_hidden: bool,
+    /// Whether Undo and Redo have a change of its Annotations to take
+    /// back or do again.
+    pub can_undo: bool,
+    pub can_redo: bool,
 }
 
 /// What the Viewer can know of a Score's PDF. A missing file or a PDF
@@ -117,6 +121,7 @@ pub fn view<F: Files>(viewer: &Viewer, library: &Library<F>, notes: &Notes) -> V
             ),
         };
         let (annotations, annotations_problem) = notes.view(open.id, pages.unwrap_or(0));
+        let (can_undo, can_redo) = notes.can(open.id);
         OpenScoreView {
             id: open.id.0,
             title: library
@@ -137,6 +142,8 @@ pub fn view<F: Files>(viewer: &Viewer, library: &Library<F>, notes: &Notes) -> V
             annotations,
             annotations_problem,
             annotations_hidden: settings.annotations_hidden,
+            can_undo,
+            can_redo,
         }
     });
     ViewerView { score }
@@ -228,7 +235,8 @@ mod tests {
                 "problem": null,
                 "zoom": "wholePage", "pagesPerSpread": 2, "firstPageOfMusic": 1,
                 "scrolling": "pageByPage", "spreadTime": 60, "place": null, "links": [],
-                "annotations": [], "annotationsProblem": null, "annotationsHidden": false
+                "annotations": [], "annotationsProblem": null, "annotationsHidden": false,
+                "canUndo": false, "canRedo": false
             } })
         );
     }
@@ -281,7 +289,8 @@ mod tests {
                 "problem": "damaged",
                 "zoom": "wholePage", "pagesPerSpread": 2, "firstPageOfMusic": 1,
                 "scrolling": "pageByPage", "spreadTime": 60, "place": null, "links": [],
-                "annotations": [], "annotationsProblem": null, "annotationsHidden": false
+                "annotations": [], "annotationsProblem": null, "annotationsHidden": false,
+                "canUndo": false, "canRedo": false
             } })
         );
     }
@@ -477,6 +486,35 @@ mod tests {
             act(&mut backend, add(1, "x")).unwrap_err().to_string(),
             "This score has no page 1."
         );
+    }
+
+    #[test]
+    fn annotations_are_undone_and_redone() {
+        let (mut backend, _) = backend();
+        assert_eq!(
+            act(&mut backend, json!({ "type": "undo" }))
+                .unwrap_err()
+                .to_string(),
+            "No score is open."
+        );
+        assert!(act(&mut backend, json!({ "type": "redo" })).is_err());
+        send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        send(
+            &mut backend,
+            json!({ "type": "addAnnotation", "page": 2,
+                "place": { "x": 0.25, "y": 0.5 }, "text": "slide" }),
+        );
+        let view = send(&mut backend, json!({ "type": "removeAnnotation", "id": 0 }));
+        let can = |view: &View| {
+            let score = &shown(view)["score"];
+            (score["canUndo"].clone(), score["canRedo"].clone())
+        };
+        assert_eq!(can(&view), (json!(true), json!(false)));
+        let view = send(&mut backend, json!({ "type": "undo" }));
+        assert_eq!(annotations(&view), json!([annotation(0, 2, 0.25, "slide")]));
+        assert_eq!(can(&view), (json!(true), json!(true)));
+        let view = send(&mut backend, json!({ "type": "redo" }));
+        assert_eq!(annotations(&view), json!([]));
     }
 
     #[test]

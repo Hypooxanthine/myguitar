@@ -328,3 +328,49 @@ test("Annotating shows the hidden annotations", async () => {
   await user.click(annotate());
   expect(act).not.toHaveBeenCalled();
 });
+
+test("while Annotating, Undo and Redo take back and do again", async () => {
+  const { act, user, show } = setup({ annotations: [note()] });
+  expect(
+    screen.queryByRole("button", { name: "Undo" }),
+  ).not.toBeInTheDocument();
+  // Outside Annotating, the keys do nothing.
+  await user.keyboard("{Control>}z{/Control}");
+  expect(act).not.toHaveBeenCalled();
+  await user.click(annotate());
+  expect(button("Undo")).toBeDisabled();
+  expect(button("Redo")).toBeDisabled();
+  // Nothing to undo: nothing sent.
+  await user.keyboard("{Control>}z{/Control}");
+  expect(act).not.toHaveBeenCalled();
+  await show({ annotations: [note()], canUndo: true, canRedo: true });
+  await user.click(button("Undo"));
+  expect(act).toHaveBeenLastCalledWith({ type: "undo" });
+  await user.click(button("Redo"));
+  expect(act).toHaveBeenLastCalledWith({ type: "redo" });
+  act.mockClear();
+  await user.keyboard("{Control>}z{/Control}");
+  await user.keyboard("{Control>}y{/Control}");
+  await user.keyboard("{Control>}{Shift>}Z{/Shift}{/Control}");
+  expect(act.mock.calls).toEqual([
+    [{ type: "undo" }],
+    [{ type: "redo" }],
+    [{ type: "redo" }],
+  ]);
+});
+
+test("while a text is typed, Ctrl+Z is the field's own", async () => {
+  const { act, user, show } = setup({ canUndo: true });
+  await user.click(annotate());
+  await show({ canUndo: true });
+  await user.click(button("Undo"));
+  act.mockClear();
+  const region = screen.getByRole("region", { name: "Page" });
+  const layer = region.querySelector<HTMLElement>(".layer")!;
+  layer.getBoundingClientRect = () =>
+    ({ left: 0, top: 300, width: 400, height: 600 }) as DOMRect;
+  await fireEvent.click(layer, { clientX: 10, clientY: 310 });
+  await user.type(screen.getByRole("textbox"), "ab");
+  await user.keyboard("{Control>}z{/Control}");
+  expect(act).not.toHaveBeenCalled();
+});

@@ -37,6 +37,7 @@
     type PageCommand,
     type ZoomCommand,
     autoscrollShortcut,
+    editShortcut,
     ownsKey,
     pageShortcut,
     zoomShortcut,
@@ -829,6 +830,14 @@
       return;
     }
     if (ownsKey(event.target, event.key)) return;
+    const editing = editShortcut(event);
+    if (editing && annotating) {
+      // Never the WebView's own undo.
+      event.preventDefault();
+      const can = editing.type === "undo" ? score?.canUndo : score?.canRedo;
+      if (can) act(editing);
+      return;
+    }
     if (continuous && autoscrollShortcut(event)) {
       // Also keeps a focused button from reacting to Space.
       event.preventDefault();
@@ -1060,6 +1069,24 @@
           >
             Hide annotations
           </button>
+          {#if annotating}
+            <button
+              aria-label="Undo"
+              title="Undo (Ctrl+Z)"
+              disabled={!score.canUndo}
+              onclick={() => act({ type: "undo" })}
+            >
+              ↶
+            </button>
+            <button
+              aria-label="Redo"
+              title="Redo (Ctrl+Y)"
+              disabled={!score.canRedo}
+              onclick={() => act({ type: "redo" })}
+            >
+              ↷
+            </button>
+          {/if}
         </div>
         <div class="pages" role="group" aria-label="Pages per spread">
           {#each PER_SPREAD as per (per)}

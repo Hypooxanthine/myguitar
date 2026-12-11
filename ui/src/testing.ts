@@ -161,6 +161,8 @@ export function openScoreView(
     annotations: [],
     annotationsProblem: null,
     annotationsHidden: false,
+    canUndo: false,
+    canRedo: false,
     ...changes,
   };
 }

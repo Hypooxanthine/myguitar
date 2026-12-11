@@ -40,6 +40,8 @@ export type Action =
   | { type: "moveAnnotation"; id: number; place: Place }
   | { type: "removeAnnotation"; id: number }
   | { type: "setAnnotationsHidden"; hidden: boolean }
+  | { type: "undo" }
+  | { type: "redo" }
   | LibraryAction;
 
 /** A library gesture. Score ids come from the view. */
@@ -253,6 +255,10 @@ export interface OpenScoreView {
   annotationsProblem: string | null;
   /** Whether its Annotations are hidden. */
   annotationsHidden: boolean;
+  /** Whether Undo and Redo have a change of its Annotations to take back
+   * or do again. */
+  canUndo: boolean;
+  canRedo: boolean;
 }
 
 /** A mark placed on a page of a Score: a text, for now. */

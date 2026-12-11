@@ -5,8 +5,10 @@
 //! page, so that it follows the page at any size. Every change of the
 //! [`Annotations`] of a Score is a [`Step`], which can be taken back.
 
+mod edits;
 mod text;
 
+pub use edits::Edits;
 pub use text::{InvalidText, Text};
 
 use serde::{Deserialize, Serialize};

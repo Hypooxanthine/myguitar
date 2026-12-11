@@ -1,7 +1,9 @@
 //! The Annotations of the Open score: read from the Library's files when
 //! it opens, saved at every change.
 
-use myguitar_core::annotation::{Annotations, InvalidText, Mark, Step};
+use std::collections::HashMap;
+
+use myguitar_core::annotation::{Annotations, Edits, InvalidText, Mark, Step};
 use myguitar_core::library::{Files, Library, ScoreId};
 use myguitar_core::viewer::{Page, Place};
 use serde::Serialize;
@@ -36,11 +38,13 @@ pub enum AnnotationFailure {
     Save(String),
 }
 
-/// The Annotations of the Open score, as read from its file.
+/// The Annotations of the Open score, as read from its file, and what
+/// Undo and Redo can do on each Score's, until myguitar closes.
 #[derive(Debug, Default)]
 pub struct Notes {
     /// The Score they belong to, and them or why they cannot be read.
     loaded: Option<(ScoreId, Result<Annotations, String>)>,
+    edits: HashMap<ScoreId, Edits>,
 }
 
 impl Notes {
@@ -67,8 +71,64 @@ impl Notes {
     }
 
     /// Changes the Annotations of the Open score `id` and saves them, the
-    /// change only if it saves. `None` when it changes nothing.
+    /// change only if it saves, as a step Undo can take back.
     pub fn change<F: Files>(
+        &mut self,
+        id: ScoreId,
+        library: &mut Library<F>,
+        change: impl FnOnce(&mut Annotations) -> Option<Step>,
+    ) -> Result<(), AnnotationFailure> {
+        if let Some(step) = self.save(id, library, change)? {
+            self.edits.entry(id).or_default().record(step);
+        }
+        Ok(())
+    }
+
+    /// Takes back the last change of the Annotations of the Open score
+    /// `id`, if any, and saves them.
+    pub fn undo<F: Files>(
+        &mut self,
+        id: ScoreId,
+        library: &mut Library<F>,
+    ) -> Result<(), AnnotationFailure> {
+        let Some(step) = self.edits.get(&id).and_then(Edits::to_undo).cloned() else {
+            return Ok(());
+        };
+        self.save(id, library, |annotations| {
+            annotations.apply(&step, false);
+            Some(step)
+        })?;
+        self.edits.entry(id).or_default().undone();
+        Ok(())
+    }
+
+    /// Does again the last change taken back by Undo, if any, and saves.
+    pub fn redo<F: Files>(
+        &mut self,
+        id: ScoreId,
+        library: &mut Library<F>,
+    ) -> Result<(), AnnotationFailure> {
+        let Some(step) = self.edits.get(&id).and_then(Edits::to_redo).cloned() else {
+            return Ok(());
+        };
+        self.save(id, library, |annotations| {
+            annotations.apply(&step, true);
+            Some(step)
+        })?;
+        self.edits.entry(id).or_default().redone();
+        Ok(())
+    }
+
+    /// Whether Undo and Redo have something to do on the Score `id`.
+    pub fn can(&self, id: ScoreId) -> (bool, bool) {
+        self.edits.get(&id).map_or((false, false), |edits| {
+            (edits.to_undo().is_some(), edits.to_redo().is_some())
+        })
+    }
+
+    /// Changes the Annotations of the Open score `id` and saves them, the
+    /// change only if it saves. `None` when it changes nothing.
+    fn save<F: Files>(
         &mut self,
         id: ScoreId,
         library: &mut Library<F>,
@@ -167,10 +227,16 @@ mod tests {
         let mut files = library();
         let mut notes = Notes::default();
         notes.follow(Some(LAYLA), files.files());
-        let step = notes.change(LAYLA, &mut files, add(note(2, "palm mute")));
-        assert!(step.unwrap().is_some());
+        notes
+            .change(LAYLA, &mut files, add(note(2, "palm mute")))
+            .unwrap();
         assert!(files.files().annotations[&LAYLA].contains("palm mute"));
-        assert_eq!(notes.change(LAYLA, &mut files, |_| None), Ok(None));
+        assert_eq!(notes.change(LAYLA, &mut files, |_| None), Ok(()));
+        assert_eq!(
+            notes.can(LAYLA),
+            (true, false),
+            "a change that changes nothing is no step"
+        );
         notes.follow(Some(TEARS), files.files());
         assert_eq!(texts(&notes, TEARS, 7), Vec::<String>::new());
         assert_eq!(texts(&notes, LAYLA, 7), Vec::<String>::new());
@@ -188,6 +254,47 @@ mod tests {
             notes.change(LAYLA, &mut files, add(note(1, "x"))),
             Err(AnnotationFailure::NoScore)
         );
+    }
+
+    #[test]
+    fn each_score_undoes_and_redoes_its_own_changes() {
+        let mut files = library();
+        let mut notes = Notes::default();
+        assert_eq!(notes.can(LAYLA), (false, false));
+        notes.undo(LAYLA, &mut files).unwrap();
+        notes.redo(LAYLA, &mut files).unwrap();
+        notes.follow(Some(LAYLA), files.files());
+        notes.change(LAYLA, &mut files, add(note(1, "a"))).unwrap();
+        notes.change(LAYLA, &mut files, add(note(2, "b"))).unwrap();
+        notes.undo(LAYLA, &mut files).unwrap();
+        assert_eq!(texts(&notes, LAYLA, 7), ["a"]);
+        assert_eq!(notes.can(LAYLA), (true, true));
+        // Another Score has its own, and the first keeps them meanwhile.
+        notes.follow(Some(TEARS), files.files());
+        assert_eq!(notes.can(TEARS), (false, false));
+        notes.change(TEARS, &mut files, add(note(1, "c"))).unwrap();
+        notes.undo(TEARS, &mut files).unwrap();
+        notes.follow(Some(LAYLA), files.files());
+        notes.redo(LAYLA, &mut files).unwrap();
+        assert_eq!(texts(&notes, LAYLA, 7), ["a", "b"]);
+        assert!(files.files().annotations[&LAYLA].contains("\"b\""));
+        notes.undo(LAYLA, &mut files).unwrap();
+        notes.undo(LAYLA, &mut files).unwrap();
+        assert_eq!(texts(&notes, LAYLA, 7), Vec::<String>::new());
+        assert_eq!(notes.can(LAYLA), (false, true));
+        // A new change forgets what was left to redo.
+        notes.change(LAYLA, &mut files, add(note(3, "d"))).unwrap();
+        assert_eq!(notes.can(LAYLA), (true, false));
+        // A failed save keeps the step where it was.
+        files.files_mut().full = true;
+        assert!(notes.undo(LAYLA, &mut files).is_err());
+        assert_eq!(notes.can(LAYLA), (true, false));
+        assert_eq!(texts(&notes, LAYLA, 7), ["d"]);
+        files.files_mut().full = false;
+        notes.undo(LAYLA, &mut files).unwrap();
+        files.files_mut().full = true;
+        assert!(notes.redo(LAYLA, &mut files).is_err());
+        assert_eq!(notes.can(LAYLA), (false, true));
     }
 
     #[test]

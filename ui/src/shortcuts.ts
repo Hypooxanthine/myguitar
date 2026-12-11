@@ -85,6 +85,19 @@ export function zoomShortcut(
   return null;
 }
 
+/** What an Undo or Redo shortcut does. */
+export type EditCommand = { type: "undo" | "redo" };
+
+/** The Undo or Redo command of a key press: Ctrl+Z undoes, Ctrl+Y and
+ * Ctrl+Shift+Z redo, read from the key typed whatever the layout. */
+export function editShortcut(event: Keys): EditCommand | null {
+  if (!event.ctrlKey || event.altKey || event.metaKey) return null;
+  const key = event.key.toLowerCase();
+  if (key === "z") return { type: event.shiftKey ? "redo" : "undo" };
+  if (key === "y" && !event.shiftKey) return { type: "redo" };
+  return null;
+}
+
 /** A stable name for a command, to find its button. */
 export function commandKey(command: Command): string {
   return command.type === "nudge" ? `nudge${command.delta}` : command.type;

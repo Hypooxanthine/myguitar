@@ -10,6 +10,7 @@ import {
   walkButton,
   walkShortcut,
   zoomShortcut,
+  editShortcut,
 } from "./shortcuts";
 
 function keys(key: string, modifiers: Partial<KeyboardEvent> = {}) {
@@ -263,5 +264,27 @@ describe("autoscrollShortcut", () => {
 
   test("another key does not", () => {
     expect(autoscrollShortcut(keys("a"))).toBe(false);
+  });
+});
+
+describe("editShortcut", () => {
+  const edit = (key: string, modifiers: Partial<KeyboardEvent> = {}) =>
+    editShortcut(keys(key, { ctrlKey: true, ...modifiers }));
+
+  test("Ctrl+Z undoes, Ctrl+Y and Ctrl+Shift+Z redo", () => {
+    expect(edit("z")).toEqual({ type: "undo" });
+    expect(edit("Z", { shiftKey: true })).toEqual({ type: "redo" });
+    expect(edit("y")).toEqual({ type: "redo" });
+    expect(edit("Y", { capsLock: true } as Partial<KeyboardEvent>)).toEqual({
+      type: "redo",
+    });
+  });
+
+  test("other keys and combinations are not", () => {
+    expect(edit("y", { shiftKey: true })).toBeNull();
+    expect(edit("z", { altKey: true })).toBeNull();
+    expect(edit("z", { metaKey: true })).toBeNull();
+    expect(edit("w")).toBeNull();
+    expect(editShortcut(keys("z"))).toBeNull();
   });
 });
