@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
-use myguitar_core::annotation::{self, Annotation, AnnotationId, Annotations, Mark, Text};
+use myguitar_core::annotation::{self, Annotation, AnnotationId, Annotations, Mark, Points, Text};
 use myguitar_core::history::History;
 use myguitar_core::library::{Files, Library, Progress, ScoreId};
 use myguitar_core::metronome::{
@@ -188,6 +188,18 @@ pub enum Action {
     },
     RemoveAnnotation {
         id: u64,
+    },
+    /// Draws a Stroke on `page` of the Open score, from `place` through
+    /// `points`, which are simplified.
+    AddStroke {
+        page: Page,
+        place: Place,
+        points: Vec<Place>,
+    },
+    /// Removes, as one step, the Annotations of the Open score a pass of
+    /// the Eraser went over. Those already gone are left out.
+    EraseAnnotations {
+        ids: Vec<u64>,
     },
     /// Takes back the last change of the Open score's Annotations.
     Undo,
@@ -400,13 +412,37 @@ impl<P: Player, F: Files> Backend<P, F> {
             }
             Action::SetAnnotationText { id, text } => {
                 let text = Text::new(&text).map_err(AnnotationFailure::from)?;
-                self.annotate_existing(id, |annotations, id| annotations.set_text(id, text))?;
+                self.annotate_existing(id, AnnotationFailure::NoText, |annotations, id| {
+                    annotations.set_text(id, text)
+                })?;
             }
             Action::MoveAnnotation { id, place } => {
-                self.annotate_existing(id, |annotations, id| annotations.move_to(id, place))?;
+                self.annotate_existing(id, AnnotationFailure::Unmovable, |annotations, id| {
+                    annotations.move_to(id, place)
+                })?;
             }
             Action::RemoveAnnotation { id } => {
-                self.annotate_existing(id, |annotations, id| annotations.remove(id))?;
+                self.annotate_existing(id, AnnotationFailure::NoAnnotation, |annotations, id| {
+                    annotations.remove(id)
+                })?;
+            }
+            Action::AddStroke {
+                page,
+                place,
+                points,
+            } => {
+                let points = Points::drawn(place, &points).map_err(AnnotationFailure::from)?;
+                self.within(page)?;
+                let annotation = Annotation {
+                    page,
+                    place,
+                    mark: Mark::Stroke { points },
+                };
+                self.annotate(|annotations| Some(annotations.add(annotation)))?;
+            }
+            Action::EraseAnnotations { ids } => {
+                let ids: Vec<_> = ids.into_iter().map(AnnotationId).collect();
+                self.annotate(|annotations| annotations.erase(&ids))?;
             }
             Action::Undo => {
                 let id = self.open_id()?;
@@ -464,25 +500,28 @@ impl<P: Player, F: Files> Backend<P, F> {
     }
 
     /// Changes the Annotation `id` of the Open score, which must exist.
+    /// A Stroke fails with `for_stroke` when `change` does nothing to it.
     fn annotate_existing(
         &mut self,
         id: u64,
+        for_stroke: AnnotationFailure,
         change: impl FnOnce(&mut Annotations, AnnotationId) -> Option<annotation::Step>,
     ) -> Result<(), AnnotationFailure> {
         let id = AnnotationId(id);
-        let mut missing = false;
+        let mut failure = None;
         self.annotate(|annotations| {
-            missing = annotations.get(id).is_none();
-            if missing {
-                None
-            } else {
-                change(annotations, id)
+            let Some(annotation) = annotations.get(id) else {
+                failure = Some(AnnotationFailure::NoAnnotation);
+                return None;
+            };
+            let stroke = matches!(annotation.mark, Mark::Stroke { .. });
+            let step = change(annotations, id);
+            if step.is_none() && stroke {
+                failure = Some(for_stroke);
             }
+            step
         })?;
-        if missing {
-            return Err(AnnotationFailure::NoAnnotation);
-        }
-        Ok(())
+        failure.map_or(Ok(()), Err)
     }
 
     /// Shows a Score in the Viewer, and records it as opened. A missing

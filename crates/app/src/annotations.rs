@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use myguitar_core::annotation::{Annotations, Edits, InvalidText, Mark, Step};
+use myguitar_core::annotation::{Annotations, Edits, InvalidStroke, InvalidText, Mark, Step};
 use myguitar_core::library::{Files, Library, ScoreId};
 use myguitar_core::viewer::{Page, Place};
 use serde::Serialize;
@@ -16,7 +16,8 @@ pub struct AnnotationView {
     pub page: Page,
     /// Where it sits on its page, in shares of the page.
     pub place: Place,
-    /// `"kind": "text"` and its `"text"`.
+    /// `"kind": "text"` and its `"text"`, or `"kind": "stroke"` and its
+    /// `"points"`.
     #[serde(flatten)]
     pub mark: Mark,
 }
@@ -30,8 +31,14 @@ pub enum AnnotationFailure {
     NoPage(u16),
     #[error(transparent)]
     Text(#[from] InvalidText),
+    #[error(transparent)]
+    Stroke(#[from] InvalidStroke),
     #[error("This annotation no longer exists.")]
     NoAnnotation,
+    #[error("Only a text annotation has a text.")]
+    NoText,
+    #[error("A stroke cannot be moved.")]
+    Unmovable,
     #[error("The annotations of this score cannot be changed: {0}.")]
     Unreadable(String),
     #[error("The annotations could not be saved ({0}).")]
@@ -215,9 +222,9 @@ mod tests {
         let (shown, _) = notes.view(id, pages);
         shown
             .into_iter()
-            .map(|view| {
-                let Mark::Text { text } = view.mark;
-                text.as_str().to_owned()
+            .map(|view| match view.mark {
+                Mark::Text { text } => text.as_str().to_owned(),
+                Mark::Stroke { .. } => "stroke".to_owned(),
             })
             .collect()
     }

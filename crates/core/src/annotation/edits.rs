@@ -44,15 +44,15 @@ impl Edits {
 
 #[cfg(test)]
 mod tests {
-    use super::super::AnnotationId;
+    use super::super::{AnnotationId, Change};
     use super::*;
 
     fn step(id: u64) -> Step {
-        Step {
+        Step::from(Change {
             id: AnnotationId(id),
             before: None,
             after: None,
-        }
+        })
     }
 
     #[test]

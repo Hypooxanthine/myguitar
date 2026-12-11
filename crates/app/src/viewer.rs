@@ -489,6 +489,105 @@ mod tests {
     }
 
     #[test]
+    fn strokes_are_drawn_simplified_and_erased_as_one_step() {
+        let (mut backend, _) = backend();
+        send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        let view = send(
+            &mut backend,
+            json!({ "type": "addStroke", "page": 3, "place": { "x": 0.1, "y": 0.5 },
+                "points": [{ "x": 0.2, "y": 0.5 }, { "x": 0.3, "y": 0.5 }, { "x": 0.3, "y": 0.6 }] }),
+        );
+        assert_eq!(
+            annotations(&view),
+            json!([{ "id": 0, "page": 3, "place": { "x": 0.1, "y": 0.5 },
+                "kind": "stroke", "points": [{ "x": 0.3, "y": 0.5 }, { "x": 0.3, "y": 0.6 }] }])
+        );
+        // A dot.
+        send(
+            &mut backend,
+            json!({ "type": "addStroke", "page": 1, "place": { "x": 0.1, "y": 0.5 }, "points": [] }),
+        );
+        send(
+            &mut backend,
+            json!({ "type": "addAnnotation", "page": 1,
+                "place": { "x": 0.25, "y": 0.5 }, "text": "slide" }),
+        );
+        let view = send(
+            &mut backend,
+            json!({ "type": "eraseAnnotations", "ids": [0, 1] }),
+        );
+        assert_eq!(annotations(&view), json!([annotation(2, 1, 0.25, "slide")]));
+        let view = send(&mut backend, json!({ "type": "undo" }));
+        assert_eq!(annotations(&view).as_array().unwrap().len(), 3);
+        // Nothing left to erase: no step.
+        send(&mut backend, json!({ "type": "redo" }));
+        let view = send(
+            &mut backend,
+            json!({ "type": "eraseAnnotations", "ids": [0, 1] }),
+        );
+        assert_eq!(shown(&view)["score"]["canRedo"], json!(false));
+        send(&mut backend, json!({ "type": "undo" }));
+        let view = send(&mut backend, json!({ "type": "undo" }));
+        assert_eq!(
+            annotations(&view).as_array().unwrap().len(),
+            2,
+            "the erasing taken back"
+        );
+    }
+
+    #[test]
+    fn strokes_are_checked() {
+        let (mut backend, _) = backend();
+        let place = json!({ "x": 0.25, "y": 0.5 });
+        let stroke = |page: u16, points: serde_json::Value| json!({ "type": "addStroke", "page": page, "place": place, "points": points });
+        assert_eq!(
+            act(&mut backend, stroke(1, json!([])))
+                .unwrap_err()
+                .to_string(),
+            "No score is open."
+        );
+        send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        assert_eq!(
+            act(&mut backend, stroke(8, json!([])))
+                .unwrap_err()
+                .to_string(),
+            "This score has no page 8."
+        );
+        let many = vec![place.clone(); 20_001];
+        assert_eq!(
+            act(&mut backend, stroke(1, json!(many)))
+                .unwrap_err()
+                .to_string(),
+            "a stroke holds at most 20000 points"
+        );
+        assert!(
+            serde_json::from_value::<Action>(stroke(1, json!([{ "x": 1.5, "y": 0 }]))).is_err()
+        );
+        send(&mut backend, stroke(1, json!([])));
+        assert_eq!(
+            act(
+                &mut backend,
+                json!({ "type": "setAnnotationText", "id": 0, "text": "x" })
+            )
+            .unwrap_err()
+            .to_string(),
+            "Only a text annotation has a text."
+        );
+        assert_eq!(
+            act(
+                &mut backend,
+                json!({ "type": "moveAnnotation", "id": 0, "place": { "x": 0.5, "y": 0.5 } })
+            )
+            .unwrap_err()
+            .to_string(),
+            "A stroke cannot be moved."
+        );
+        // Removing it is as for a text.
+        let view = send(&mut backend, json!({ "type": "removeAnnotation", "id": 0 }));
+        assert_eq!(annotations(&view), json!([]));
+    }
+
+    #[test]
     fn annotations_are_undone_and_redone() {
         let (mut backend, _) = backend();
         assert_eq!(
