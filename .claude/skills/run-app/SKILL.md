@@ -133,6 +133,8 @@ powershell -File $S/stop.ps1
 
 It closes the window, kills the whole process tree (killing only `myguitar.exe` leaves Vite on port 5173), then restores the data: the whole folder by mirror if it was backed up, then the three files, all checked by hash, and removes the backup. **Always run it**, even after a failure. Then check that it reports "Restored" and that nothing is left listening.
 
+**Close myguitar as soon as you no longer need it**: run `stop.ps1` once the last check is done, before going back to the code, writing the report, ending your turn or asking the user anything. Never leave the window open at the end of a turn, nor after `stop.ps1 -Restart` without the `start.ps1 -Again` that follows. If a fix needs another look, stop now and start again later: a fresh start costs little. Before your report, confirm that no `myguitar` process is left (`Get-Process myguitar -ErrorAction SilentlyContinue` prints nothing).
+
 ## Report
 
-Say what was driven with real input and what only through the DOM. Name the screenshots you looked at. Say which part of the change was not exercised in the real app (sound, for one, cannot be heard). If a script was `SKIPPED` for lack of focus, list the checks it prevented and offer to run them now (see above).
+Write it only once myguitar is closed (see Stop). Say what was driven with real input and what only through the DOM. Name the screenshots you looked at. Say which part of the change was not exercised in the real app (sound, for one, cannot be heard). If a script was `SKIPPED` for lack of focus, list the checks it prevented and offer to run them now (see above).
