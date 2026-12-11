@@ -135,10 +135,22 @@
    * and never together with the Autoscroll. */
   let annotating = $state(false);
 
-  /** Starts or ends Annotating; starting stops the Autoscroll. */
+  /** Whether the Open score's Annotations are hidden. */
+  let hidden = $derived(score?.annotationsHidden ?? false);
+
+  /** Starts or ends Annotating; starting stops the Autoscroll and shows
+   * the Annotations. */
   function toggleAnnotating() {
     annotating = !annotating;
-    if (annotating) autoscrolling = false;
+    if (!annotating) return;
+    autoscrolling = false;
+    if (hidden) act({ type: "setAnnotationsHidden", hidden: false });
+  }
+
+  /** Hides or shows the Annotations; hiding ends Annotating. */
+  function toggleHidden() {
+    if (!hidden) annotating = false;
+    act({ type: "setAnnotationsHidden", hidden: !hidden });
   }
 
   /** Null without a readable open score. */
@@ -1040,6 +1052,14 @@
           >
             Annotate
           </button>
+          <button
+            aria-pressed={hidden}
+            title="Hide the annotations"
+            disabled={score.annotationsProblem !== null}
+            onclick={toggleHidden}
+          >
+            Hide annotations
+          </button>
         </div>
         <div class="pages" role="group" aria-label="Pages per spread">
           {#each PER_SPREAD as per (per)}
@@ -1183,7 +1203,7 @@
                 <PageAnnotations
                   {page}
                   {box}
-                  annotations={annotations.get(page) ?? []}
+                  annotations={hidden ? [] : (annotations.get(page) ?? [])}
                   {annotating}
                   {act}
                 />

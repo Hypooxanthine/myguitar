@@ -150,6 +150,10 @@ pub enum Action {
     SetSpreadTime {
         spread_time: SpreadTime,
     },
+    /// Hides or shows the Annotations of the Open score, which keeps it.
+    SetAnnotationsHidden {
+        hidden: bool,
+    },
     /// Tells where the Viewer is looking once scrolling settles: the page
     /// at the centre of the view, which becomes the Open score's page, and
     /// the point of its page or Spread there.
@@ -368,6 +372,9 @@ impl<P: Player, F: Files> Backend<P, F> {
             }
             Action::SetSpreadTime { spread_time } => {
                 self.change_settings(|viewer| viewer.set_spread_time(spread_time))?;
+            }
+            Action::SetAnnotationsHidden { hidden } => {
+                self.change_settings(|viewer| viewer.set_annotations_hidden(hidden))?;
             }
             Action::SetPlace { page, place } => self.viewer.set_place(page, place),
             Action::FollowLink { page, place } => {

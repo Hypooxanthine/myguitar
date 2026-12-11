@@ -160,6 +160,7 @@ export function openScoreView(
     links: [],
     annotations: [],
     annotationsProblem: null,
+    annotationsHidden: false,
     ...changes,
   };
 }

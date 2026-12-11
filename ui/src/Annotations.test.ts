@@ -251,6 +251,7 @@ test("annotations that cannot be read are told, and cannot change", () => {
     "The annotations cannot be shown: damaged.",
   );
   expect(annotate()).toBeDisabled();
+  expect(button("Hide annotations")).toBeDisabled();
   expect(annotate()).toHaveAttribute(
     "title",
     "The annotations cannot be shown: damaged.",
@@ -288,5 +289,42 @@ test("while Annotating, a click on a Link writes there instead", async () => {
   await user.click(annotate());
   await fireEvent.click(layer(container), { clientX: 10, clientY: 310 });
   expect(screen.getByRole("textbox")).toBeInTheDocument();
+  expect(act).not.toHaveBeenCalled();
+});
+
+test("the annotations can be hidden, which ends Annotating", async () => {
+  const { act, user, show, container } = setup({ annotations: [note()] });
+  const hide = button("Hide annotations");
+  expect(hide).toHaveAttribute("aria-pressed", "false");
+  await user.click(annotate());
+  await user.click(hide);
+  expect(act).toHaveBeenCalledWith({
+    type: "setAnnotationsHidden",
+    hidden: true,
+  });
+  expect(annotate()).toHaveAttribute("aria-pressed", "false");
+  await show({ annotations: [note()], annotationsHidden: true });
+  expect(hide).toHaveAttribute("aria-pressed", "true");
+  expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  await user.click(hide);
+  expect(act).toHaveBeenLastCalledWith({
+    type: "setAnnotationsHidden",
+    hidden: false,
+  });
+  expect(container.querySelector(".layer")).toBeNull();
+});
+
+test("Annotating shows the hidden annotations", async () => {
+  const { act, user, show } = setup({ annotationsHidden: true });
+  await user.click(annotate());
+  expect(act).toHaveBeenCalledWith({
+    type: "setAnnotationsHidden",
+    hidden: false,
+  });
+  // Shown already: nothing to send.
+  await show({ annotationsHidden: false });
+  act.mockClear();
+  await user.click(annotate());
+  await user.click(annotate());
   expect(act).not.toHaveBeenCalled();
 });

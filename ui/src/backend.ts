@@ -39,6 +39,7 @@ export type Action =
   | { type: "setAnnotationText"; id: number; text: string }
   | { type: "moveAnnotation"; id: number; place: Place }
   | { type: "removeAnnotation"; id: number }
+  | { type: "setAnnotationsHidden"; hidden: boolean }
   | LibraryAction;
 
 /** A library gesture. Score ids come from the view. */
@@ -250,6 +251,8 @@ export interface OpenScoreView {
   annotations: AnnotationView[];
   /** Why its Annotations cannot be shown or changed, if so. */
   annotationsProblem: string | null;
+  /** Whether its Annotations are hidden. */
+  annotationsHidden: boolean;
 }
 
 /** A mark placed on a page of a Score: a text, for now. */

@@ -102,6 +102,13 @@ impl Viewer {
         }
     }
 
+    /// Hides or shows the Annotations of the Open score.
+    pub fn set_annotations_hidden(&mut self, hidden: bool) {
+        if let Some(open) = &mut self.open {
+            open.settings.annotations_hidden = hidden;
+        }
+    }
+
     /// Reads the Open score's PDF again, after a Reimport, with its new
     /// settings: the page stays within the new pages and Spreads.
     pub fn refresh(&mut self, contents: Contents, settings: Settings) {
@@ -579,6 +586,16 @@ mod tests {
         viewer.open(LAYLA, pages(7), Settings::default());
         viewer.set_spread_time(time);
         assert_eq!(viewer.open_score().unwrap().settings.spread_time, time);
+    }
+
+    #[test]
+    fn the_open_score_keeps_whether_its_annotations_are_hidden() {
+        let mut viewer = Viewer::default();
+        viewer.set_annotations_hidden(true);
+        assert_eq!(viewer.open_score(), None);
+        viewer.open(LAYLA, pages(7), Settings::default());
+        viewer.set_annotations_hidden(true);
+        assert!(viewer.open_score().unwrap().settings.annotations_hidden);
     }
 
     #[test]

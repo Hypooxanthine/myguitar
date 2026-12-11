@@ -51,6 +51,8 @@ pub struct OpenScoreView {
     pub annotations: Vec<AnnotationView>,
     /// Why its Annotations cannot be shown or changed, if so.
     pub annotations_problem: Option<String>,
+    /// Whether its Annotations are hidden.
+    pub annotations_hidden: bool,
 }
 
 /// What the Viewer can know of a Score's PDF. A missing file or a PDF
@@ -134,6 +136,7 @@ pub fn view<F: Files>(viewer: &Viewer, library: &Library<F>, notes: &Notes) -> V
             links,
             annotations,
             annotations_problem,
+            annotations_hidden: settings.annotations_hidden,
         }
     });
     ViewerView { score }
@@ -225,7 +228,7 @@ mod tests {
                 "problem": null,
                 "zoom": "wholePage", "pagesPerSpread": 2, "firstPageOfMusic": 1,
                 "scrolling": "pageByPage", "spreadTime": 60, "place": null, "links": [],
-                "annotations": [], "annotationsProblem": null
+                "annotations": [], "annotationsProblem": null, "annotationsHidden": false
             } })
         );
     }
@@ -278,7 +281,7 @@ mod tests {
                 "problem": "damaged",
                 "zoom": "wholePage", "pagesPerSpread": 2, "firstPageOfMusic": 1,
                 "scrolling": "pageByPage", "spreadTime": 60, "place": null, "links": [],
-                "annotations": [], "annotationsProblem": null
+                "annotations": [], "annotationsProblem": null, "annotationsHidden": false
             } })
         );
     }
@@ -474,6 +477,23 @@ mod tests {
             act(&mut backend, add(1, "x")).unwrap_err().to_string(),
             "This score has no page 1."
         );
+    }
+
+    #[test]
+    fn each_score_keeps_whether_its_annotations_are_hidden() {
+        let (mut backend, _) = backend();
+        let hide = |hidden: bool| json!({ "type": "setAnnotationsHidden", "hidden": hidden });
+        let hidden = |view: &View| shown(view)["score"]["annotationsHidden"].clone();
+        let view = send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        assert_eq!(hidden(&view), json!(false));
+        assert_eq!(hidden(&send(&mut backend, hide(true))), json!(true));
+        let view = send(&mut backend, json!({ "type": "openScore", "id": 2 }));
+        assert_eq!(hidden(&view), json!(false));
+        let view = send(&mut backend, json!({ "type": "openScore", "id": 1 }));
+        assert_eq!(hidden(&view), json!(true));
+        assert_eq!(hidden(&send(&mut backend, hide(false))), json!(false));
+        let wrong = json!({ "type": "setAnnotationsHidden", "hidden": "yes" });
+        assert!(serde_json::from_value::<Action>(wrong).is_err());
     }
 
     #[test]

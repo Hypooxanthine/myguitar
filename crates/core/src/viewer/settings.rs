@@ -54,6 +54,13 @@ pub struct Settings {
         deserialize_with = "or_default"
     )]
     pub spread_time: SpreadTime,
+    /// Whether its Annotations are hidden.
+    #[serde(
+        default,
+        skip_serializing_if = "is_default",
+        deserialize_with = "or_default"
+    )]
+    pub annotations_hidden: bool,
 }
 
 impl Settings {
@@ -107,6 +114,7 @@ mod tests {
             first_page_of_music: Page::new(2).unwrap(),
             scrolling: Scrolling::Horizontal,
             spread_time: SpreadTime::new(45).unwrap(),
+            annotations_hidden: true,
         };
         let value = serde_json::to_value(settings).unwrap();
         assert_eq!(
@@ -116,7 +124,8 @@ mod tests {
                 "pagesPerSpread": 3,
                 "firstPageOfMusic": 2,
                 "scrolling": "horizontal",
-                "spreadTime": 45
+                "spreadTime": 45,
+                "annotationsHidden": true
             })
         );
         assert_eq!(serde_json::from_value::<Settings>(value).unwrap(), settings);
@@ -129,7 +138,8 @@ mod tests {
             "pagesPerSpread": 5,
             "firstPageOfMusic": 0,
             "scrolling": "diagonal",
-            "spreadTime": 0
+            "spreadTime": 0,
+            "annotationsHidden": "yes"
         }))
         .unwrap();
         assert_eq!(read, Settings::default());

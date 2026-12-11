@@ -1266,6 +1266,7 @@ mod tests {
             first_page_of_music: Page::new(2).unwrap(),
             scrolling: Scrolling::Vertical,
             spread_time: SpreadTime::new(45).unwrap(),
+            annotations_hidden: true,
         }
     }
 
