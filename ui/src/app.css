@@ -83,6 +83,22 @@ body {
   height: 100vh;
   overflow-y: auto;
   animation: slide-in 180ms var(--ease);
+  transition: width 180ms var(--ease);
+}
+
+/* Hidden, the panel keeps only its toggle and the tools' icons. */
+.panel.rail {
+  width: 57px;
+}
+
+/* Out of sight, but still the button's name for assistive technologies. */
+.rail .name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .panel-head {
@@ -92,6 +108,10 @@ body {
   min-height: 36px;
   margin-bottom: 10px;
   padding-left: 4px;
+}
+
+.rail .panel-head {
+  padding-left: 0;
 }
 
 .brand {
@@ -142,17 +162,6 @@ main {
   min-width: 0;
   padding: 20px 28px;
   box-sizing: border-box;
-}
-
-/* Without the panel, its toggle sits in the margin, level with the title. */
-main.bare {
-  padding-left: 64px;
-}
-
-main.bare > button.menu {
-  position: absolute;
-  top: 18px;
-  left: 16px;
 }
 
 .tool-view {

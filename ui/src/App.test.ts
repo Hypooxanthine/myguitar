@@ -73,14 +73,30 @@ test("the panel can be hidden and shown again", async () => {
   backend.reply = view({ panelShown: false });
   await user.click(screen.getByRole("button", { name: "Hide tools" }));
   expect(backend.actions()).toContainEqual({ type: "togglePanel" });
-  await waitFor(() => expect(tools()).not.toBeInTheDocument());
+  const show = await screen.findByRole("button", { name: "Show tools" });
   expect(screen.getByText("120 BPM")).toBeInTheDocument();
 
   backend.reply = view();
-  const show = screen.getByRole("button", { name: "Show tools" });
   expect(show).toHaveAttribute("aria-expanded", "false");
   await user.click(show);
-  await waitFor(() => expect(tools()).toBeInTheDocument());
+  await waitFor(() => expect(tools()).not.toHaveClass("rail"));
+});
+
+test("the hidden panel still shows the tools, by their icons", async () => {
+  const { backend, user } = await setup(view({ panelShown: false }));
+  expect(tools()).toHaveClass("rail");
+  expect(screen.queryByText("myguitar")).not.toBeInTheDocument();
+  const library = screen.getByRole("button", { name: "Library" });
+  expect(library).toHaveAttribute("title", "Library");
+  expect(screen.getByRole("button", { name: "Metronome" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await user.click(library);
+  expect(backend.actions()).toContainEqual({
+    type: "chooseTool",
+    tool: "library",
+  });
 });
 
 test("refreshes the beat while playing, and only then", async () => {

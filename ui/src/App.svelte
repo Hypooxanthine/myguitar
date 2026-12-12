@@ -162,33 +162,32 @@
 {/if}
 {#if view}
   <div class="shell">
-    {#if view.panelShown}
-      <nav class="panel" aria-label="Tools">
-        <div class="panel-head">
-          {#if view.tool}
-            {@render panelToggle(true)}
-          {/if}
+    <!-- Hidden, the panel narrows to a rail of the tools' icons. -->
+    <nav class="panel" class:rail={!view.panelShown} aria-label="Tools">
+      <div class="panel-head">
+        {#if view.tool}
+          {@render panelToggle(view.panelShown)}
+        {/if}
+        {#if view.panelShown}
           <span class="brand">myguitar</span>
-        </div>
-        {#each TOOLS as [tool, name] (tool)}
-          <button
-            class="tool"
-            aria-current={view.tool === tool ? "page" : undefined}
-            onclick={() => act({ type: "chooseTool", tool })}
-          >
-            {@render icon(tool)}
-            {name}
-          </button>
-        {/each}
-      </nav>
-    {/if}
-    <main class:bare={view.tool !== null && !view.panelShown}>
+        {/if}
+      </div>
+      {#each TOOLS as [tool, name] (tool)}
+        <button
+          class="tool"
+          aria-current={view.tool === tool ? "page" : undefined}
+          title={view.panelShown ? undefined : name}
+          onclick={() => act({ type: "chooseTool", tool })}
+        >
+          {@render icon(tool)}
+          <span class="name">{name}</span>
+        </button>
+      {/each}
+    </nav>
+    <main>
       {#if view.tool === null}
         <p class="welcome">Choose a tool in the side panel.</p>
       {:else}
-        {#if !view.panelShown}
-          {@render panelToggle(false)}
-        {/if}
         <!-- Keyed so that switching tools replays the entry animation. -->
         {#key view.tool}
           <div class="tool-view" class:fill={view.tool !== "metronome"}>
