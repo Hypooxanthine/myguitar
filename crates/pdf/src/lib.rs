@@ -261,6 +261,8 @@ impl Pdf for PdfiumReader {
 mod tests {
     use std::path::PathBuf;
 
+    use tempfile::TempDir;
+
     use pdfium_render::prelude::{PdfColor, PdfPageObjectsCommon, PdfPagePaperSize, PdfRect};
 
     use myguitar_score_header::PageChars;
@@ -313,20 +315,23 @@ mod tests {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../pdfium/pdfium.dll")
     }
 
-    /// A new PDF of `pages` A4 portrait pages, in a file unique to `test`.
-    fn sample(reader: &PdfiumReader, test: &str, pages: u16) -> PathBuf {
+    /// A new empty folder for the calling test's files, deleted with it.
+    fn folder() -> TempDir {
+        tempfile::tempdir().unwrap()
+    }
+
+    /// A new PDF of `pages` A4 portrait pages, in `folder`.
+    fn sample(reader: &PdfiumReader, folder: &Path, pages: u16) -> PathBuf {
         sample_of(
             reader,
-            test,
+            folder,
             &vec![PdfPagePaperSize::a4(); usize::from(pages)],
         )
     }
 
-    /// A new PDF of pages of these sizes, in a file unique to `test`.
-    fn sample_of(reader: &PdfiumReader, test: &str, pages: &[PdfPagePaperSize]) -> PathBuf {
-        let folder = std::env::temp_dir().join(format!("myguitar-pdf-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
-        let file = folder.join(format!("{test}.pdf"));
+    /// A new PDF of pages of these sizes, in `folder`.
+    fn sample_of(reader: &PdfiumReader, folder: &Path, pages: &[PdfPagePaperSize]) -> PathBuf {
+        let file = folder.join("sample.pdf");
         let mut document = reader.pdfium.create_new_pdf().unwrap();
         for &page in pages {
             document.pages_mut().create_page_at_end(page).unwrap();
@@ -339,7 +344,8 @@ mod tests {
     /// creates links to web pages. Page 1 has a Link to page 2 at its
     /// three quarters, one to page 3 at a point, one to the top of page 2,
     /// then a web link, a link to another file and one that leads nowhere.
-    fn linked(test: &str) -> PathBuf {
+    /// In `folder`.
+    fn linked(folder: &Path) -> PathBuf {
         let link =
             |rect: &str, to: &str| format!("<< /Type /Annot /Subtype /Link /Rect [{rect}] {to} >>");
         let objects = [
@@ -373,9 +379,7 @@ mod tests {
             )
             .bytes(),
         );
-        let folder = std::env::temp_dir().join(format!("myguitar-pdf-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
-        let file = folder.join(format!("{test}.pdf"));
+        let file = folder.join("linked.pdf");
         std::fs::write(&file, pdf).unwrap();
         file
     }
@@ -387,7 +391,8 @@ mod tests {
     #[test]
     fn links_to_pages_of_the_same_pdf_are_read() {
         let reader = reader();
-        let links = reader.links(&linked("links")).unwrap();
+        let folder = folder();
+        let links = reader.links(&linked(folder.path())).unwrap();
         let area = |left, top, right, bottom| Area::new(left, top, right, bottom).unwrap();
         assert_eq!(
             links,
@@ -414,19 +419,19 @@ mod tests {
     #[test]
     fn a_pdf_without_links_has_none() {
         let reader = reader();
+        let folder = folder();
         assert_eq!(
-            reader.links(&sample(&reader, "no-links", 2)),
+            reader.links(&sample(&reader, folder.path(), 2)),
             Ok(Vec::new())
         );
-        let folder = sample(&reader, "links-unreadable", 1).with_file_name("");
-        let error = reader.links(&folder.join("gone.pdf")).unwrap_err();
+        let error = reader.links(&folder.path().join("gone.pdf")).unwrap_err();
         assert!(matches!(error, PdfError::Unreadable(_)), "{error:?}");
     }
 
-    /// A one page A4 PDF with a black rectangle near its top left, in a
-    /// file unique to `test`.
-    fn drawn(reader: &PdfiumReader, test: &str) -> PathBuf {
-        let file = sample(reader, test, 1);
+    /// A one page A4 PDF with a black rectangle near its top left, in
+    /// `folder`.
+    fn drawn(reader: &PdfiumReader, folder: &Path) -> PathBuf {
+        let file = sample(reader, folder, 1);
         let document = reader.pdfium.load_pdf_from_file(&file, None).unwrap();
         let mut page = document.pages().first().unwrap();
         // In points from the bottom left; A4 is 595 × 842 points.
@@ -434,7 +439,7 @@ mod tests {
         page.objects_mut()
             .create_path_object_rect(rect, None, None, Some(PdfColor::BLACK))
             .unwrap();
-        let drawn = file.with_file_name(format!("{test}-drawn.pdf"));
+        let drawn = folder.join("drawn.pdf");
         document.save_to_file(&drawn).unwrap();
         drawn
     }
@@ -447,7 +452,8 @@ mod tests {
     fn reads_the_size_of_every_page() {
         let reader = reader();
         let a4 = PdfPagePaperSize::a4();
-        let file = sample_of(&reader, "sizes", &[a4, a4.landscape(), a4]);
+        let folder = folder();
+        let file = sample_of(&reader, folder.path(), &[a4, a4.landscape(), a4]);
         let sizes = reader.page_sizes(&file).unwrap();
         let points: Vec<_> = sizes
             .all()
@@ -460,7 +466,8 @@ mod tests {
     #[test]
     fn a_file_that_is_not_a_readable_pdf_is_unreadable() {
         let reader = reader();
-        let folder = sample(&reader, "unreadable", 1).with_file_name("");
+        let temp = folder();
+        let folder = temp.path();
         let text = folder.join("text.pdf");
         std::fs::write(&text, "not a PDF").unwrap();
         let reason = |text: &str| Err(PdfError::Unreadable(text.to_owned()));
@@ -503,7 +510,8 @@ mod tests {
     #[test]
     fn a_page_is_rendered_as_large_as_fits_keeping_its_proportions() {
         let reader = reader();
-        let file = sample(&reader, "render", 2);
+        let folder = folder();
+        let file = sample(&reader, folder.path(), 2);
         // A4 is 210 × 297 mm.
         for (within, expected) in [
             (size(1000, 1000), (707, 1000)),
@@ -522,7 +530,8 @@ mod tests {
     #[test]
     fn rendering_a_page_past_the_last_is_an_error() {
         let reader = reader();
-        let file = sample(&reader, "past", 2);
+        let folder = folder();
+        let file = sample(&reader, folder.path(), 2);
         let past = Page::new(3).unwrap();
         assert_eq!(
             reader.render(&file, past, size(100, 100)),
@@ -538,7 +547,8 @@ mod tests {
     #[test]
     fn a_region_is_that_part_of_the_whole_page() {
         let reader = reader();
-        let file = drawn(&reader, "region");
+        let folder = folder();
+        let file = drawn(&reader, folder.path());
         let whole = reader
             .render(&file, Page::FIRST, size(600, Size::MAX))
             .unwrap();
@@ -563,7 +573,8 @@ mod tests {
     #[test]
     fn a_region_past_the_page_is_white() {
         let reader = reader();
-        let file = drawn(&reader, "past-region");
+        let folder = folder();
+        let file = drawn(&reader, folder.path());
         // The page is 849 pixels high at 600 wide.
         let region = Region::new(600, 500, 800, size(100, 100)).unwrap();
         let part = reader.render_region(&file, Page::FIRST, region).unwrap();
@@ -581,10 +592,10 @@ mod tests {
         Notes,
     }
 
-    /// A new PDF of A4 pages, each with these texts at 20 points, in a
-    /// file unique to `test`.
-    fn written(reader: &PdfiumReader, test: &str, pages: &[&[Text]]) -> PathBuf {
-        let file = sample(reader, test, pages.len() as u16);
+    /// A new PDF of A4 pages, each with these texts at 20 points, in
+    /// `folder`.
+    fn written(reader: &PdfiumReader, folder: &Path, pages: &[&[Text]]) -> PathBuf {
+        let file = sample(reader, folder, pages.len() as u16);
         let mut document = reader.pdfium.load_pdf_from_file(&file, None).unwrap();
         let words = document.fonts_mut().helvetica();
         let notes = document.fonts_mut().courier();
@@ -606,7 +617,7 @@ mod tests {
                     .unwrap();
             }
         }
-        let written = file.with_file_name(format!("{test}-written.pdf"));
+        let written = folder.join("written.pdf");
         document.save_to_file(&written).unwrap();
         written
     }
@@ -619,9 +630,10 @@ mod tests {
     #[test]
     fn the_characters_of_a_page_are_read_with_their_size_box_and_font() {
         let reader = reader();
+        let folder = folder();
         let file = written(
             &reader,
-            "chars",
+            folder.path(),
             &[&[
                 Text("Ab", 100.0, 700.0, Font::Words),
                 Text("Cd", 400.0, 700.0, Font::Words),
@@ -651,7 +663,8 @@ mod tests {
         let reader = reader();
         let cover = Text("Made Up Title", 100.0, 500.0, Font::Words);
         let music = Text("q e q h w", 100.0, 500.0, Font::Notes);
-        let file = written(&reader, "cover", &[&[cover], &[], &[music]]);
+        let folder = folder();
+        let file = written(&reader, folder.path(), &[&[cover], &[], &[music]]);
         let (number, page) = reader.first_page_of_music(&file).unwrap();
         assert_eq!(number.number(), 3);
         assert_eq!(text_of(&page), "q e q h w");
@@ -662,7 +675,8 @@ mod tests {
         let reader = reader();
         let words = Text("Made Up Title", 100.0, 500.0, Font::Words);
         let music = Text("q e q h w", 100.0, 500.0, Font::Notes);
-        let file = written(&reader, "no-music", &[&[words], &[], &[], &[music]]);
+        let folder = folder();
+        let file = written(&reader, folder.path(), &[&[words], &[], &[], &[music]]);
         let (number, page) = reader.first_page_of_music(&file).unwrap();
         assert_eq!(number, Page::FIRST);
         assert_eq!(text_of(&page), "Made Up Title");
@@ -671,12 +685,12 @@ mod tests {
     #[test]
     fn a_pdf_without_text_has_no_characters() {
         let reader = reader();
-        let file = sample(&reader, "no-text", 2);
+        let folder = folder();
+        let file = sample(&reader, folder.path(), 2);
         let (_, page) = reader.first_page_of_music(&file).unwrap();
         assert_eq!(page.chars, []);
-        let folder = file.with_file_name("");
         let error = reader
-            .first_page_of_music(&folder.join("gone.pdf"))
+            .first_page_of_music(&folder.path().join("gone.pdf"))
             .unwrap_err();
         assert!(matches!(error, PdfError::Unreadable(_)), "{error:?}");
     }
@@ -684,7 +698,8 @@ mod tests {
     #[test]
     fn a_pdf_without_pages_is_unreadable() {
         let reader = reader();
-        let file = sample(&reader, "no-page", 0);
+        let folder = folder();
+        let file = sample(&reader, folder.path(), 0);
         let reason = PdfError::Unreadable("it has no page".to_owned());
         assert_eq!(reader.first_page_of_music(&file), Err(reason.clone()));
         assert_eq!(reader.page_sizes(&file), Err(reason));

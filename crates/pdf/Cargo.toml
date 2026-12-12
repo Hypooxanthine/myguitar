@@ -12,5 +12,8 @@ myguitar-score-header.workspace = true
 # The PDFium API feature must match the release in scripts/fetch-pdfium.ps1.
 pdfium-render = { version = "0.9.6", default-features = false, features = ["pdfium_8125", "thread_safe"] }
 
+[dev-dependencies]
+tempfile = "3.27.0"
+
 [lints]
 workspace = true
