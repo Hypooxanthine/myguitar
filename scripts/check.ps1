@@ -9,6 +9,11 @@ Set-Location (Join-Path $PSScriptRoot "..")
 # loading the PDFium DLL.
 $excluded = 'crates[\\/](app[\\/]src[\\/]main\.rs|audio[\\/]src[\\/]output\.rs|pdf[\\/]src[\\/]binding\.rs)$'
 
+# Release builds are not incremental by default, so every check recompiled our
+# crates from scratch (~17 s). Incremental trades a little optimization for a
+# ~3 s rebuild; a real release (`npm run tauri build`) stays fully optimized.
+$env:CARGO_PROFILE_RELEASE_INCREMENTAL = "true"
+
 # The PDF tests render with the real PDFium.
 & (Join-Path $PSScriptRoot "fetch-pdfium.ps1")
 
