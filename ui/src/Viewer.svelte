@@ -48,6 +48,7 @@
   } from "./shortcuts";
   import { chosen } from "./annotation-kind";
   import { COLORS, THICKNESSES, paint, widthOf } from "./stroke";
+  import { FILLED, ICONS, type IconName } from "./icons";
 
   /** How long the area keeps a new size before its page is asked again. */
   const SETTLE_MS = 150;
@@ -164,7 +165,7 @@
     chosen.thickness = picked;
   }
 
-  const KINDS: [AnnotationKind, string, string][] = [
+  const KINDS: [AnnotationKind & IconName, string, string][] = [
     ["text", "Text", "Text (T): click a page to write on it"],
     ["pen", "Pen", "Pen (P): draw on the pages"],
     ["eraser", "Eraser", "Eraser (E): remove what it passes over"],
@@ -983,10 +984,10 @@
     (_, index) => index + 1,
   );
 
-  const SCROLLINGS: [Scrolling, string][] = [
-    ["pageByPage", "Page by page"],
-    ["vertical", "Vertical"],
-    ["horizontal", "Horizontal"],
+  const SCROLLINGS: [Scrolling & IconName, string, string][] = [
+    ["pageByPage", "Page by page", "Page by page: turn one spread at a time"],
+    ["vertical", "Vertical", "Vertical: scroll the pages in a column"],
+    ["horizontal", "Horizontal", "Horizontal: scroll the pages in a row"],
   ];
 
   /** The page the wheel last turned from, until the new one is shown: one
@@ -1004,13 +1005,24 @@
     act({ type });
   }
 
-  const BUTTONS: [PageCommand["type"], string, string][] = [
-    ["firstPage", "First page", "⏮"],
-    ["previousPage", "Previous page", "‹"],
-    ["nextPage", "Next page", "›"],
-    ["lastPage", "Last page", "⏭"],
+  const BUTTONS: [PageCommand["type"] & IconName, string][] = [
+    ["firstPage", "First page"],
+    ["previousPage", "Previous page"],
+    ["nextPage", "Next page"],
+    ["lastPage", "Last page"],
   ];
 </script>
+
+{#snippet icon(name: IconName)}
+  <svg
+    class="icon"
+    class:filled={FILLED.has(name)}
+    viewBox="0 0 24 24"
+    aria-hidden="true"
+  >
+    <path d={ICONS[name]} />
+  </svg>
+{/snippet}
 
 <svelte:window {onkeydown} {onkeyup} {onmousemove} {onmouseup} />
 
@@ -1020,173 +1032,128 @@
     <p class="empty">Open a score from the Library.</p>
   {:else}
     <header class="bar">
-      <h1>{score.title}</h1>
+      <h1 title={score.title}>{score.title}</h1>
       {#if pages !== null}
-        <div class="zoom">
-          <button
-            aria-pressed={shownZoom === "wholePage"}
-            onclick={() => zoomTo("wholePage")}
-          >
-            Whole page
-          </button>
-          <button
-            aria-pressed={shownZoom === "fullWidth"}
-            disabled={scrolling === "horizontal"}
-            onclick={() => zoomTo("fullWidth")}
-          >
-            Full width
-          </button>
-          <button
-            aria-label="Zoom out"
-            title="Zoom out (Ctrl+minus)"
-            disabled={target({ type: "zoomOut" }) === null}
-            onclick={() => zoomBy({ type: "zoomOut" })}
-          >
-            −
-          </button>
-          <span class="level">
-            {Math.round(percent)} %
-          </span>
-          <button
-            aria-label="Zoom in"
-            title="Zoom in (Ctrl+plus)"
-            disabled={target({ type: "zoomIn" }) === null}
-            onclick={() => zoomBy({ type: "zoomIn" })}
-          >
-            +
-          </button>
-        </div>
-        <div class="scrolling">
-          {#each SCROLLINGS as [value, label] (value)}
+        <div class="group">
+          <div class="seg">
             <button
-              aria-pressed={scrolling === value}
-              onclick={() => scrollBy(value)}
+              aria-label="Whole page"
+              title="Whole page (Ctrl+0)"
+              aria-pressed={shownZoom === "wholePage"}
+              onclick={() => zoomTo("wholePage")}
             >
-              {label}
+              {@render icon("wholePage")}
             </button>
-          {/each}
+            <button
+              aria-label="Full width"
+              title="Full width"
+              aria-pressed={shownZoom === "fullWidth"}
+              disabled={scrolling === "horizontal"}
+              onclick={() => zoomTo("fullWidth")}
+            >
+              {@render icon("fullWidth")}
+            </button>
+          </div>
+          <div class="seg">
+            <button
+              aria-label="Zoom out"
+              title="Zoom out (Ctrl+minus)"
+              disabled={target({ type: "zoomOut" }) === null}
+              onclick={() => zoomBy({ type: "zoomOut" })}
+            >
+              {@render icon("minus")}
+            </button>
+            <span class="level">{Math.round(percent)} %</span>
+            <button
+              aria-label="Zoom in"
+              title="Zoom in (Ctrl+plus)"
+              disabled={target({ type: "zoomIn" }) === null}
+              onclick={() => zoomBy({ type: "zoomIn" })}
+            >
+              {@render icon("plus")}
+            </button>
+          </div>
         </div>
-        <div class="autoscroll">
-          <button
-            aria-label="Autoscroll"
-            aria-pressed={autoscrolling}
-            title={noAutoscroll ?? "Autoscroll (Space)"}
-            disabled={!continuous}
-            onclick={toggleAutoscroll}
-          >
-            {autoscrolling ? "⏸" : "▶"}
-          </button>
-          <label title={noAutoscroll ?? "Seconds per spread"}>
-            <input
-              type="number"
-              min={MIN_SPREAD_TIME}
-              max={MAX_SPREAD_TIME}
-              step="1"
-              aria-label="Seconds per spread"
-              title={noAutoscroll ?? "Seconds per spread"}
+        <div class="group">
+          <div class="seg">
+            {#each SCROLLINGS as [value, label, title] (value)}
+              <button
+                aria-label={label}
+                {title}
+                aria-pressed={scrolling === value}
+                onclick={() => scrollBy(value)}
+              >
+                {@render icon(value)}
+              </button>
+            {/each}
+          </div>
+          <div class="seg" role="group" aria-label="Pages per spread">
+            {#each PER_SPREAD as per (per)}
+              {@const label =
+                per === 1 ? "1 page per spread" : `${per} pages per spread`}
+              <button
+                class="digit"
+                aria-label={label}
+                title={label}
+                aria-pressed={spreads.per === per}
+                onclick={() => showPages(per)}
+              >
+                {per}
+              </button>
+            {/each}
+          </div>
+        </div>
+        <div class="group">
+          <div class="seg autoscroll" class:off={!continuous}>
+            <button
+              class="mode"
+              aria-label="Autoscroll"
+              aria-pressed={autoscrolling}
+              title={noAutoscroll ?? "Autoscroll (Space)"}
               disabled={!continuous}
-              value={score.spreadTime}
-              onchange={setSpreadTime}
-            />
-            <span aria-hidden="true">s / spread</span>
-          </label>
-        </div>
-        <div class="annotate">
-          <button
-            aria-pressed={annotating}
-            title={score.annotationsProblem ?? "Annotate the pages"}
-            disabled={score.annotationsProblem !== null}
-            onclick={toggleAnnotating}
-          >
-            Annotate
-          </button>
-          <button
-            aria-pressed={hidden}
-            title="Hide the annotations"
-            disabled={score.annotationsProblem !== null}
-            onclick={toggleHidden}
-          >
-            Hide annotations
-          </button>
-          {#if annotating}
-            <div class="kinds" role="group" aria-label="Annotation kind">
-              {#each KINDS as [each, label, title] (each)}
-                <button
-                  aria-pressed={kind === each}
-                  {title}
-                  onclick={() => choose(each)}
-                >
-                  {label}
-                </button>
-              {/each}
-            </div>
-            {#if kind === "pen"}
-              <div class="inks" role="group" aria-label="Pen color">
-                {#each COLORS as [each, name] (each)}
-                  <button
-                    class="ink"
-                    aria-pressed={color === each}
-                    aria-label={name}
-                    title="{name} pen"
-                    onclick={() => chooseColor(each)}
-                  >
-                    <span class="swatch" style:background={paint(each)}></span>
-                  </button>
-                {/each}
-              </div>
-              <div class="inks" role="group" aria-label="Pen thickness">
-                {#each THICKNESSES as [each, name] (each)}
-                  <button
-                    class="ink"
-                    aria-pressed={thickness === each}
-                    aria-label={name}
-                    title="{name} pen"
-                    onclick={() => chooseThickness(each)}
-                  >
-                    <!-- The width it draws on a page 2500 pixels wide. -->
-                    <span
-                      class="swatch"
-                      style:width="{widthOf(each, 2500)}px"
-                      style:height="{widthOf(each, 2500)}px"
-                    ></span>
-                  </button>
-                {/each}
-              </div>
-            {/if}
-            <button
-              aria-label="Undo"
-              title="Undo (Ctrl+Z)"
-              disabled={!score.canUndo}
-              onclick={() => act({ type: "undo" })}
+              onclick={toggleAutoscroll}
             >
-              ↶
+              {@render icon(autoscrolling ? "pause" : "play")}
+            </button>
+            <label title={noAutoscroll ?? "Seconds per spread"}>
+              <input
+                type="number"
+                min={MIN_SPREAD_TIME}
+                max={MAX_SPREAD_TIME}
+                step="1"
+                aria-label="Seconds per spread"
+                title={noAutoscroll ?? "Seconds per spread"}
+                disabled={!continuous}
+                value={score.spreadTime}
+                onchange={setSpreadTime}
+              />
+              <span aria-hidden="true">s</span>
+            </label>
+          </div>
+          <div class="seg">
+            <button
+              class="mode"
+              aria-label="Annotate"
+              aria-pressed={annotating}
+              title={score.annotationsProblem ?? "Annotate the pages"}
+              disabled={score.annotationsProblem !== null}
+              onclick={toggleAnnotating}
+            >
+              {@render icon("annotate")}
             </button>
             <button
-              aria-label="Redo"
-              title="Redo (Ctrl+Y)"
-              disabled={!score.canRedo}
-              onclick={() => act({ type: "redo" })}
+              aria-label="Hide annotations"
+              aria-pressed={hidden}
+              title={hidden ? "Show the annotations" : "Hide the annotations"}
+              disabled={score.annotationsProblem !== null}
+              onclick={toggleHidden}
             >
-              ↷
+              {@render icon(hidden ? "eyeOff" : "eye")}
             </button>
-          {/if}
+          </div>
         </div>
-        <div class="pages" role="group" aria-label="Pages per spread">
-          {#each PER_SPREAD as per (per)}
-            {@const label =
-              per === 1 ? "1 page per spread" : `${per} pages per spread`}
-            <button
-              aria-label={label}
-              title={label}
-              aria-pressed={spreads.per === per}
-              onclick={() => showPages(per)}
-            >
-              {per}
-            </button>
-          {/each}
-        </div>
-        <div class="turns">
-          {#each BUTTONS as [type, label, glyph] (type)}
+        <div class="group turns">
+          {#each BUTTONS as [type, label] (type)}
             {#if type === "nextPage"}
               {@const span =
                 sheetPages.length > 1
@@ -1206,12 +1173,87 @@
               disabled={!enabled({ type })}
               onclick={() => act({ type })}
             >
-              {glyph}
+              {@render icon(type)}
             </button>
           {/each}
         </div>
       {/if}
     </header>
+    {#if pages !== null && annotating}
+      <div class="tools">
+        <div class="seg" role="group" aria-label="Annotation kind">
+          {#each KINDS as [each, label, title] (each)}
+            <button
+              class="labelled"
+              aria-pressed={kind === each}
+              {title}
+              onclick={() => choose(each)}
+            >
+              {@render icon(each)}
+              <span>{label}</span>
+            </button>
+          {/each}
+        </div>
+        {#if kind === "pen"}
+          <div class="seg" role="group" aria-label="Pen color">
+            {#each COLORS as [each, name] (each)}
+              <button
+                class="ink"
+                aria-pressed={color === each}
+                aria-label={name}
+                title="{name} pen"
+                onclick={() => chooseColor(each)}
+              >
+                <span class="swatch" style:background={paint(each)}></span>
+              </button>
+            {/each}
+          </div>
+          <div class="seg" role="group" aria-label="Pen thickness">
+            {#each THICKNESSES as [each, name] (each)}
+              <button
+                class="ink"
+                aria-pressed={thickness === each}
+                aria-label={name}
+                title="{name} pen"
+                onclick={() => chooseThickness(each)}
+              >
+                <!-- The width it draws on a page 2500 pixels wide. -->
+                <span
+                  class="swatch"
+                  style:width="{widthOf(each, 2500)}px"
+                  style:height="{widthOf(each, 2500)}px"
+                  style:background={paint(color)}
+                ></span>
+              </button>
+            {/each}
+          </div>
+        {:else}
+          <p class="hint">
+            {kind === "text"
+              ? "Click a page to write on it"
+              : "Drag over an annotation to remove it"}
+          </p>
+        {/if}
+        <div class="seg end">
+          <button
+            aria-label="Undo"
+            title="Undo (Ctrl+Z)"
+            disabled={!score.canUndo}
+            onclick={() => act({ type: "undo" })}
+          >
+            {@render icon("undo")}
+          </button>
+          <button
+            aria-label="Redo"
+            title="Redo (Ctrl+Y)"
+            disabled={!score.canRedo}
+            onclick={() => act({ type: "redo" })}
+          >
+            {@render icon("redo")}
+          </button>
+        </div>
+      </div>
+    {/if}
     {#if pages === null}
       <p class="error" role="alert">
         This score cannot be shown: {score.problem}
@@ -1381,74 +1423,168 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px 16px;
+    gap: 8px 20px;
   }
 
   .bar h1 {
-    flex: 1 1 12em;
+    flex: 1 1 8em;
+    min-width: 0;
+    font-size: 1.05rem;
+    font-weight: 600;
+    line-height: 32px;
   }
 
-  .zoom,
-  .scrolling,
-  .autoscroll,
-  .annotate,
-  .kinds,
-  .inks,
-  .autoscroll label,
-  .pages,
-  .turns {
+  .group,
+  .tools {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 8px;
     flex: none;
   }
 
-  /* A Color or a Thickness of the Pen: a dot of it, in a button as tall
-   * as those with a text. */
-  .inks,
-  .ink {
-    align-self: stretch;
+  /* A row of joined controls, the pressed one tinted rather than filled:
+     only a mode under way (Annotating, the Autoscroll) is filled. */
+  .seg {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    background: var(--button);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
   }
 
+  .seg button,
+  .turns button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 30px;
+    height: 28px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+  }
+
+  .seg button:hover:not(:disabled),
+  .turns button:hover:not(:disabled) {
+    background: var(--button-hover);
+  }
+
+  .seg button[aria-pressed="true"],
+  .seg button[aria-pressed="true"]:hover:not(:disabled) {
+    background: var(--selected-soft);
+    color: var(--selected);
+  }
+
+  .seg button.mode[aria-pressed="true"],
+  .seg button.mode[aria-pressed="true"]:hover:not(:disabled) {
+    background: var(--selected);
+    color: var(--selected-fg);
+  }
+
+  .seg button.digit {
+    min-width: 26px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .seg button.labelled {
+    padding: 0 10px 0 8px;
+  }
+
+  .icon {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .icon.filled {
+    fill: currentColor;
+    stroke: none;
+  }
+
+  /* The Annotating tools: a row of their own, under the bar. */
+  .tools {
+    flex-wrap: wrap;
+    padding: 6px 8px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    animation: rise 160ms var(--ease);
+  }
+
+  .tools .end {
+    margin-left: auto;
+  }
+
+  .hint {
+    margin: 0 4px;
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+
+  /* A Color or a Thickness of the Pen: a dot of it, ringed so that a dark
+     one shows on a dark background. */
   .ink {
-    display: grid;
-    place-items: center;
-    width: 2em;
+    width: 30px;
     padding: 0;
+  }
+
+  .seg .ink[aria-pressed="true"] {
+    box-shadow: inset 0 0 0 2px var(--selected);
   }
 
   .swatch {
     display: block;
-    width: 1em;
-    height: 1em;
+    width: 14px;
+    height: 14px;
     border-radius: 50%;
-    background: currentColor;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 35%, transparent);
+  }
+
+  .autoscroll label {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding-right: 8px;
+    color: var(--muted);
   }
 
   .autoscroll input {
-    width: 5em;
+    width: 3.6em;
+    height: 28px;
+    padding: 0 4px;
+    border: 0;
+    background: transparent;
+    text-align: right;
     font-variant-numeric: tabular-nums;
   }
 
-  .autoscroll input:disabled {
-    opacity: 0.5;
-  }
-
-  .turns button {
-    min-width: 36px;
-    font-size: 1.1rem;
+  .autoscroll.off label {
+    opacity: 0.45;
   }
 
   .level {
-    min-width: 6em;
+    min-width: 3.6em;
     text-align: center;
+    font-size: 0.9rem;
     font-variant-numeric: tabular-nums;
   }
 
+  .turns {
+    gap: 2px;
+  }
+
   .position {
-    margin: 0 8px;
-    min-width: 6em;
+    margin: 0 6px;
+    min-width: 4.5em;
     text-align: center;
     font-variant-numeric: tabular-nums;
   }
