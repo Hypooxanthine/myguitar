@@ -10,6 +10,29 @@ use crate::viewer::Place;
 #[serde(try_from = "Vec<Place>", into = "Vec<Place>")]
 pub struct Points(Vec<Place>);
 
+/// The Color of a Stroke, from the fixed palette of the Pen.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Color {
+    #[default]
+    Blue,
+    Red,
+    Green,
+    Orange,
+    Purple,
+    Black,
+}
+
+/// The Thickness of a Stroke.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Thickness {
+    Fine,
+    #[default]
+    Medium,
+    Thick,
+}
+
 /// A Stroke too long to keep.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("a stroke holds at most {} points", Points::MAX)]

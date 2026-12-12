@@ -495,17 +495,20 @@ mod tests {
         let view = send(
             &mut backend,
             json!({ "type": "addStroke", "page": 3, "place": { "x": 0.1, "y": 0.5 },
-                "points": [{ "x": 0.2, "y": 0.5 }, { "x": 0.3, "y": 0.5 }, { "x": 0.3, "y": 0.6 }] }),
+                "points": [{ "x": 0.2, "y": 0.5 }, { "x": 0.3, "y": 0.5 }, { "x": 0.3, "y": 0.6 }],
+                "color": "green", "thickness": "fine" }),
         );
         assert_eq!(
             annotations(&view),
             json!([{ "id": 0, "page": 3, "place": { "x": 0.1, "y": 0.5 },
-                "kind": "stroke", "points": [{ "x": 0.3, "y": 0.5 }, { "x": 0.3, "y": 0.6 }] }])
+                "kind": "stroke", "points": [{ "x": 0.3, "y": 0.5 }, { "x": 0.3, "y": 0.6 }],
+                "color": "green", "thickness": "fine" }])
         );
         // A dot.
         send(
             &mut backend,
-            json!({ "type": "addStroke", "page": 1, "place": { "x": 0.1, "y": 0.5 }, "points": [] }),
+            json!({ "type": "addStroke", "page": 1, "place": { "x": 0.1, "y": 0.5 }, "points": [],
+                "color": "blue", "thickness": "medium" }),
         );
         send(
             &mut backend,
@@ -539,7 +542,10 @@ mod tests {
     fn strokes_are_checked() {
         let (mut backend, _) = backend();
         let place = json!({ "x": 0.25, "y": 0.5 });
-        let stroke = |page: u16, points: serde_json::Value| json!({ "type": "addStroke", "page": page, "place": place, "points": points });
+        let stroke = |page: u16, points: serde_json::Value| {
+            json!({ "type": "addStroke", "page": page, "place": place, "points": points,
+                "color": "black", "thickness": "thick" })
+        };
         assert_eq!(
             act(&mut backend, stroke(1, json!([])))
                 .unwrap_err()
@@ -563,6 +569,11 @@ mod tests {
         assert!(
             serde_json::from_value::<Action>(stroke(1, json!([{ "x": 1.5, "y": 0 }]))).is_err()
         );
+        for (field, value) in [("color", json!("pink")), ("thickness", json!(3))] {
+            let mut off = stroke(1, json!([]));
+            off[field] = value;
+            assert!(serde_json::from_value::<Action>(off).is_err(), "{field}");
+        }
         send(&mut backend, stroke(1, json!([])));
         assert_eq!(
             act(

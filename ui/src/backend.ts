@@ -39,7 +39,14 @@ export type Action =
   | { type: "setAnnotationText"; id: number; text: string }
   | { type: "moveAnnotation"; id: number; place: Place }
   | { type: "removeAnnotation"; id: number }
-  | { type: "addStroke"; page: number; place: Place; points: Place[] }
+  | {
+      type: "addStroke";
+      page: number;
+      place: Place;
+      points: Place[];
+      color: Color;
+      thickness: Thickness;
+    }
   | { type: "eraseAnnotations"; ids: number[] }
   | { type: "setAnnotationsHidden"; hidden: boolean }
   | { type: "undo" }
@@ -288,7 +295,15 @@ export interface StrokeView {
   place: Place;
   kind: "stroke";
   points: Place[];
+  color: Color;
+  thickness: Thickness;
 }
+
+/** The Color of a Stroke, from the fixed palette of the Pen. */
+export type Color = "blue" | "red" | "green" | "orange" | "purple" | "black";
+
+/** The Thickness of a Stroke. */
+export type Thickness = "fine" | "medium" | "thick";
 
 /** An area of a page that leads to another place of the same Score. */
 export interface Link {

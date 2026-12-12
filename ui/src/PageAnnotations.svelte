@@ -13,20 +13,20 @@
   import type {
     Action,
     AnnotationView,
+    Color,
     Place,
     StrokeView,
     TextView,
+    Thickness,
   } from "./backend";
   import { MAX_STROKE_POINTS } from "./backend";
   import type { Box } from "./layout";
   import type { AnnotationKind } from "./shortcuts";
-  import { edgeBetween, pathThrough } from "./stroke";
+  import { edgeBetween, paint, pathThrough, widthOf } from "./stroke";
 
   /** The size of an Annotation's text, in shares of its page's width: it
    * grows and shrinks with the page. */
   const TEXT_SHARE = 0.02;
-  /** The width of a Stroke, in shares of its page's width. */
-  const STROKE_SHARE = 0.003;
   /** How close the Eraser must pass to a Stroke, in CSS pixels each side. */
   const ERASER_PX = 6;
   /** How far apart the Eraser looks along its way, in CSS pixels: a quick
@@ -45,6 +45,8 @@
     annotations,
     annotating,
     kind = "text",
+    color = "blue",
+    thickness = "medium",
     act,
   }: {
     page: number;
@@ -54,6 +56,9 @@
     annotating: boolean;
     /** What Annotating places on the page. */
     kind?: AnnotationKind;
+    /** What the Pen draws a new Stroke in. */
+    color?: Color;
+    thickness?: Thickness;
     act: (action: Action) => void;
   } = $props();
 
@@ -195,7 +200,7 @@
     if (drawing?.pointer !== event.pointerId) return;
     const [place, ...points] = drawing.points;
     drawing = null;
-    act({ type: "addStroke", page, place, points });
+    act({ type: "addStroke", page, place, points, color, thickness });
   }
 
   /** A pointer lost to the system draws nothing and erases nothing. */
@@ -363,21 +368,23 @@
   style:top="{box.top}px"
   width={box.width}
   height={box.height}
-  stroke-width={Math.max(1, box.width * STROKE_SHARE)}
 >
   {#each strokes as stroke (stroke.id)}
     {@const d = pathThrough(pixels([stroke.place, ...stroke.points]))}
+    {@const width = widthOf(stroke.thickness, box.width)}
     {#if annotating}
       <!-- What the Eraser finds: wider than the line. -->
       <path
         class="hit"
         {d}
-        stroke-width={Math.max(1, box.width * STROKE_SHARE) + ERASER_PX * 2}
+        stroke-width={width + ERASER_PX * 2}
         data-annotation={stroke.id}
       />
       <path
         class="line"
         {d}
+        stroke={paint(stroke.color)}
+        stroke-width={width}
         role="button"
         tabindex="0"
         aria-label="Stroke on page {page}"
@@ -385,11 +392,23 @@
         onkeydown={(event) => onstrokekeydown(event, stroke)}
       />
     {:else}
-      <path class="line" {d} role="img" aria-label="Stroke on page {page}" />
+      <path
+        class="line"
+        {d}
+        stroke={paint(stroke.color)}
+        stroke-width={width}
+        role="img"
+        aria-label="Stroke on page {page}"
+      />
     {/if}
   {/each}
   {#if drawing}
-    <path class="line" d={pathThrough(pixels(drawing.points))} />
+    <path
+      class="line"
+      d={pathThrough(pixels(drawing.points))}
+      stroke={paint(color)}
+      stroke-width={widthOf(thickness, box.width)}
+    />
   {/if}
 </svg>
 {#if annotating && kind === "text"}
@@ -499,7 +518,6 @@
     overflow: visible;
     pointer-events: none;
     fill: none;
-    stroke: #1d4ed8;
     stroke-linecap: round;
     stroke-linejoin: round;
   }

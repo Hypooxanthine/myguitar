@@ -17,7 +17,7 @@ pub struct AnnotationView {
     /// Where it sits on its page, in shares of the page.
     pub place: Place,
     /// `"kind": "text"` and its `"text"`, or `"kind": "stroke"` and its
-    /// `"points"`.
+    /// `"points"`, `"color"` and `"thickness"`.
     #[serde(flatten)]
     pub mark: Mark,
 }

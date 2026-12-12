@@ -158,8 +158,16 @@ What **Annotating** places on a page, as the user chose: a text, where a click l
 _Avoid_: tool (a **Tool** is the metronome or the **Viewer**), brush
 
 **Pen**:
-The **Annotation kind** that draws freehand on a page.
-_Avoid_: pencil, ink tool
+The **Annotation kind** that draws freehand on a page, in the **Color** and **Thickness** last chosen. myguitar keeps them until it closes, and starts with blue and medium.
+_Avoid_: pencil, ink tool, brush
+
+**Color**:
+The color of a **Stroke**, picked from a fixed palette before drawing it. A **Stroke** keeps it.
+_Avoid_: ink color
+
+**Thickness**:
+The width of a **Stroke**: fine, medium or thick, growing and shrinking with the page. A **Stroke** keeps it.
+_Avoid_: size, brush size
 
 **Stroke**:
 An **Annotation** drawn with the **Pen** in one go, from pressing to releasing, a mere dot if the pointer did not move. It belongs to the page where it starts and stops at its edges.

@@ -32,6 +32,8 @@ function resize(width: number, height: number) {
 
 beforeEach(() => {
   chosen.kind = "text";
+  chosen.color = "blue";
+  chosen.thickness = "medium";
   vi.stubGlobal("ResizeObserver", FakeResizeObserver);
   vi.stubGlobal("devicePixelRatio", 1);
 });
@@ -387,6 +389,8 @@ function line(changes: Partial<StrokeView> = {}): StrokeView {
       { x: 0.5, y: 0.5 },
       { x: 0.5, y: 0.75 },
     ],
+    color: "blue",
+    thickness: "medium",
     ...changes,
   };
 }
@@ -462,7 +466,89 @@ test("strokes show on their page, and grow with it", () => {
   // 400 × 600 pixels: from a quarter across, half down.
   expect(shown).toHaveAttribute("d", "M 100 300 Q 200 300 200 375 L 200 450");
   expect(shown.closest("svg")).toHaveStyle({ left: "0px", top: "300px" });
-  expect(shown.closest("svg")).toHaveAttribute("stroke-width", "1.2");
+  expect(shown).toHaveAttribute("stroke-width", "1.2");
+  expect(shown).toHaveAttribute("stroke", "#1d4ed8");
+});
+
+test("each stroke shows in its Color and Thickness", async () => {
+  const { user } = setup({
+    annotations: [
+      line({ id: 1, color: "red", thickness: "thick" }),
+      line({ id: 2, color: "black", thickness: "fine" }),
+    ],
+  });
+  const [thick, fine] = screen.getAllByRole("img", {
+    name: "Stroke on page 1",
+  });
+  // A share of the page's width: 400 pixels here, never under a pixel.
+  expect(thick).toHaveAttribute("stroke-width", "2.4");
+  expect(thick).toHaveAttribute("stroke", "#dc2626");
+  expect(fine).toHaveAttribute("stroke-width", "1");
+  expect(fine).toHaveAttribute("stroke", "#111827");
+  // The Eraser finds each a little wider than it is drawn.
+  await user.click(annotate());
+  const hits = document.querySelectorAll(".hit");
+  expect(hits[0]).toHaveAttribute("stroke-width", "14.4");
+  expect(hits[1]).toHaveAttribute("stroke-width", "13");
+});
+
+/** Picks a Color or a Thickness of the Pen with its button. */
+const pen = (group: "Pen color" | "Pen thickness", name: string) =>
+  within(screen.getByRole("group", { name: group })).getByRole("button", {
+    name,
+  });
+
+test("with the Pen, a Color and a Thickness are chosen, kept until myguitar closes", async () => {
+  const { act, user, container, unmount } = setup();
+  await user.click(annotate());
+  expect(
+    screen.queryByRole("group", { name: "Pen color" }),
+  ).not.toBeInTheDocument();
+  await user.click(kind("Pen"));
+  expect(pen("Pen color", "Blue")).toHaveAttribute("aria-pressed", "true");
+  expect(pen("Pen thickness", "Medium")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  for (const name of ["Red", "Green", "Orange", "Purple", "Black"])
+    expect(pen("Pen color", name)).toHaveAttribute("aria-pressed", "false");
+  await user.click(pen("Pen color", "Red"));
+  await user.click(pen("Pen thickness", "Thick"));
+  expect(pen("Pen color", "Red")).toHaveAttribute("aria-pressed", "true");
+  expect(pen("Pen color", "Blue")).toHaveAttribute("aria-pressed", "false");
+  expect(pen("Pen thickness", "Fine")).toHaveAttribute("aria-pressed", "false");
+  // Shown in them while drawn, and drawn in them.
+  await fireEvent.pointerDown(layer(container), {
+    pointerId: 1,
+    button: 0,
+    clientX: 100,
+    clientY: 450,
+  });
+  const drawn = container.querySelectorAll(".strokes")[0].querySelector("path");
+  expect(drawn).toHaveAttribute("stroke", "#dc2626");
+  expect(drawn).toHaveAttribute("stroke-width", "2.4");
+  await fireEvent.pointerUp(layer(container), { pointerId: 1, button: 0 });
+  expect(act).toHaveBeenCalledWith({
+    type: "addStroke",
+    page: 1,
+    place: { x: 0.25, y: 0.25 },
+    points: [],
+    color: "red",
+    thickness: "thick",
+  });
+  // Choosing them is no step to undo.
+  expect(act).toHaveBeenCalledTimes(1);
+  // Only the Pen shows them.
+  await user.keyboard("e");
+  expect(
+    screen.queryByRole("group", { name: "Pen thickness" }),
+  ).not.toBeInTheDocument();
+  unmount();
+  setup();
+  await user.click(annotate());
+  await user.keyboard("p");
+  expect(pen("Pen color", "Red")).toHaveAttribute("aria-pressed", "true");
+  expect(pen("Pen thickness", "Thick")).toHaveAttribute("aria-pressed", "true");
 });
 
 test("the Pen draws a stroke from press to release", async () => {
@@ -495,6 +581,8 @@ test("the Pen draws a stroke from press to release", async () => {
     page: 2,
     place: { x: 0.25, y: 0.25 },
     points: [{ x: 0.5, y: 0.25 }],
+    color: "blue",
+    thickness: "medium",
   });
   expect(drawn.querySelector("path")).toBeNull();
 });
@@ -512,6 +600,8 @@ test("a press of the Pen without moving draws a dot", async () => {
     page: 1,
     place: { x: 0.25, y: 0.25 },
     points: [],
+    color: "blue",
+    thickness: "medium",
   });
 });
 
@@ -529,6 +619,8 @@ test("a stroke that leaves its page stops at the edge", async () => {
     page: 1,
     place: { x: 0.5, y: 0.25 },
     points: [{ x: 1, y: 0.25 }],
+    color: "blue",
+    thickness: "medium",
   });
 });
 

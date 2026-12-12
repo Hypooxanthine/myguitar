@@ -9,9 +9,11 @@
   import type {
     Action,
     AnnotationView,
+    Color,
     Link,
     Place,
     Scrolling,
+    Thickness,
     ViewerView,
     Zoom,
   } from "./backend";
@@ -45,6 +47,7 @@
     zoomShortcut,
   } from "./shortcuts";
   import { chosen } from "./annotation-kind";
+  import { COLORS, THICKNESSES, paint, widthOf } from "./stroke";
 
   /** How long the area keeps a new size before its page is asked again. */
   const SETTLE_MS = 150;
@@ -145,6 +148,20 @@
   function choose(picked: AnnotationKind) {
     kind = picked;
     chosen.kind = picked;
+  }
+
+  /** What the Pen draws in, kept while myguitar runs. */
+  let color = $state<Color>(chosen.color);
+  let thickness = $state<Thickness>(chosen.thickness);
+
+  function chooseColor(picked: Color) {
+    color = picked;
+    chosen.color = picked;
+  }
+
+  function chooseThickness(picked: Thickness) {
+    thickness = picked;
+    chosen.thickness = picked;
   }
 
   const KINDS: [AnnotationKind, string, string][] = [
@@ -1103,6 +1120,39 @@
                 </button>
               {/each}
             </div>
+            {#if kind === "pen"}
+              <div class="inks" role="group" aria-label="Pen color">
+                {#each COLORS as [each, name] (each)}
+                  <button
+                    class="ink"
+                    aria-pressed={color === each}
+                    aria-label={name}
+                    title="{name} pen"
+                    onclick={() => chooseColor(each)}
+                  >
+                    <span class="swatch" style:background={paint(each)}></span>
+                  </button>
+                {/each}
+              </div>
+              <div class="inks" role="group" aria-label="Pen thickness">
+                {#each THICKNESSES as [each, name] (each)}
+                  <button
+                    class="ink"
+                    aria-pressed={thickness === each}
+                    aria-label={name}
+                    title="{name} pen"
+                    onclick={() => chooseThickness(each)}
+                  >
+                    <!-- The width it draws on a page 2500 pixels wide. -->
+                    <span
+                      class="swatch"
+                      style:width="{widthOf(each, 2500)}px"
+                      style:height="{widthOf(each, 2500)}px"
+                    ></span>
+                  </button>
+                {/each}
+              </div>
+            {/if}
             <button
               aria-label="Undo"
               title="Undo (Ctrl+Z)"
@@ -1266,6 +1316,8 @@
                   annotations={hidden ? [] : (annotations.get(page) ?? [])}
                   {annotating}
                   {kind}
+                  {color}
+                  {thickness}
                   {act}
                 />
               {/each}
@@ -1342,6 +1394,7 @@
   .autoscroll,
   .annotate,
   .kinds,
+  .inks,
   .autoscroll label,
   .pages,
   .turns {
@@ -1349,6 +1402,28 @@
     align-items: center;
     gap: 4px;
     flex: none;
+  }
+
+  /* A Color or a Thickness of the Pen: a dot of it, in a button as tall
+   * as those with a text. */
+  .inks,
+  .ink {
+    align-self: stretch;
+  }
+
+  .ink {
+    display: grid;
+    place-items: center;
+    width: 2em;
+    padding: 0;
+  }
+
+  .swatch {
+    display: block;
+    width: 1em;
+    height: 1em;
+    border-radius: 50%;
+    background: currentColor;
   }
 
   .autoscroll input {

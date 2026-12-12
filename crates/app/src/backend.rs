@@ -7,7 +7,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
-use myguitar_core::annotation::{self, Annotation, AnnotationId, Annotations, Mark, Points, Text};
+use myguitar_core::annotation::{
+    self, Annotation, AnnotationId, Annotations, Color, Mark, Points, Text, Thickness,
+};
 use myguitar_core::history::History;
 use myguitar_core::library::{Files, Library, Progress, ScoreId};
 use myguitar_core::metronome::{
@@ -190,11 +192,13 @@ pub enum Action {
         id: u64,
     },
     /// Draws a Stroke on `page` of the Open score, from `place` through
-    /// `points`, which are simplified.
+    /// `points`, which are simplified, in `color` and `thickness`.
     AddStroke {
         page: Page,
         place: Place,
         points: Vec<Place>,
+        color: Color,
+        thickness: Thickness,
     },
     /// Removes, as one step, the Annotations of the Open score a pass of
     /// the Eraser went over. Those already gone are left out.
@@ -430,13 +434,19 @@ impl<P: Player, F: Files> Backend<P, F> {
                 page,
                 place,
                 points,
+                color,
+                thickness,
             } => {
                 let points = Points::drawn(place, &points).map_err(AnnotationFailure::from)?;
                 self.within(page)?;
                 let annotation = Annotation {
                     page,
                     place,
-                    mark: Mark::Stroke { points },
+                    mark: Mark::Stroke {
+                        points,
+                        color,
+                        thickness,
+                    },
                 };
                 self.annotate(|annotations| Some(annotations.add(annotation)))?;
             }

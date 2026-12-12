@@ -1,6 +1,44 @@
-// The geometry of a Stroke: where its line leaves its page, and the SVG
-// path that draws it.
-import type { Place } from "./backend";
+// How a Stroke is drawn: the palette and the Thicknesses of the Pen, where
+// its line leaves its page, and the SVG path that draws it.
+import type { Color, Place, Thickness } from "./backend";
+
+/** The palette of the Pen, in the order it is offered: each Color's name
+ * and how it is drawn, dark enough to read on white paper. */
+export const COLORS: [Color, string, string][] = [
+  ["blue", "Blue", "#1d4ed8"],
+  ["red", "Red", "#dc2626"],
+  ["green", "Green", "#15803d"],
+  ["orange", "Orange", "#ea580c"],
+  ["purple", "Purple", "#7e22ce"],
+  ["black", "Black", "#111827"],
+];
+
+/** The Thicknesses of the Pen, in the order they are offered: each one's
+ * name and its width, in shares of its page's width. */
+export const THICKNESSES: [Thickness, string, number][] = [
+  ["fine", "Fine", 0.0015],
+  ["medium", "Medium", 0.003],
+  ["thick", "Thick", 0.006],
+];
+
+const PAINTS = Object.fromEntries(
+  COLORS.map(([color, , paint]) => [color, paint]),
+) as Record<Color, string>;
+const SHARES = Object.fromEntries(
+  THICKNESSES.map(([thickness, , share]) => [thickness, share]),
+) as Record<Thickness, number>;
+
+/** How a Color is drawn. */
+export function paint(color: Color): string {
+  return PAINTS[color];
+}
+
+/** The width of a Stroke on a page `pageWidth` pixels wide, in pixels:
+ * never under one, so that a fine line shows on a small page. */
+export function widthOf(thickness: Thickness, pageWidth: number): number {
+  const share = SHARES[thickness];
+  return Math.max(1, Math.round(pageWidth * share * 100) / 100);
+}
 
 /** Where the line from `inside`, on the page, to `outside`, off it, crosses
  * the edge of the page: the page is the 0 to 1 square of shares. */

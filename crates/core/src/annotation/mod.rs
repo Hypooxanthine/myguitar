@@ -10,7 +10,7 @@ mod stroke;
 mod text;
 
 pub use edits::Edits;
-pub use stroke::{InvalidStroke, Points};
+pub use stroke::{Color, InvalidStroke, Points, Thickness};
 pub use text::{InvalidText, Text};
 
 use serde::{Deserialize, Serialize};
@@ -27,8 +27,16 @@ pub struct AnnotationId(pub u64);
 pub enum Mark {
     /// A text, its top left corner at the Annotation's place.
     Text { text: Text },
-    /// A Stroke, from the Annotation's place through its points.
-    Stroke { points: Points },
+    /// A Stroke, from the Annotation's place through its points, in the
+    /// Color and Thickness it was drawn with. Those saved before either
+    /// existed are blue and medium, as they were drawn.
+    Stroke {
+        points: Points,
+        #[serde(default)]
+        color: Color,
+        #[serde(default)]
+        thickness: Thickness,
+    },
 }
 
 /// A mark placed on a page of a Score.
@@ -319,7 +327,9 @@ mod tests {
             .all()
             .map(|(id, annotation)| match &annotation.mark {
                 Mark::Text { text } => (id.0, text.as_str().to_owned()),
-                Mark::Stroke { points } => (id.0, format!("{} points", points.as_slice().len())),
+                Mark::Stroke { points, .. } => {
+                    (id.0, format!("{} points", points.as_slice().len()))
+                }
             })
             .collect()
     }
@@ -407,6 +417,8 @@ mod tests {
             place: start,
             mark: Mark::Stroke {
                 points: Points::drawn(start, &through).unwrap(),
+                color: Color::Red,
+                thickness: Thickness::Thick,
             },
         }
     }
@@ -472,10 +484,12 @@ mod tests {
                 "kind": "text", "text": "let\nring"
             }, {
                 "id": 2, "page": 2, "place": { "x": 0.5, "y": 0.5 },
-                "kind": "stroke", "points": [{ "x": 0.5, "y": 0.9 }, { "x": 0.0, "y": 0.9 }]
+                "kind": "stroke", "points": [{ "x": 0.5, "y": 0.9 }, { "x": 0.0, "y": 0.9 }],
+                "color": "red", "thickness": "thick"
             }] })
         );
         let read = Annotations::read(&file).unwrap();
+        assert_eq!(read.get(AnnotationId(2)), Some(&stroke(2, 0.5)));
         assert_eq!(
             words(&read),
             [(1, "let\nring".into()), (2, "2 points".into())]
@@ -486,6 +500,23 @@ mod tests {
         assert_eq!(
             Annotations::read(&Annotations::default().write()).unwrap(),
             Annotations::default()
+        );
+    }
+
+    #[test]
+    fn a_stroke_saved_before_colors_is_blue_and_medium() {
+        let file = json!({ "version": 1, "annotations": [{
+            "id": 0, "page": 1, "place": { "x": 0.5, "y": 0.5 },
+            "kind": "stroke", "points": []
+        }] });
+        let read = Annotations::read(&file.to_string()).unwrap();
+        assert_eq!(
+            read.get(AnnotationId(0)).unwrap().mark,
+            Mark::Stroke {
+                points: Points::default(),
+                color: Color::Blue,
+                thickness: Thickness::Medium,
+            }
         );
     }
 
@@ -512,6 +543,12 @@ mod tests {
         for points in [json!(points), json!([{ "x": 2, "y": 0 }]), json!("none")] {
             let stroke = json!({ "id": 2, "page": 1, "place": { "x": 0.5, "y": 0.5 },
                 "kind": "stroke", "points": points });
+            bad.push(json!({ "version": 1, "annotations": [good.clone(), stroke] }));
+        }
+        for (field, value) in [("color", "pink"), ("thickness", "huge")] {
+            let mut stroke = json!({ "id": 2, "page": 1, "place": { "x": 0.5, "y": 0.5 },
+                "kind": "stroke", "points": [] });
+            stroke[field] = json!(value);
             bad.push(json!({ "version": 1, "annotations": [good.clone(), stroke] }));
         }
         bad.push(json!({ "version": 0, "annotations": [] }));
