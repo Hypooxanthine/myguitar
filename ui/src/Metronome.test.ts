@@ -127,6 +127,41 @@ test("the volume slider sets the volume", async () => {
   expect(act).toHaveBeenCalledWith({ type: "setVolume", percent: 30 });
 });
 
+describe("the mouse wheel over a slider", () => {
+  const slider = (name: string) => screen.getByRole("slider", { name });
+
+  test("moves the tempo one step per notch, up raises", async () => {
+    const { act } = setup();
+    const notch = await fireEvent.wheel(slider("Tempo"), { deltaY: -100 });
+    expect(act).toHaveBeenLastCalledWith({ type: "setTempo", bpm: 121 });
+    // The page does not scroll under the pointer.
+    expect(notch).toBe(false);
+    await fireEvent.wheel(slider("Tempo"), { deltaY: 100 });
+    expect(act).toHaveBeenLastCalledWith({ type: "setTempo", bpm: 120 });
+  });
+
+  test("moves the volume one step per notch, down lowers", async () => {
+    const { act } = setup();
+    await fireEvent.wheel(slider("Volume"), { deltaY: 100 });
+    expect(act).toHaveBeenLastCalledWith({ type: "setVolume", percent: 49 });
+  });
+
+  test("does nothing past a bound, still without scrolling", async () => {
+    const { act } = setup({ bpm: 300, volume: 0 });
+    expect(await fireEvent.wheel(slider("Tempo"), { deltaY: -100 })).toBe(
+      false,
+    );
+    await fireEvent.wheel(slider("Volume"), { deltaY: 100 });
+    expect(act).not.toHaveBeenCalled();
+  });
+
+  test("ignores a sideways scroll", async () => {
+    const { act } = setup();
+    expect(await fireEvent.wheel(slider("Tempo"), { deltaX: 100 })).toBe(true);
+    expect(act).not.toHaveBeenCalled();
+  });
+});
+
 test("shows the beat being played", () => {
   setup({ running: true, canTap: false, beats: 3, currentBeat: 2 });
   expect(screen.getByText("Beat 3 of 3")).toBeInTheDocument();

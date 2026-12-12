@@ -73,6 +73,22 @@
     return Number(event.currentTarget.value);
   }
 
+  /** A wheel notch moves a slider one step, up raises, as the arrows do;
+   * stepUp and stepDown keep it within its bounds. The page does not
+   * scroll under the slider meanwhile. */
+  function onSliderWheel(
+    event: WheelEvent & { currentTarget: HTMLInputElement },
+    set: (value: number) => void,
+  ) {
+    if (event.deltaY === 0) return;
+    event.preventDefault();
+    const slider = event.currentTarget;
+    const before = slider.value;
+    if (event.deltaY < 0) slider.stepUp();
+    else slider.stepDown();
+    if (slider.value !== before) set(Number(slider.value));
+  }
+
   let beatNumbers = $derived(
     Array.from({ length: view.maxBeats }, (_, i) => i + 1),
   );
@@ -142,6 +158,8 @@
         value={view.bpm}
         aria-valuetext="{view.bpm} BPM"
         oninput={(event) => act({ type: "setTempo", bpm: numberOf(event) })}
+        onwheel={(event) =>
+          onSliderWheel(event, (bpm) => act({ type: "setTempo", bpm }))}
       />
     </label>
   </div>
@@ -210,6 +228,10 @@
           aria-valuetext="{view.volume}%"
           oninput={(event) =>
             act({ type: "setVolume", percent: numberOf(event) })}
+          onwheel={(event) =>
+            onSliderWheel(event, (percent) =>
+              act({ type: "setVolume", percent }),
+            )}
         />
         <output for="volume">{view.volume}%</output>
       </div>
