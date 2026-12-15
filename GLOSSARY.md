@@ -188,7 +188,7 @@ Doing again a step taken back by **Undo**. Any new change of an **Annotation** f
 A **Score** whose **Annotations** the **Viewer** does not show, as the user chose from the **Viewer**. Hiding them ends **Annotating**. Each **Score** keeps its own choice; a **Score** never set shows them.
 
 **History**:
-The sequence of **Tools** shown during a session, walked with **Back** and **Forward**. For the **Viewer**, each step also holds its **Open score** and where it was on the page, so **Back** can open a previous **Score** again. Only showing another **Tool**, opening a **Score**, or following a **Link** adds to it; it starts afresh at each launch.
+The sequence of **Tools** shown during a session, walked with **Back** and **Forward**. For the **Viewer**, each step also holds its **Open score** and where it was on the page, so **Back** can open a previous **Score** again. Only showing another **Tool**, opening a **Score**, or following a **Link** adds to it; it starts afresh at each launch, with the **Library** before the **Tool** shown.
 _Avoid_: navigation stack, back stack
 
 **Back**:

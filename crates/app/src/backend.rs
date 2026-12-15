@@ -313,8 +313,14 @@ impl<P: Player, F: Files> Backend<P, F> {
             audio_error,
             shown_title: None,
         };
+        // Back from the Tool shown at launch leads to the Library.
         if let Some(start) = backend.step() {
-            backend.history = History::starting_at(start);
+            let library = Step {
+                tool: ToolId::Library,
+                spot: None,
+            };
+            backend.history = History::starting_at(library);
+            backend.history.visit(None, start);
         }
         backend.follow_notes();
         backend
@@ -1019,10 +1025,15 @@ pub(crate) mod tests {
         choose(&mut backend, ToolId::Viewer);
         use Action::{Back, Forward};
         assert_eq!(
-            tools_after(&mut backend, &[Back, Back, Back, Forward, Forward, Forward]),
+            tools_after(
+                &mut backend,
+                &[Back, Back, Back, Back, Forward, Forward, Forward, Forward]
+            ),
             [
                 "Library",
                 "Metronome",
+                "Library",
+                "Library",
                 "Metronome",
                 "Library",
                 "Viewer",
@@ -1038,8 +1049,8 @@ pub(crate) mod tests {
         choose(&mut backend, ToolId::Library);
         use Action::Back;
         assert_eq!(
-            tools_after(&mut backend, &[Back, Back]),
-            ["Metronome", "Metronome"]
+            tools_after(&mut backend, &[Back, Back, Back]),
+            ["Metronome", "Library", "Library"]
         );
     }
 
@@ -1062,6 +1073,24 @@ pub(crate) mod tests {
         assert_eq!(tools_after(&mut backend, &[Action::Back]), ["none"]);
         choose(&mut backend, ToolId::Library);
         use Action::{Back, Forward};
+        assert_eq!(
+            tools_after(&mut backend, &[Back, Forward]),
+            ["Library", "Library"]
+        );
+    }
+
+    #[test]
+    fn the_library_lies_behind_the_tool_shown_at_launch() {
+        use Action::{Back, Forward};
+        let mut backend = backend();
+        assert_eq!(
+            tools_after(&mut backend, &[Back, Back, Forward, Forward]),
+            ["Library", "Library", "Metronome", "Metronome"]
+        );
+        let mut backend = backend_with(Layout {
+            tool: Some(ToolId::Library),
+            panel_open: false,
+        });
         assert_eq!(
             tools_after(&mut backend, &[Back, Forward]),
             ["Library", "Library"]
